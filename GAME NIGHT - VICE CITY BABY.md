@@ -423,6 +423,9 @@ No child-safe version is required.
 - Preset avatar selection
 - Private Wi-Fi guest access
 - Host and television routes limited to the Mac
+- Loopback-only iOS Simulator phone endpoint
+- Successful simulator join and live host synchronization
+- Cross-platform vector profile icons
 
 ### Next milestone
 
@@ -439,3 +442,4 @@ No child-safe version is required.
 |---|---|
 | December 10, 2026 | Created the first editable event brief. |
 | December 10, 2026 | Built the local lobby, host console, phone join flow, and live player sync. |
+| December 10, 2026 | Added and validated the loopback iOS Simulator phone flow. |

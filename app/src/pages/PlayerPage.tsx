@@ -103,7 +103,7 @@ export function PlayerPage() {
                 onClick={() => setAvatar(option.id)}
                 type="button"
               >
-                {option.emoji}
+                <PlayerAvatar avatar={option.id} size="medium" />
               </button>
             ))}
           </div>

@@ -329,9 +329,12 @@
   box-shadow: inset 0 1px rgba(255,255,255,.38);
 }
 
-.player-avatar-small { width: 34px; height: 34px; font-size: 1.15rem; }
-.player-avatar-medium { width: 52px; height: 52px; font-size: 1.8rem; }
-.player-avatar-large { width: 104px; height: 104px; font-size: 3.7rem; }
+.player-avatar-small { width: 34px; height: 34px; }
+.player-avatar-medium { width: 52px; height: 52px; }
+.player-avatar-large { width: 104px; height: 104px; }
+.player-avatar-small svg { width: 18px; height: 18px; }
+.player-avatar-medium svg { width: 27px; height: 27px; }
+.player-avatar-large svg { width: 52px; height: 52px; }
 
 /* Player phone */
 .phone-page {
@@ -424,6 +427,8 @@
 
 .avatar-grid button {
   aspect-ratio: 1;
+  display: grid;
+  place-items: center;
   border: 1px solid rgba(255,255,255,.18);
   border-radius: 15px;
   color: #fff;

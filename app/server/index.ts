@@ -17,6 +17,7 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const distDirectory = join(__dirname, '..', 'dist')
 const port = Number(process.env.PORT ?? 4173)
+const simulatorPort = Number(process.env.SIMULATOR_PORT ?? 4174)
 const hostAddress = '127.0.0.1'
 const guestAddress = process.env.GUEST_HOST ?? findPrivateAddress()
 const roomCode = (process.env.ROOM_CODE ?? 'VICE27').toUpperCase()
@@ -35,6 +36,7 @@ const hostApp = express()
 const guestApp = express()
 const hostServer = createServer(hostApp)
 const guestServer = createServer(guestApp)
+const simulatorServer = createServer(guestApp)
 
 const socketOptions = {
   maxHttpBufferSize: 100_000,
@@ -44,6 +46,8 @@ const socketOptions = {
 
 const hostIo = new Server(hostServer, socketOptions)
 const guestIo = new Server(guestServer, socketOptions)
+const simulatorIo = new Server(simulatorServer, socketOptions)
+const playerIos = [guestIo, simulatorIo]
 
 hostApp.disable('x-powered-by')
 guestApp.disable('x-powered-by')
@@ -92,56 +96,61 @@ hostIo.on('connection', (socket) => {
   })
 })
 
-guestIo.on('connection', (socket) => {
-  let joinedPlayerId: string | undefined
-  socket.emit('room:state', publicState())
+function registerPlayerSocket(io: Server) {
+  io.on('connection', (socket) => {
+    let joinedPlayerId: string | undefined
+    socket.emit('room:state', publicState())
 
-  socket.on(
-    'player:join',
-    (request: JoinRequest, acknowledge: (result: JoinResult) => void) => {
-      if (typeof acknowledge !== 'function') return
-      const validationError = validateJoin(request)
-      if (validationError) {
-        acknowledge({ ok: false, error: validationError })
-        return
-      }
-
-      const existing = request.playerId
-        ? state.players.find((player) => player.id === request.playerId)
-        : undefined
-
-      if (existing) {
-        existing.nickname = request.nickname.trim()
-        existing.avatar = request.avatar
-        existing.connected = true
-        joinedPlayerId = existing.id
-      } else {
-        const player: Player = {
-          id: randomUUID(),
-          nickname: request.nickname.trim(),
-          avatar: request.avatar,
-          connected: true,
-          team: null,
-          quizScore: 0,
-          teamScore: 0,
+    socket.on(
+      'player:join',
+      (request: JoinRequest, acknowledge: (result: JoinResult) => void) => {
+        if (typeof acknowledge !== 'function') return
+        const validationError = validateJoin(request)
+        if (validationError) {
+          acknowledge({ ok: false, error: validationError })
+          return
         }
-        state.players.push(player)
-        joinedPlayerId = player.id
-      }
 
+        const existing = request.playerId
+          ? state.players.find((player) => player.id === request.playerId)
+          : undefined
+
+        if (existing) {
+          existing.nickname = request.nickname.trim()
+          existing.avatar = request.avatar
+          existing.connected = true
+          joinedPlayerId = existing.id
+        } else {
+          const player: Player = {
+            id: randomUUID(),
+            nickname: request.nickname.trim(),
+            avatar: request.avatar,
+            connected: true,
+            team: null,
+            quizScore: 0,
+            teamScore: 0,
+          }
+          state.players.push(player)
+          joinedPlayerId = player.id
+        }
+
+        updateState()
+        acknowledge({ ok: true, playerId: joinedPlayerId, state: publicState() })
+      },
+    )
+
+    socket.on('disconnect', () => {
+      if (!joinedPlayerId) return
+      const player = state.players.find((candidate) => candidate.id === joinedPlayerId)
+      if (!player) return
+      player.connected = false
       updateState()
-      acknowledge({ ok: true, playerId: joinedPlayerId, state: publicState() })
-    },
-  )
-
-  socket.on('disconnect', () => {
-    if (!joinedPlayerId) return
-    const player = state.players.find((candidate) => candidate.id === joinedPlayerId)
-    if (!player) return
-    player.connected = false
-    updateState()
+    })
   })
-})
+}
+
+registerPlayerSocket(guestIo)
+registerPlayerSocket(simulatorIo)
 
 function validateJoin(request: JoinRequest): string | null {
   if (!state.roomOpen) return 'La salle est fermée.'
@@ -175,7 +184,7 @@ function validateJoin(request: JoinRequest): string | null {
 function updateState(patch: Partial<RoomState> = {}) {
   Object.assign(state, patch, { updatedAt: Date.now() })
   hostIo.emit('room:state', state)
-  guestIo.emit('room:state', publicState())
+  for (const io of playerIos) io.emit('room:state', publicState())
 }
 
 function publicState(): RoomState {
@@ -214,6 +223,10 @@ function isPrivateIpv4(address: string): boolean {
 hostServer.listen(port, hostAddress, () => {
   console.log(`Host controls: http://${hostAddress}:${port}/host`)
   console.log(`TV screen:     http://${hostAddress}:${port}/screen`)
+})
+
+simulatorServer.listen(simulatorPort, hostAddress, () => {
+  console.log(`iOS Simulator: http://${hostAddress}:${simulatorPort}/play`)
 })
 
 guestServer.listen(port, guestAddress, () => {

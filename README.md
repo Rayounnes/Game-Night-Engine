@@ -35,6 +35,23 @@ The terminal prints three local links:
 
 The host and television pages stay on the Mac. Guest phones can only open the join page.
 
+## iOS Simulator testing
+
+The server provides a loopback-only phone page for Xcode's iOS Simulator:
+
+```text
+http://127.0.0.1:4174/play
+```
+
+Boot the simulator and open that URL:
+
+```bash
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+  xcrun simctl openurl booted http://127.0.0.1:4174/play
+```
+
+The simulator joins the same live room as the host and television pages.
+
 ## Stop the game
 
 Press `Control-C` in the terminal running the server.

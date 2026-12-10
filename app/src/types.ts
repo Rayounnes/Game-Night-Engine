@@ -1,12 +1,12 @@
 export const AVATARS = [
-  { id: 'sunset', emoji: '🌅', label: 'Sunset' },
-  { id: 'flamingo', emoji: '🦩', label: 'Flamingo' },
-  { id: 'palm', emoji: '🌴', label: 'Palm' },
-  { id: 'shark', emoji: '🦈', label: 'Shark' },
-  { id: 'sports-car', emoji: '🏎️', label: 'Sports car' },
-  { id: 'cocktail', emoji: '🍹', label: 'Cocktail' },
-  { id: 'radio', emoji: '📻', label: 'Radio' },
-  { id: 'diamond', emoji: '💎', label: 'Diamond' },
+  { id: 'sunset', label: 'Sunset' },
+  { id: 'flamingo', label: 'Flamingo' },
+  { id: 'palm', label: 'Palm' },
+  { id: 'shark', label: 'Shark' },
+  { id: 'sports-car', label: 'Sports car' },
+  { id: 'cocktail', label: 'Cocktail' },
+  { id: 'radio', label: 'Radio' },
+  { id: 'diamond', label: 'Diamond' },
 ] as const
 
 export type AvatarId = (typeof AVATARS)[number]['id']
