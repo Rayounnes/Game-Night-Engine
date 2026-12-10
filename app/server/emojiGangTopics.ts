@@ -11,7 +11,7 @@ export type EmojiGangClue = {
 export type EmojiGangTopic = {
   id: EmojiGangTopicId
   label: string
-  requiresSegment: 'teams' | 'street-scramble' | 'vice-price' | 'most-wanted'
+  requiresSegment: 'teams' | 'street-scramble' | 'vice-price' | 'most-wanted' | 'the-heist'
   itemLabel: string
   itemsLabel: string
   prompt: string
@@ -140,5 +140,37 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
       },
     ],
   },
-  memes: undefined,
+  memes: {
+    id: 'memes',
+    label: 'Mèmes',
+    requiresSegment: 'the-heist',
+    itemLabel: 'Mème',
+    itemsLabel: 'mèmes',
+    prompt: 'Quel est ce mème ?',
+    placeholder: 'Nom du mème',
+    instruction: 'Deux mèmes. Vingt secondes. Tape le nom.',
+    tvPrompt: 'Tape le nom du mème sur ton téléphone.',
+    nextGame: 'Vice FM',
+    clues: [
+      {
+        id: 'this-is-fine',
+        publicId: 'clue-01',
+        icons: ['coffee', 'dog', 'flame'],
+        answer: 'This Is Fine',
+        acceptedAnswers: ['this is fine', 'thisisfine', 'tout va bien'],
+      },
+      {
+        id: 'distracted-boyfriend',
+        publicId: 'clue-02',
+        icons: ['users', 'eye', 'heart'],
+        answer: 'Distracted Boyfriend',
+        acceptedAnswers: [
+          'distracted boyfriend',
+          'boyfriend distrait',
+          'mec distrait',
+          'copain distrait',
+        ],
+      },
+    ],
+  },
 }

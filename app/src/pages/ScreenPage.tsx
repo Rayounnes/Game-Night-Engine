@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
+import { Check, LockKeyhole, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import type { CSSProperties } from 'react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
@@ -13,14 +14,24 @@ import { useRoom } from '../useRoom'
 const optionLetters = ['A', 'B', 'C', 'D']
 
 export function ScreenPage() {
-  const { state, connected } = useRoom()
+  const { state, connected } = useRoom('screen')
 
   return (
     <main className="screen-page">
       <MiamiBackdrop />
       <ScreenHeader connected={connected} />
       <AnimatePresence mode="wait">
-        {state.mostWanted.status === 'transition' ? (
+        {state.theHeist.status === 'transition' ? (
+          <TheHeistTransitionScreen key="heist-transition" state={state} />
+        ) : state.theHeist.status === 'setup' ? (
+          <TheHeistSetupScreen key={`heist-setup-${state.theHeist.turnIndex}`} state={state} />
+        ) : state.theHeist.status === 'turn' ? (
+          <TheHeistTurnScreen key={`heist-turn-${state.theHeist.turnIndex}`} state={state} />
+        ) : state.theHeist.status === 'summary' ? (
+          <TheHeistSummaryScreen key={`heist-summary-${state.theHeist.turnIndex}`} state={state} />
+        ) : state.theHeist.status === 'scoreboard' ? (
+          <TheHeistScoreboard key="heist-scoreboard" state={state} />
+        ) : state.mostWanted.status === 'transition' ? (
           <MostWantedTransitionScreen key="wanted-transition" state={state} />
         ) : state.mostWanted.status === 'round' || state.mostWanted.status === 'reveal' ? (
           <MostWantedScreen
@@ -205,6 +216,181 @@ function QuizScreen({ state }: { state: RoomState }) {
         </div>
       )}
     </motion.section>
+  )
+}
+
+function TheHeistTransitionScreen({ state }: { state: RoomState }) {
+  const heist = state.theHeist
+  const remainingMs = useCountdown(
+    heist.startedAt,
+    heist.durationMs,
+    heist.status === 'transition',
+    state.serverNow,
+  )
+
+  return (
+    <motion.section
+      className="screen-content city-transition-screen heist-transition-screen"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0, scale: 1.05 }}
+    >
+      <div className="heist-vault-door" aria-hidden="true">
+        <LockKeyhole />
+        <i /><i /><i /><i />
+      </div>
+      <p className="eyebrow">PROCHAIN JEU</p>
+      <h1>THE<br />HEIST</h1>
+      <div className="transition-topic">OUVRE LE COFFRE</div>
+      <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
+      <p>Quatre manches. Soixante secondes. Cent points par mot.</p>
+    </motion.section>
+  )
+}
+
+function TheHeistSetupScreen({ state }: { state: RoomState }) {
+  const heist = state.theHeist
+  const clueGiver = state.players.find((player) => player.id === heist.clueGiverId)
+  const teamName = heist.currentTeam === 'pink' ? 'VICE' : 'CITY'
+  return (
+    <motion.section
+      className={`screen-content heist-setup-screen heist-team-${heist.currentTeam}`}
+      initial={{ opacity: 0, scale: 0.95 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <p className="eyebrow">THE HEIST · MANCHE {heist.turnIndex + 1}/{heist.totalTurns}</p>
+      <h1>ÉQUIPE {teamName}</h1>
+      <div className="heist-clue-giver">
+        {clueGiver && <PlayerAvatar avatar={clueGiver.avatar} size="large" />}
+        <span>LE GUIDE</span>
+        <strong>{clueGiver?.nickname ?? 'Préparation…'}</strong>
+      </div>
+      <p>Le mot secret apparaît seulement sur son téléphone.</p>
+      <div className="heist-setup-rule">10 MOTS · 60 SECONDES · 100 POINTS</div>
+      <TeamScoresBar players={state.players} />
+    </motion.section>
+  )
+}
+
+function TheHeistTurnScreen({ state }: { state: RoomState }) {
+  const heist = state.theHeist
+  const clueGiver = state.players.find((player) => player.id === heist.clueGiverId)
+  const remainingMs = useCountdown(
+    heist.startedAt,
+    heist.durationMs,
+    heist.status === 'turn',
+    state.serverNow,
+  )
+  const progress = heist.durationMs ? remainingMs / heist.durationMs : 0
+  const teamName = heist.currentTeam === 'pink' ? 'VICE' : 'CITY'
+
+  return (
+    <motion.section
+      className={`screen-content heist-turn-screen heist-team-${heist.currentTeam}`}
+      initial={{ opacity: 0, x: 60 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: -60 }}
+    >
+      <div className="quiz-topline">
+        <div>
+          <p className="eyebrow">THE HEIST · ÉQUIPE {teamName}</p>
+          <strong>MANCHE {heist.turnIndex + 1}/{heist.totalTurns}</strong>
+        </div>
+        <div
+          className="tv-timer"
+          style={{ '--timer-progress': progress } as CSSProperties}
+        >
+          {Math.ceil(remainingMs / 1000)}
+        </div>
+      </div>
+
+      <div className="heist-live-copy">
+        <span>GUIDE</span>
+        <h1>{clueGiver?.nickname}</h1>
+        <p>Décris le mot sans le prononcer.</p>
+      </div>
+
+      <HeistVaultProgress state={state} />
+
+      <div className="heist-live-stats">
+        <div><span>TROUVÉS</span><strong>{heist.correctCount}</strong></div>
+        <div><span>PASSÉS</span><strong>{heist.passedCount}</strong></div>
+        <div><span>POINTS</span><strong>+{heist.correctCount * 100}</strong></div>
+      </div>
+      <TeamScoresBar players={state.players} />
+    </motion.section>
+  )
+}
+
+function TheHeistSummaryScreen({ state }: { state: RoomState }) {
+  const heist = state.theHeist
+  const teamName = heist.currentTeam === 'pink' ? 'VICE' : 'CITY'
+  return (
+    <motion.section
+      className={`screen-content heist-summary-screen heist-team-${heist.currentTeam}`}
+      initial={{ opacity: 0, scale: 0.94 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <p className="eyebrow">MANCHE {heist.turnIndex + 1} TERMINÉE</p>
+      <h1>ÉQUIPE {teamName}</h1>
+      <HeistVaultProgress state={state} />
+      <div className="heist-summary-score">
+        <span>{heist.correctCount} MOTS TROUVÉS</span>
+        <strong>+{heist.correctCount * 100}</strong>
+        <em>POINTS</em>
+      </div>
+      <p>{heist.passedCount} mot{heist.passedCount === 1 ? '' : 's'} passé{heist.passedCount === 1 ? '' : 's'}.</p>
+      <TeamScoresBar players={state.players} />
+    </motion.section>
+  )
+}
+
+function TheHeistScoreboard({ state }: { state: RoomState }) {
+  const pink = state.players.filter((player) => player.team === 'pink')
+  const cyan = state.players.filter((player) => player.team === 'cyan')
+  return (
+    <motion.section
+      className="screen-content teams-screen"
+      initial={{ opacity: 0, scale: 0.96 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <div className="leaderboard-heading">
+        <p className="eyebrow">THE HEIST TERMINÉ</p>
+        <h1>Le coffre est ouvert</h1>
+        <p>Prochaine étape : {state.theHeist.nextGame}.</p>
+      </div>
+      <div className="teams-grid">
+        <TeamCard name="ÉQUIPE VICE" players={pink} team="pink" />
+        <div className="versus-mark">VS</div>
+        <TeamCard name="ÉQUIPE CITY" players={cyan} team="cyan" />
+      </div>
+    </motion.section>
+  )
+}
+
+function HeistVaultProgress({ state }: { state: RoomState }) {
+  const heist = state.theHeist
+  return (
+    <div className="heist-vault-progress" aria-label="Progression du coffre">
+      {Array.from({ length: heist.wordsPerTurn }).map((_, index) => {
+        const outcome = heist.wordOutcomes[index]
+        const active = heist.status === 'turn' && index === heist.wordIndex
+        return (
+          <motion.div
+            className={`${outcome ? `is-${outcome}` : ''} ${active ? 'is-active' : ''}`}
+            animate={active ? { scale: [1, 1.08, 1] } : undefined}
+            transition={active ? { repeat: Infinity, duration: 1.2 } : undefined}
+            key={index}
+          >
+            {outcome === 'correct' ? <Check aria-hidden="true" /> : outcome === 'passed' ? <X aria-hidden="true" /> : <LockKeyhole aria-hidden="true" />}
+            <span>{index + 1}</span>
+          </motion.div>
+        )
+      })}
+    </div>
   )
 }
 

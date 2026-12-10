@@ -37,6 +37,11 @@ export type EmojiGangIconId =
   | 'car-front'
   | 'umbrella'
   | 'cloud-rain'
+  | 'coffee'
+  | 'dog'
+  | 'flame'
+  | 'eye'
+  | 'users'
 export type StreetScrambleStatus =
   | 'idle'
   | 'transition'
@@ -54,6 +59,13 @@ export type MostWantedStatus =
   | 'transition'
   | 'round'
   | 'reveal'
+  | 'scoreboard'
+export type TheHeistStatus =
+  | 'idle'
+  | 'transition'
+  | 'setup'
+  | 'turn'
+  | 'summary'
   | 'scoreboard'
 export type VicePriceIconId =
   | 'coffee'
@@ -209,6 +221,25 @@ export type MostWantedState = {
   results: MostWantedResult[]
 }
 
+export type TheHeistState = {
+  status: TheHeistStatus
+  runId: string | null
+  completed: boolean
+  nextGame: string
+  turnIndex: number
+  totalTurns: number
+  currentTeam: Exclude<TeamId, null>
+  clueGiverId: string | null
+  startedAt: number | null
+  durationMs: number
+  wordIndex: number
+  wordsPerTurn: number
+  secretWord: string | null
+  wordOutcomes: Array<'correct' | 'passed'>
+  correctCount: number
+  passedCount: number
+}
+
 export type RoomState = {
   roomCode: string
   roomOpen: boolean
@@ -220,6 +251,7 @@ export type RoomState = {
   streetScramble: StreetScrambleState
   vicePrice: VicePriceState
   mostWanted: MostWantedState
+  theHeist: TheHeistState
   updatedAt: number
   serverNow: number
 }
@@ -267,6 +299,7 @@ export type JoinResult =
       currentStreetAnswer: CurrentStreetAnswer | null
       currentVicePriceGuess: CurrentVicePriceGuess | null
       currentMostWantedAnswer: CurrentMostWantedAnswer | null
+      currentHeistSecret: string | null
       state: RoomState
     }
   | { ok: false; error: string }

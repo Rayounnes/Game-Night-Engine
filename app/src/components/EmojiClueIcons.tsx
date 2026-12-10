@@ -5,8 +5,12 @@ import {
   CarFront,
   Castle,
   CloudRain,
+  Coffee,
   Croissant,
+  Dog,
+  Eye,
   EyeOff,
+  Flame,
   Footprints,
   Glasses,
   Heart,
@@ -19,6 +23,7 @@ import {
   Sun,
   TreePalm,
   Umbrella,
+  Users,
   Waves,
   Zap,
   type LucideIcon,
@@ -47,6 +52,11 @@ const icons: Record<EmojiGangIconId, LucideIcon> = {
   'car-front': CarFront,
   umbrella: Umbrella,
   'cloud-rain': CloudRain,
+  coffee: Coffee,
+  dog: Dog,
+  flame: Flame,
+  eye: Eye,
+  users: Users,
 }
 
 const labels: Record<EmojiGangIconId, string> = {
@@ -71,6 +81,11 @@ const labels: Record<EmojiGangIconId, string> = {
   'car-front': 'voiture',
   umbrella: 'parapluie',
   'cloud-rain': 'pluie',
+  coffee: 'café',
+  dog: 'chien',
+  flame: 'feu',
+  eye: 'regard',
+  users: 'couple',
 }
 
 export function EmojiClueIcons({

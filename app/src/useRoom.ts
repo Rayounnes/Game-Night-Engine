@@ -86,12 +86,33 @@ const emptyState: RoomState = {
     revealedImage: null,
     results: [],
   },
+  theHeist: {
+    status: 'idle',
+    runId: null,
+    completed: false,
+    nextGame: 'Emoji Gang · Mèmes',
+    turnIndex: 0,
+    totalTurns: 4,
+    currentTeam: 'pink',
+    clueGiverId: null,
+    startedAt: null,
+    durationMs: 60_000,
+    wordIndex: 0,
+    wordsPerTurn: 10,
+    secretWord: null,
+    wordOutcomes: [],
+    correctCount: 0,
+    passedCount: 0,
+  },
   updatedAt: 0,
   serverNow: 0,
 }
 
-export function useRoom() {
-  const socket = useMemo<Socket>(() => io({ autoConnect: false }), [])
+export function useRoom(role: 'host' | 'screen' | 'player' = 'screen') {
+  const socket = useMemo<Socket>(
+    () => io({ autoConnect: false, auth: { role } }),
+    [role],
+  )
   const [state, setState] = useState<RoomState>(emptyState)
   const [connected, setConnected] = useState(false)
 

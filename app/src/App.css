@@ -1344,6 +1344,139 @@
 .price-phone-reveal > span { color: #ffcfdd; font-size: .7rem; font-weight: 1000; letter-spacing: .16em; }
 .price-phone-reveal > strong { color: var(--gold); font-size: clamp(2.3rem, 12vw, 3.5rem); letter-spacing: -.05em; }
 
+/* The Heist */
+.heist-transition-screen {
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(255,179,71,.24), transparent 35%),
+    linear-gradient(145deg, rgba(8,20,43,.45), rgba(5,10,28,.88));
+}
+.heist-transition-screen h1 { font-size: clamp(4.8rem, 12vw, 12rem); }
+.heist-vault-door {
+  width: min(68vh, 650px);
+  aspect-ratio: 1;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  border: 20px solid rgba(255,255,255,.07);
+  border-radius: 50%;
+  opacity: .28;
+  box-shadow: inset 0 0 0 18px rgba(255,179,71,.18), 0 0 80px rgba(255,179,71,.14);
+}
+.heist-vault-door > svg { width: 28%; height: 28%; color: var(--gold); }
+.heist-vault-door i {
+  width: 42%;
+  height: 8px;
+  position: absolute;
+  border-radius: 999px;
+  background: rgba(255,255,255,.22);
+}
+.heist-vault-door i:nth-of-type(2) { transform: rotate(45deg); }
+.heist-vault-door i:nth-of-type(3) { transform: rotate(90deg); }
+.heist-vault-door i:nth-of-type(4) { transform: rotate(135deg); }
+.heist-transition-phone .waiting-card > svg { margin-bottom: 20px; color: var(--gold); }
+.heist-transition-phone .waiting-card > small,
+.heist-summary-phone small {
+  margin-top: 18px;
+  color: #ffdbeb;
+  font-weight: 900;
+  letter-spacing: .12em;
+}
+
+.heist-setup-screen,
+.heist-turn-screen,
+.heist-summary-screen {
+  width: min(1360px, 100%);
+  margin: 0 auto;
+  align-content: center;
+  text-align: center;
+}
+.heist-setup-screen > h1,
+.heist-summary-screen > h1 {
+  margin: 8px 0 22px;
+  font-size: clamp(3.6rem, 8vw, 8rem);
+  line-height: .86;
+  letter-spacing: -.06em;
+  font-style: italic;
+}
+.heist-clue-giver {
+  width: min(540px, 100%);
+  margin: 0 auto 18px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 4px 22px;
+  padding: 20px 26px;
+  border: 1px solid rgba(255,255,255,.2);
+  border-radius: 26px;
+  background: rgba(8,20,43,.64);
+  text-align: left;
+}
+.heist-clue-giver .player-avatar { grid-row: span 2; }
+.heist-clue-giver span { color: var(--gold); font-size: .72rem; font-weight: 1000; letter-spacing: .18em; }
+.heist-clue-giver strong { font-size: clamp(1.8rem, 3vw, 3rem); }
+.heist-setup-screen > p { color: #d7def1; font-size: 1.15rem; }
+.heist-setup-rule {
+  width: fit-content;
+  margin: 20px auto;
+  padding: 12px 18px;
+  border-radius: 999px;
+  color: #fff;
+  background: linear-gradient(90deg, rgba(245,41,184,.25), rgba(24,217,209,.25));
+  font-size: .8rem;
+  font-weight: 1000;
+  letter-spacing: .13em;
+}
+.heist-live-copy { margin: 12px 0 18px; text-align: center; }
+.heist-live-copy span { color: var(--gold); font-size: .7rem; font-weight: 1000; letter-spacing: .18em; }
+.heist-live-copy h1 { margin: 2px 0; font-size: clamp(3rem, 6vw, 6rem); line-height: .9; }
+.heist-live-copy p { margin: 8px 0 0; color: #d3daeb; }
+.heist-vault-progress {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(64px, 1fr));
+  gap: 12px;
+  margin: 26px 0;
+}
+.heist-vault-progress > div {
+  aspect-ratio: .82;
+  display: grid;
+  place-items: center;
+  position: relative;
+  border: 2px solid rgba(255,255,255,.2);
+  border-radius: 20px;
+  color: #8d9ab4;
+  background: linear-gradient(145deg, rgba(8,20,43,.9), rgba(35,43,82,.8));
+}
+.heist-vault-progress svg { width: 38%; height: 38%; }
+.heist-vault-progress span { position: absolute; right: 8px; bottom: 6px; font-size: .65rem; font-weight: 1000; }
+.heist-vault-progress .is-active { color: var(--gold); border-color: var(--gold); box-shadow: 0 0 30px rgba(255,179,71,.22); }
+.heist-vault-progress .is-correct { color: #9dffe4; border-color: var(--cyan); background: rgba(24,217,209,.16); }
+.heist-vault-progress .is-passed { color: #ffb1c4; border-color: var(--coral); background: rgba(255,92,122,.14); }
+.heist-live-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 0 auto 20px;
+}
+.heist-live-stats > div { padding: 12px; border-radius: 18px; background: rgba(255,255,255,.07); }
+.heist-live-stats span { display: block; color: #aab7cf; font-size: .66rem; font-weight: 1000; letter-spacing: .12em; }
+.heist-live-stats strong { font-size: 2rem; }
+.heist-summary-score { display: grid; justify-items: center; margin: 18px 0; }
+.heist-summary-score span { color: #cbd5e8; font-size: .8rem; font-weight: 1000; letter-spacing: .16em; }
+.heist-summary-score strong { color: var(--gold); font-size: clamp(4rem, 9vw, 9rem); line-height: .9; }
+.heist-summary-score em { color: var(--gold); font-style: normal; font-weight: 1000; letter-spacing: .2em; }
+.heist-phone-card > svg { color: var(--gold); }
+.heist-phone-role { color: var(--gold); font-size: .72rem; font-weight: 1000; letter-spacing: .18em; }
+.heist-secret-word { margin: 12px 0; color: #fff; font-size: clamp(2.6rem, 13vw, 4rem); line-height: .95; overflow-wrap: anywhere; }
+.heist-phone-progress { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.heist-phone-progress span { padding: 10px; border-radius: 12px; background: rgba(255,255,255,.07); font-size: .75rem; font-weight: 900; }
+.heist-secret-summary strong { color: var(--gold); font-size: 1.5rem; }
+.heist-host-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
+.heist-host-actions button { width: 100%; }
+
 /* Most Wanted */
 .most-wanted-transition-screen {
   overflow: hidden;
@@ -1495,7 +1628,7 @@
   box-shadow: 0 20px 50px rgba(2,7,26,.22);
 }
 
-.player-panel { grid-row: span 6; }
+.player-panel { grid-row: span 7; }
 
 .panel-heading,
 .panel-title-row {

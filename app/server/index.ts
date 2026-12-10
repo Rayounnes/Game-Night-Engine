@@ -28,6 +28,7 @@ import {
   mostWantedRounds,
   type MostWantedRoundDefinition,
 } from './mostWantedRounds.ts'
+import { theHeistWords } from './theHeistWords.ts'
 import { quizQuestions } from './quizQuestions.ts'
 import {
   streetScrambleRounds,
@@ -55,10 +56,15 @@ const vicePriceDurationMs = 30_000
 const vicePriceTransitionMs = 4_000
 const mostWantedDurationMs = 30_000
 const mostWantedTransitionMs = 4_000
+const theHeistDurationMs = 60_000
+const theHeistTransitionMs = 4_000
+const theHeistTurns = 4
+const theHeistWordsPerTurn = 10
 const firstEmojiTopic = emojiGangTopics.films!
 const placesEmojiTopic = emojiGangTopics.places!
 const peopleEmojiTopic = emojiGangTopics.people!
 const songsEmojiTopic = emojiGangTopics.songs!
+const memesEmojiTopic = emojiGangTopics.memes!
 
 const state: RoomState = {
   roomCode,
@@ -83,6 +89,7 @@ const state: RoomState = {
   streetScramble: createEmptyStreetScrambleState(),
   vicePrice: createEmptyVicePriceState(),
   mostWanted: createEmptyMostWantedState(),
+  theHeist: createEmptyTheHeistState(),
   updatedAt: Date.now(),
   serverNow: Date.now(),
 }
@@ -131,6 +138,7 @@ let emojiGangTimer: ReturnType<typeof setTimeout> | undefined
 let streetScrambleTimer: ReturnType<typeof setTimeout> | undefined
 let vicePriceTimer: ReturnType<typeof setTimeout> | undefined
 let mostWantedTimer: ReturnType<typeof setTimeout> | undefined
+let theHeistTimer: ReturnType<typeof setTimeout> | undefined
 
 const hostApp = express()
 const guestApp = express()
@@ -197,7 +205,8 @@ guestApp.use((_request, response) => {
 })
 
 hostIo.on('connection', (socket) => {
-  socket.emit('room:state', hostState())
+  const includeHeistSecret = socket.handshake.auth?.role === 'host'
+  socket.emit('room:state', hostState(includeHeistSecret))
 
   socket.on('host:set-room-open', (roomOpen: unknown) => {
     if (
@@ -206,7 +215,8 @@ hostIo.on('connection', (socket) => {
       state.emojiGang.status !== 'idle' ||
       state.streetScramble.status !== 'idle' ||
       state.vicePrice.status !== 'idle' ||
-      state.mostWanted.status !== 'idle'
+      state.mostWanted.status !== 'idle' ||
+      state.theHeist.status !== 'idle'
     ) return
     updateState({ roomOpen })
   })
@@ -218,7 +228,8 @@ hostIo.on('connection', (socket) => {
       state.emojiGang.status !== 'idle' ||
       state.streetScramble.status !== 'idle' ||
       state.vicePrice.status !== 'idle' ||
-      state.mostWanted.status !== 'idle'
+      state.mostWanted.status !== 'idle' ||
+      state.theHeist.status !== 'idle'
     ) return
     const player = state.players.find((candidate) => candidate.id === playerId)
     if (!player) return
@@ -260,6 +271,13 @@ hostIo.on('connection', (socket) => {
   socket.on('host:wanted-next', nextMostWantedRound)
   socket.on('host:wanted-scoreboard', showMostWantedScoreboard)
   socket.on('host:wanted-finish', finishMostWanted)
+  socket.on('host:heist-start', startTheHeist)
+  socket.on('host:heist-start-turn', startTheHeistTurn)
+  socket.on('host:heist-correct', () => resolveTheHeistWord('correct'))
+  socket.on('host:heist-pass', () => resolveTheHeistWord('passed'))
+  socket.on('host:heist-end-turn', endTheHeistTurn)
+  socket.on('host:heist-next', nextTheHeistTurn)
+  socket.on('host:heist-finish', finishTheHeist)
 })
 
 function registerPlayerSocket(io: Server) {
@@ -319,6 +337,7 @@ function registerPlayerSocket(io: Server) {
           currentStreetAnswer: getCurrentStreetAnswer(joinedPlayerId),
           currentVicePriceGuess: getCurrentVicePriceGuess(joinedPlayerId),
           currentMostWantedAnswer: getCurrentMostWantedAnswer(joinedPlayerId),
+          currentHeistSecret: getCurrentHeistSecret(joinedPlayerId),
           state: publicState(),
         })
       },
@@ -523,6 +542,7 @@ function formTeams() {
   state.streetScramble = createEmptyStreetScrambleState()
   state.vicePrice = createEmptyVicePriceState()
   state.mostWanted = createEmptyMostWantedState()
+  state.theHeist = createEmptyTheHeistState()
   updateState()
 }
 
@@ -532,6 +552,7 @@ function resetQuiz() {
   clearStreetScrambleTimer()
   clearVicePriceTimer()
   clearMostWantedTimer()
+  clearTheHeistTimer()
   currentAnswers.clear()
   currentEmojiAnswers.clear()
   currentStreetAnswers.clear()
@@ -562,6 +583,7 @@ function resetQuiz() {
   state.streetScramble = createEmptyStreetScrambleState()
   state.vicePrice = createEmptyVicePriceState()
   state.mostWanted = createEmptyMostWantedState()
+  state.theHeist = createEmptyTheHeistState()
   updateState()
 }
 
@@ -819,7 +841,7 @@ function normalizeAnswer(answer: string): string {
 }
 
 function emojiTopicRequirementMet(
-  requirement: 'teams' | 'street-scramble' | 'vice-price' | 'most-wanted',
+  requirement: 'teams' | 'street-scramble' | 'vice-price' | 'most-wanted' | 'the-heist',
 ): boolean {
   switch (requirement) {
     case 'teams':
@@ -830,6 +852,8 @@ function emojiTopicRequirementMet(
       return state.vicePrice.completed
     case 'most-wanted':
       return state.mostWanted.completed
+    case 'the-heist':
+      return state.theHeist.completed
   }
 }
 
@@ -1546,6 +1570,217 @@ function clearMostWantedTimer() {
   mostWantedTimer = undefined
 }
 
+function createEmptyTheHeistState(completed = false): RoomState['theHeist'] {
+  return {
+    status: 'idle',
+    runId: null,
+    completed,
+    nextGame: `Emoji Gang · ${memesEmojiTopic.label}`,
+    turnIndex: 0,
+    totalTurns: theHeistTurns,
+    currentTeam: 'pink',
+    clueGiverId: null,
+    startedAt: null,
+    durationMs: theHeistDurationMs,
+    wordIndex: 0,
+    wordsPerTurn: theHeistWordsPerTurn,
+    secretWord: null,
+    wordOutcomes: [],
+    correctCount: 0,
+    passedCount: 0,
+  }
+}
+
+function startTheHeist() {
+  const teamsReady =
+    state.players.length === 8 &&
+    state.players.every((player) => player.team && player.connected)
+  if (
+    state.quiz.status !== 'teams' ||
+    state.emojiGang.status !== 'idle' ||
+    !state.emojiGang.playedTopics.includes('songs') ||
+    state.theHeist.status !== 'idle' ||
+    state.theHeist.completed ||
+    !teamsReady
+  ) return
+
+  clearTheHeistTimer()
+  state.showView = 'game'
+  state.theHeist = {
+    ...createEmptyTheHeistState(),
+    status: 'transition',
+    runId: randomUUID(),
+    startedAt: Date.now(),
+    durationMs: theHeistTransitionMs,
+  }
+  updateState()
+  theHeistTimer = setTimeout(
+    () => prepareTheHeistTurn(0),
+    theHeistTransitionMs,
+  )
+}
+
+function prepareTheHeistTurn(turnIndex: number) {
+  const currentTeam = turnIndex % 2 === 0 ? 'pink' : 'cyan'
+  const clueGiver = getTheHeistClueGiver(currentTeam, turnIndex)
+  if (!clueGiver) return
+
+  clearTheHeistTimer()
+  state.theHeist = {
+    ...state.theHeist,
+    status: 'setup',
+    turnIndex,
+    currentTeam,
+    clueGiverId: clueGiver.id,
+    startedAt: null,
+    durationMs: theHeistDurationMs,
+    wordIndex: 0,
+    secretWord: null,
+    wordOutcomes: [],
+    correctCount: 0,
+    passedCount: 0,
+  }
+  updateState()
+  emitTheHeistSecret()
+}
+
+function startTheHeistTurn() {
+  if (state.theHeist.status !== 'setup' || !state.theHeist.clueGiverId) return
+  const clueGiver = state.players.find(
+    (player) => player.id === state.theHeist.clueGiverId,
+  )
+  if (!clueGiver?.connected) return
+
+  const secretWord = getTheHeistWord(state.theHeist.turnIndex, 0)
+  if (!secretWord) return
+
+  clearTheHeistTimer()
+  state.theHeist.status = 'turn'
+  state.theHeist.startedAt = Date.now()
+  state.theHeist.durationMs = theHeistDurationMs
+  state.theHeist.wordIndex = 0
+  state.theHeist.secretWord = secretWord
+  state.theHeist.wordOutcomes = []
+  state.theHeist.correctCount = 0
+  state.theHeist.passedCount = 0
+  updateState()
+  emitTheHeistSecret()
+  theHeistTimer = setTimeout(endTheHeistTurn, theHeistDurationMs)
+}
+
+function resolveTheHeistWord(outcome: 'correct' | 'passed') {
+  if (
+    state.theHeist.status !== 'turn' ||
+    !state.theHeist.secretWord ||
+    !state.theHeist.clueGiverId
+  ) return
+
+  if (outcome === 'correct') {
+    const clueGiver = state.players.find(
+      (player) => player.id === state.theHeist.clueGiverId,
+    )
+    if (clueGiver) clueGiver.teamScore += 100
+    state.theHeist.correctCount += 1
+  } else {
+    state.theHeist.passedCount += 1
+  }
+
+  state.theHeist.wordOutcomes = [...state.theHeist.wordOutcomes, outcome]
+  if (state.theHeist.wordOutcomes.length >= state.theHeist.wordsPerTurn) {
+    endTheHeistTurn()
+    return
+  }
+
+  const nextWordIndex = state.theHeist.wordIndex + 1
+  const nextWord = getTheHeistWord(state.theHeist.turnIndex, nextWordIndex)
+  if (!nextWord) {
+    endTheHeistTurn()
+    return
+  }
+
+  state.theHeist.wordIndex = nextWordIndex
+  state.theHeist.secretWord = nextWord
+  updateState()
+  emitTheHeistSecret()
+}
+
+function endTheHeistTurn() {
+  if (state.theHeist.status !== 'turn') return
+  clearTheHeistTimer()
+  state.theHeist.status = 'summary'
+  state.theHeist.startedAt = null
+  state.theHeist.secretWord = null
+  updateState()
+  emitTheHeistSecret()
+}
+
+function nextTheHeistTurn() {
+  if (state.theHeist.status !== 'summary') return
+  const nextTurnIndex = state.theHeist.turnIndex + 1
+  if (nextTurnIndex >= state.theHeist.totalTurns) {
+    state.theHeist.status = 'scoreboard'
+    state.theHeist.clueGiverId = null
+    state.theHeist.secretWord = null
+    updateState()
+    emitTheHeistSecret()
+    return
+  }
+  prepareTheHeistTurn(nextTurnIndex)
+}
+
+function finishTheHeist() {
+  if (state.theHeist.status !== 'scoreboard') return
+  state.theHeist = createEmptyTheHeistState(true)
+  state.emojiGang = createEmptyEmojiGangState(
+    [...state.emojiGang.playedTopics],
+    'memes',
+  )
+  state.showView = 'teams'
+  updateState()
+  emitTheHeistSecret()
+}
+
+function getTheHeistClueGiver(
+  team: 'pink' | 'cyan',
+  turnIndex: number,
+): Player | undefined {
+  const teamPlayers = state.players.filter((player) => player.team === team)
+  const teamTurnIndex = Math.floor(turnIndex / 2)
+  return teamPlayers[teamTurnIndex % teamPlayers.length]
+}
+
+function getTheHeistWord(turnIndex: number, wordIndex: number): string | undefined {
+  return theHeistWords[turnIndex * theHeistWordsPerTurn + wordIndex]
+}
+
+function getCurrentHeistSecret(playerId: string): string | null {
+  if (
+    state.theHeist.status !== 'turn' ||
+    state.theHeist.clueGiverId !== playerId
+  ) return null
+  return state.theHeist.secretWord
+}
+
+function emitTheHeistSecret() {
+  for (const io of playerIos) io.emit('player:heist-secret', null)
+  if (!state.theHeist.clueGiverId || state.theHeist.status !== 'turn') return
+
+  const socketIds = playerSocketIds.get(state.theHeist.clueGiverId)
+  for (const socketId of socketIds ?? []) {
+    for (const io of playerIos) {
+      io.sockets.sockets.get(socketId)?.emit(
+        'player:heist-secret',
+        state.theHeist.secretWord,
+      )
+    }
+  }
+}
+
+function clearTheHeistTimer() {
+  if (theHeistTimer) clearTimeout(theHeistTimer)
+  theHeistTimer = undefined
+}
+
 function maybeRevealWhenEveryoneAnswered() {
   if (state.quiz.status !== 'question') return
   if (
@@ -1664,12 +1899,23 @@ function validateJoin(request: JoinRequest): string | null {
 function updateState(patch: Partial<RoomState> = {}) {
   const now = Date.now()
   Object.assign(state, patch, { updatedAt: now, serverNow: now })
-  hostIo.emit('room:state', hostState())
+  for (const socket of hostIo.sockets.sockets.values()) {
+    const includeHeistSecret = socket.handshake.auth?.role === 'host'
+    socket.emit('room:state', hostState(includeHeistSecret))
+  }
   for (const io of playerIos) io.emit('room:state', publicState())
 }
 
-function hostState(): RoomState {
-  return { ...state, serverNow: Date.now() }
+function hostState(includeHeistSecret: boolean): RoomState {
+  return {
+    ...state,
+    serverNow: Date.now(),
+    theHeist: {
+      ...state.theHeist,
+      secretWord: includeHeistSecret ? state.theHeist.secretWord : null,
+      wordOutcomes: [...state.theHeist.wordOutcomes],
+    },
+  }
 }
 
 function publicState(): RoomState {
@@ -1709,6 +1955,11 @@ function publicState(): RoomState {
       ...state.mostWanted,
       round: state.mostWanted.round ? { ...state.mostWanted.round } : null,
       results: state.mostWanted.results.map((result) => ({ ...result })),
+    },
+    theHeist: {
+      ...state.theHeist,
+      secretWord: null,
+      wordOutcomes: [...state.theHeist.wordOutcomes],
     },
   }
 }

@@ -3,12 +3,13 @@ import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
 
 export function HostPage() {
-  const { socket, state, connected } = useRoom()
+  const { socket, state, connected } = useRoom('host')
   const quiz = state.quiz
   const emojiGang = state.emojiGang
   const streetScramble = state.streetScramble
   const vicePrice = state.vicePrice
   const mostWanted = state.mostWanted
+  const theHeist = state.theHeist
   const remainingMs = useCountdown(
     quiz.startedAt,
     quiz.durationMs,
@@ -44,13 +45,24 @@ export function HostPage() {
     state.serverNow,
   )
   const wantedSeconds = Math.ceil(wantedRemainingMs / 1000)
+  const heistRemainingMs = useCountdown(
+    theHeist.startedAt,
+    theHeist.durationMs,
+    theHeist.status === 'transition' || theHeist.status === 'turn',
+    state.serverNow,
+  )
+  const heistSeconds = Math.ceil(heistRemainingMs / 1000)
   const finalQuestion = quiz.questionIndex === quiz.totalQuestions - 1
   const finalEmojiClue = emojiGang.clueIndex === emojiGang.totalClues - 1
   const finalStreetRound = streetScramble.roundIndex === streetScramble.totalRounds - 1
   const finalPriceRound = vicePrice.roundIndex === vicePrice.totalRounds - 1
   const finalWantedRound = mostWanted.roundIndex === mostWanted.totalRounds - 1
+  const finalHeistTurn = theHeist.turnIndex === theHeist.totalTurns - 1
   const connectedPlayers = state.players.filter((player) => player.connected).length
   const canStart = state.players.length === 8 && connectedPlayers === 8
+  const heistClueGiver = state.players.find(
+    (player) => player.id === theHeist.clueGiverId,
+  )
 
   function resetQuiz() {
     if (!window.confirm('Recommencer le Quiz et effacer tous les scores ?')) return
@@ -84,7 +96,8 @@ export function HostPage() {
                 emojiGang.status !== 'idle' ||
                 streetScramble.status !== 'idle' ||
                 vicePrice.status !== 'idle' ||
-                mostWanted.status !== 'idle'
+                mostWanted.status !== 'idle' ||
+                theHeist.status !== 'idle'
               }
               onClick={() => socket.emit('host:set-room-open', !state.roomOpen)}
               type="button"
@@ -95,7 +108,7 @@ export function HostPage() {
           <dl className="room-details">
             <div><dt>Adresse joueurs</dt><dd>{state.guestUrl || 'Chargement…'}</dd></div>
             <div><dt>Joueurs</dt><dd>{state.players.length}/8</dd></div>
-            <div><dt>Étape</dt><dd>{showLabel(quiz.status, emojiGang.status, streetScramble.status, vicePrice.status, mostWanted.status)}</dd></div>
+            <div><dt>Étape</dt><dd>{showLabel(quiz.status, emojiGang.status, streetScramble.status, vicePrice.status, mostWanted.status, theHeist.status)}</dd></div>
           </dl>
           <a className="secondary-button" href="/screen" target="_blank">Ouvrir le grand écran</a>
         </article>
@@ -122,7 +135,8 @@ export function HostPage() {
                   emojiGang.status === 'idle' &&
                   streetScramble.status === 'idle' &&
                   vicePrice.status === 'idle' &&
-                  mostWanted.status === 'idle' && (
+                  mostWanted.status === 'idle' &&
+                  theHeist.status === 'idle' && (
                   <button
                     aria-label={`Retirer ${player.nickname}`}
                     onClick={() => socket.emit('host:remove-player', player.id)}
@@ -476,6 +490,102 @@ export function HostPage() {
             <p className="host-note">Most Wanted terminé. Les scores sont conservés.</p>
           )}
         </article>
+        <article className="host-panel heist-control-panel">
+          <div className="panel-title-row">
+            <h2>The Heist</h2>
+            <span>
+              {theHeist.status === 'transition' || theHeist.status === 'turn'
+                ? `${heistSeconds}s`
+                : theHeistLabel(theHeist.status)}
+            </span>
+          </div>
+
+          {quiz.status === 'teams' &&
+            emojiGang.playedTopics.includes('songs') &&
+            theHeist.status === 'idle' &&
+            !theHeist.completed && (
+            <>
+              <p className="host-note">Quatre manches. Dix mots. Cent points par mot.</p>
+              <button
+                className="primary-button host-main-action"
+                disabled={connectedPlayers !== 8}
+                onClick={() => socket.emit('host:heist-start')}
+                type="button"
+              >
+                Démarrer The Heist
+              </button>
+            </>
+          )}
+
+          {theHeist.status === 'transition' && (
+            <p className="host-note">Le braquage commence dans {heistSeconds}s.</p>
+          )}
+
+          {theHeist.status === 'setup' && (
+            <>
+              <div className="host-question-summary">
+                <span>MANCHE {theHeist.turnIndex + 1}/{theHeist.totalTurns}</span>
+                <strong>Équipe {theHeist.currentTeam === 'pink' ? 'Vice' : 'City'}</strong>
+                <small>Guide : {heistClueGiver?.nickname ?? 'Joueur inconnu'}</small>
+              </div>
+              <button
+                className="primary-button host-main-action"
+                disabled={!heistClueGiver?.connected}
+                onClick={() => socket.emit('host:heist-start-turn')}
+                type="button"
+              >
+                Lancer les 60 secondes
+              </button>
+            </>
+          )}
+
+          {theHeist.status === 'turn' && (
+            <>
+              <div className="host-question-summary heist-secret-summary">
+                <span>MOT {theHeist.wordIndex + 1}/{theHeist.wordsPerTurn}</span>
+                <strong>{theHeist.secretWord}</strong>
+                <small>{theHeist.correctCount} trouvé · {theHeist.passedCount} passé</small>
+              </div>
+              <div className="heist-host-actions">
+                <button className="primary-button" onClick={() => socket.emit('host:heist-correct')} type="button">
+                  Trouvé · +100
+                </button>
+                <button className="secondary-button" onClick={() => socket.emit('host:heist-pass')} type="button">
+                  Passer
+                </button>
+              </div>
+              <button className="danger-button host-main-action" onClick={() => socket.emit('host:heist-end-turn')} type="button">
+                Terminer la manche
+              </button>
+            </>
+          )}
+
+          {theHeist.status === 'summary' && (
+            <>
+              <div className="host-question-summary">
+                <span>MANCHE TERMINÉE</span>
+                <strong>{theHeist.correctCount} mots · +{theHeist.correctCount * 100} points</strong>
+                <small>{theHeist.passedCount} mots passés</small>
+              </div>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:heist-next')} type="button">
+                {finalHeistTurn ? 'Afficher les scores' : 'Préparer la manche suivante'}
+              </button>
+            </>
+          )}
+
+          {theHeist.status === 'scoreboard' && (
+            <>
+              <p className="host-note">The Heist terminé. {theHeist.nextGame} vient ensuite.</p>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:heist-finish')} type="button">
+                Continuer vers {theHeist.nextGame}
+              </button>
+            </>
+          )}
+
+          {theHeist.completed && (
+            <p className="host-note">The Heist terminé. Les scores sont conservés.</p>
+          )}
+        </article>
       </section>
     </main>
   )
@@ -487,11 +597,25 @@ function showLabel(
   streetStatus: string,
   priceStatus: string,
   wantedStatus: string,
+  heistStatus: string,
 ): string {
+  if (heistStatus !== 'idle') return `The Heist · ${theHeistLabel(heistStatus)}`
   if (wantedStatus !== 'idle') return `Most Wanted · ${mostWantedLabel(wantedStatus)}`
   if (priceStatus !== 'idle') return `Vice Price · ${vicePriceLabel(priceStatus)}`
   if (streetStatus !== 'idle') return `Street Scramble · ${streetScrambleLabel(streetStatus)}`
   return emojiStatus === 'idle' ? quizLabel(quizStatus) : `Emoji Gang · ${emojiGangLabel(emojiStatus)}`
+}
+
+function theHeistLabel(status: string): string {
+  switch (status) {
+    case 'idle': return 'Prêt'
+    case 'transition': return 'Transition'
+    case 'setup': return 'Préparation'
+    case 'turn': return 'Manche active'
+    case 'summary': return 'Bilan'
+    case 'scoreboard': return 'Scores'
+    default: return status
+  }
 }
 
 function mostWantedLabel(status: string): string {
