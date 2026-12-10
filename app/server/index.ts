@@ -3,16 +3,18 @@ import { networkInterfaces } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import express from 'express'
-import { createServer } from 'node:http'
+import { createServer, type IncomingMessage } from 'node:http'
 import { Server } from 'socket.io'
 import {
   AVATARS,
+  type AnswerResult,
   type JoinRequest,
   type JoinResult,
   type Player,
+  type PublicQuizQuestion,
   type RoomState,
-  type ShowView,
 } from '../src/types.ts'
+import { quizQuestions } from './quizQuestions.ts'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const distDirectory = join(__dirname, '..', 'dist')
@@ -22,6 +24,7 @@ const hostAddress = '127.0.0.1'
 const guestAddress = process.env.GUEST_HOST ?? findPrivateAddress()
 const roomCode = (process.env.ROOM_CODE ?? 'VICE27').toUpperCase()
 const guestUrl = `http://${guestAddress}:${port}/play`
+const quizDurationMs = 20_000
 
 const state: RoomState = {
   roomCode,
@@ -29,8 +32,38 @@ const state: RoomState = {
   showView: 'lobby',
   guestUrl,
   players: [],
+  quiz: {
+    status: 'idle',
+    runId: null,
+    questionIndex: 0,
+    totalQuestions: quizQuestions.length,
+    question: null,
+    startedAt: null,
+    durationMs: quizDurationMs,
+    correctIndex: null,
+    answerCount: 0,
+    optionCounts: [0, 0, 0, 0],
+    ranking: [],
+  },
   updatedAt: Date.now(),
+  serverNow: Date.now(),
 }
+
+type StoredAnswer = {
+  optionIndex: number
+  responseMs: number
+}
+
+type PlayerQuizStats = {
+  correctAnswers: number
+  correctResponseMs: number
+}
+
+const currentAnswers = new Map<string, StoredAnswer>()
+const playerQuizStats = new Map<string, PlayerQuizStats>()
+const resumeTokens = new Map<string, string>()
+const playerSocketIds = new Map<string, Set<string>>()
+let quizTimer: ReturnType<typeof setTimeout> | undefined
 
 const hostApp = express()
 const guestApp = express()
@@ -43,10 +76,31 @@ const socketOptions = {
   serveClient: false,
   cors: { origin: false as const },
 }
+const allowedHostOrigins = new Set([
+  `http://${hostAddress}:${port}`,
+  `http://localhost:${port}`,
+])
+const allowedPlayerOrigins = new Set([
+  `http://${guestAddress}:${port}`,
+  `http://${hostAddress}:${simulatorPort}`,
+  `http://localhost:${simulatorPort}`,
+])
+const allowListedOrigin = (allowedOrigins: Set<string>) =>
+  (request: IncomingMessage, callback: (error: string | null, success: boolean) => void) => {
+    const origin = request.headers.origin
+    callback(null, !origin || allowedOrigins.has(origin))
+  }
 
-const hostIo = new Server(hostServer, socketOptions)
-const guestIo = new Server(guestServer, socketOptions)
-const simulatorIo = new Server(simulatorServer, socketOptions)
+const hostIo = new Server(hostServer, {
+  ...socketOptions,
+  allowRequest: allowListedOrigin(allowedHostOrigins),
+})
+const playerSocketOptions = {
+  ...socketOptions,
+  allowRequest: allowListedOrigin(allowedPlayerOrigins),
+}
+const guestIo = new Server(guestServer, playerSocketOptions)
+const simulatorIo = new Server(simulatorServer, playerSocketOptions)
 const playerIos = [guestIo, simulatorIo]
 
 hostApp.disable('x-powered-by')
@@ -75,25 +129,31 @@ guestApp.use((_request, response) => {
 })
 
 hostIo.on('connection', (socket) => {
-  socket.emit('room:state', state)
+  socket.emit('room:state', hostState())
 
   socket.on('host:set-room-open', (roomOpen: unknown) => {
-    if (typeof roomOpen !== 'boolean') return
+    if (typeof roomOpen !== 'boolean' || state.quiz.status !== 'idle') return
     updateState({ roomOpen })
   })
 
-  socket.on('host:set-view', (showView: unknown) => {
-    if (!isShowView(showView)) return
-    updateState({ showView })
-  })
-
   socket.on('host:remove-player', (playerId: unknown) => {
-    if (typeof playerId !== 'string') return
+    if (typeof playerId !== 'string' || state.quiz.status !== 'idle') return
     const player = state.players.find((candidate) => candidate.id === playerId)
     if (!player) return
     state.players = state.players.filter((candidate) => candidate.id !== playerId)
+    currentAnswers.delete(playerId)
+    playerQuizStats.delete(playerId)
+    resumeTokens.delete(playerId)
+    playerSocketIds.delete(playerId)
     updateState()
   })
+
+  socket.on('host:quiz-start', startQuiz)
+  socket.on('host:quiz-reveal', revealQuiz)
+  socket.on('host:quiz-next', nextQuizQuestion)
+  socket.on('host:quiz-show-leaderboard', showLeaderboard)
+  socket.on('host:quiz-form-teams', formTeams)
+  socket.on('host:quiz-reset', resetQuiz)
 })
 
 function registerPlayerSocket(io: Server) {
@@ -105,6 +165,10 @@ function registerPlayerSocket(io: Server) {
       'player:join',
       (request: JoinRequest, acknowledge: (result: JoinResult) => void) => {
         if (typeof acknowledge !== 'function') return
+        if (joinedPlayerId && request?.playerId !== joinedPlayerId) {
+          acknowledge({ ok: false, error: 'Cette connexion est déjà liée à un joueur.' })
+          return
+        }
         const validationError = validateJoin(request)
         if (validationError) {
           acknowledge({ ok: false, error: validationError })
@@ -114,12 +178,14 @@ function registerPlayerSocket(io: Server) {
         const existing = request.playerId
           ? state.players.find((player) => player.id === request.playerId)
           : undefined
+        const reconnecting = Boolean(existing && isValidResumeToken(request))
 
-        if (existing) {
+        let resumeToken: string
+        if (existing && reconnecting) {
           existing.nickname = request.nickname.trim()
           existing.avatar = request.avatar
-          existing.connected = true
           joinedPlayerId = existing.id
+          resumeToken = resumeTokens.get(existing.id)!
         } else {
           const player: Player = {
             id: randomUUID(),
@@ -130,20 +196,35 @@ function registerPlayerSocket(io: Server) {
             quizScore: 0,
             teamScore: 0,
           }
+          resumeToken = randomUUID()
+          resumeTokens.set(player.id, resumeToken)
           state.players.push(player)
           joinedPlayerId = player.id
         }
 
+        attachPlayerSocket(joinedPlayerId, socket.id)
         updateState()
-        acknowledge({ ok: true, playerId: joinedPlayerId, state: publicState() })
+        acknowledge({
+          ok: true,
+          playerId: joinedPlayerId,
+          resumeToken,
+          currentAnswer: getCurrentAnswer(joinedPlayerId),
+          state: publicState(),
+        })
+      },
+    )
+
+    socket.on(
+      'player:quiz-answer',
+      (optionIndex: unknown, acknowledge: (result: AnswerResult) => void) => {
+        if (typeof acknowledge !== 'function') return
+        acknowledge(recordQuizAnswer(joinedPlayerId, optionIndex))
       },
     )
 
     socket.on('disconnect', () => {
       if (!joinedPlayerId) return
-      const player = state.players.find((candidate) => candidate.id === joinedPlayerId)
-      if (!player) return
-      player.connected = false
+      detachPlayerSocket(joinedPlayerId, socket.id)
       updateState()
     })
   })
@@ -152,9 +233,262 @@ function registerPlayerSocket(io: Server) {
 registerPlayerSocket(guestIo)
 registerPlayerSocket(simulatorIo)
 
+function startQuiz() {
+  const eightPlayersReady =
+    state.players.length === 8 && state.players.every((player) => player.connected)
+  if (state.quiz.status !== 'idle' || !eightPlayersReady) return
+
+  clearQuizTimer()
+  currentAnswers.clear()
+  playerQuizStats.clear()
+  for (const player of state.players) {
+    player.quizScore = 0
+    player.teamScore = 0
+    player.team = null
+    playerQuizStats.set(player.id, { correctAnswers: 0, correctResponseMs: 0 })
+  }
+
+  state.roomOpen = false
+  state.showView = 'game'
+  state.quiz.runId = randomUUID()
+  state.quiz.ranking = []
+  openQuizQuestion(0)
+}
+
+function openQuizQuestion(index: number) {
+  const question = quizQuestions[index]
+  if (!question) return
+
+  clearQuizTimer()
+  currentAnswers.clear()
+  state.quiz = {
+    ...state.quiz,
+    status: 'question',
+    questionIndex: index,
+    question: toPublicQuestion(question),
+    startedAt: Date.now(),
+    correctIndex: null,
+    answerCount: 0,
+    optionCounts: question.options.map(() => 0),
+  }
+  updateState()
+  quizTimer = setTimeout(revealQuiz, quizDurationMs)
+}
+
+function recordQuizAnswer(playerId: string | undefined, optionIndex: unknown): AnswerResult {
+  if (!playerId || !state.players.some((player) => player.id === playerId)) {
+    return { ok: false, error: 'Joueur inconnu.' }
+  }
+  if (!Number.isInteger(optionIndex) || Number(optionIndex) < 0 || Number(optionIndex) > 3) {
+    return { ok: false, error: 'Réponse invalide.' }
+  }
+
+  const existingAnswer = currentAnswers.get(playerId)
+  if (state.quiz.question && existingAnswer) {
+    return { ok: true, optionIndex: existingAnswer.optionIndex }
+  }
+  if (state.quiz.status !== 'question' || !state.quiz.question || !state.quiz.startedAt) {
+    return { ok: false, error: 'Aucune question active.' }
+  }
+
+  const answeredAt = Date.now()
+  const responseMs = answeredAt - state.quiz.startedAt
+  if (responseMs > state.quiz.durationMs) {
+    return { ok: false, error: 'Le temps est écoulé.' }
+  }
+
+  const acceptedOptionIndex = Number(optionIndex)
+  currentAnswers.set(playerId, {
+    optionIndex: acceptedOptionIndex,
+    responseMs: Math.max(0, responseMs),
+  })
+  state.quiz.answerCount = currentAnswers.size
+  updateState()
+
+  maybeRevealWhenEveryoneAnswered()
+  return { ok: true, optionIndex: acceptedOptionIndex }
+}
+
+function revealQuiz() {
+  if (state.quiz.status !== 'question') return
+  const question = quizQuestions[state.quiz.questionIndex]
+  if (!question) return
+
+  clearQuizTimer()
+  const optionCounts = question.options.map(() => 0)
+  for (const [playerId, answer] of currentAnswers) {
+    optionCounts[answer.optionIndex] += 1
+    if (answer.optionIndex !== question.correctIndex) continue
+
+    const remainingRatio = Math.max(0, 1 - answer.responseMs / state.quiz.durationMs)
+    const points = 100 + Math.round(50 * remainingRatio)
+    const player = state.players.find((candidate) => candidate.id === playerId)
+    if (player) player.quizScore += points
+
+    const stats = playerQuizStats.get(playerId) ?? { correctAnswers: 0, correctResponseMs: 0 }
+    stats.correctAnswers += 1
+    stats.correctResponseMs += answer.responseMs
+    playerQuizStats.set(playerId, stats)
+  }
+
+  state.quiz.status = 'reveal'
+  state.quiz.correctIndex = question.correctIndex
+  state.quiz.answerCount = currentAnswers.size
+  state.quiz.optionCounts = optionCounts
+  state.quiz.ranking = getRanking()
+  updateState()
+}
+
+function nextQuizQuestion() {
+  if (state.quiz.status !== 'reveal') return
+  const nextIndex = state.quiz.questionIndex + 1
+  if (nextIndex >= quizQuestions.length) {
+    showLeaderboard()
+    return
+  }
+  openQuizQuestion(nextIndex)
+}
+
+function showLeaderboard() {
+  if (state.quiz.status !== 'reveal') return
+  if (state.quiz.questionIndex !== quizQuestions.length - 1) return
+  state.quiz.status = 'leaderboard'
+  state.quiz.ranking = getRanking()
+  state.quiz.startedAt = null
+  updateState()
+}
+
+function formTeams() {
+  if (state.quiz.status !== 'leaderboard') return
+  const ranking = getRanking()
+  const splitIndex = Math.ceil(ranking.length / 2)
+  const pinkTeam = new Set(ranking.slice(0, splitIndex))
+
+  for (const player of state.players) {
+    player.team = pinkTeam.has(player.id) ? 'pink' : 'cyan'
+    player.quizScore = 0
+    player.teamScore = 0
+  }
+
+  state.showView = 'teams'
+  state.quiz.status = 'teams'
+  state.quiz.ranking = ranking
+  state.quiz.question = null
+  state.quiz.correctIndex = null
+  state.quiz.answerCount = 0
+  state.quiz.optionCounts = [0, 0, 0, 0]
+  updateState()
+}
+
+function resetQuiz() {
+  clearQuizTimer()
+  currentAnswers.clear()
+  playerQuizStats.clear()
+  for (const player of state.players) {
+    player.quizScore = 0
+    player.teamScore = 0
+    player.team = null
+  }
+  state.roomOpen = true
+  state.showView = 'lobby'
+  state.quiz = {
+    status: 'idle',
+    runId: null,
+    questionIndex: 0,
+    totalQuestions: quizQuestions.length,
+    question: null,
+    startedAt: null,
+    durationMs: quizDurationMs,
+    correctIndex: null,
+    answerCount: 0,
+    optionCounts: [0, 0, 0, 0],
+    ranking: [],
+  }
+  updateState()
+}
+
+function maybeRevealWhenEveryoneAnswered() {
+  if (state.quiz.status !== 'question') return
+  if (
+    state.players.length === 8 &&
+    state.players.every((player) => currentAnswers.has(player.id))
+  ) {
+    revealQuiz()
+  }
+}
+
+function attachPlayerSocket(playerId: string, socketId: string) {
+  const sockets = playerSocketIds.get(playerId) ?? new Set<string>()
+  sockets.add(socketId)
+  playerSocketIds.set(playerId, sockets)
+  const player = state.players.find((candidate) => candidate.id === playerId)
+  if (player) player.connected = true
+}
+
+function detachPlayerSocket(playerId: string, socketId: string) {
+  const sockets = playerSocketIds.get(playerId)
+  if (sockets) {
+    sockets.delete(socketId)
+    if (sockets.size === 0) playerSocketIds.delete(playerId)
+  }
+  const player = state.players.find((candidate) => candidate.id === playerId)
+  if (player) player.connected = Boolean(playerSocketIds.get(playerId)?.size)
+}
+
+function getCurrentAnswer(playerId: string) {
+  if (!state.quiz.question) return null
+  const answer = currentAnswers.get(playerId)
+  if (!answer) return null
+  return {
+    questionId: state.quiz.question.id,
+    optionIndex: answer.optionIndex,
+  }
+}
+
+function isValidResumeToken(request: JoinRequest): boolean {
+  if (!request.playerId || !request.resumeToken) return false
+  return resumeTokens.get(request.playerId) === request.resumeToken
+}
+
+function getRanking(): string[] {
+  return [...state.players]
+    .sort((left, right) => {
+      if (right.quizScore !== left.quizScore) return right.quizScore - left.quizScore
+      const leftAverage = averageCorrectResponse(left.id)
+      const rightAverage = averageCorrectResponse(right.id)
+      if (leftAverage !== rightAverage) return leftAverage - rightAverage
+      return left.nickname.localeCompare(right.nickname, 'fr')
+    })
+    .map((player) => player.id)
+}
+
+function averageCorrectResponse(playerId: string): number {
+  const stats = playerQuizStats.get(playerId)
+  if (!stats || stats.correctAnswers === 0) return Number.POSITIVE_INFINITY
+  return stats.correctResponseMs / stats.correctAnswers
+}
+
+function clearQuizTimer() {
+  if (quizTimer) clearTimeout(quizTimer)
+  quizTimer = undefined
+}
+
+function toPublicQuestion(question: (typeof quizQuestions)[number]): PublicQuizQuestion {
+  return {
+    id: question.id,
+    prompt: question.prompt,
+    options: [...question.options],
+  }
+}
+
 function validateJoin(request: JoinRequest): string | null {
-  if (!state.roomOpen) return 'La salle est fermée.'
   if (!request || typeof request !== 'object') return 'Demande invalide.'
+  const existing = request.playerId
+    ? state.players.find((player) => player.id === request.playerId)
+    : undefined
+  const reconnecting = Boolean(existing && isValidResumeToken(request))
+  if (existing && !reconnecting) return 'Session invalide. Rejoins la salle.'
+  if (!state.roomOpen && !reconnecting) return 'La salle est fermée.'
   if (request.roomCode?.trim().toUpperCase() !== roomCode) return 'Code incorrect.'
   if (typeof request.nickname !== 'string') return 'Entre un prénom.'
 
@@ -167,13 +501,13 @@ function validateJoin(request: JoinRequest): string | null {
     return 'Choisis un avatar valide.'
   }
 
-  if (!request.playerId && state.players.length >= 8) {
+  if (!reconnecting && state.players.length >= 8) {
     return 'La salle est pleine.'
   }
 
   const duplicateName = state.players.some(
     (player) =>
-      player.id !== request.playerId &&
+      (!reconnecting || player.id !== request.playerId) &&
       player.nickname.localeCompare(nickname, 'fr', { sensitivity: 'base' }) === 0,
   )
   if (duplicateName) return 'Ce prénom est déjà utilisé.'
@@ -182,23 +516,30 @@ function validateJoin(request: JoinRequest): string | null {
 }
 
 function updateState(patch: Partial<RoomState> = {}) {
-  Object.assign(state, patch, { updatedAt: Date.now() })
-  hostIo.emit('room:state', state)
+  const now = Date.now()
+  Object.assign(state, patch, { updatedAt: now, serverNow: now })
+  hostIo.emit('room:state', hostState())
   for (const io of playerIos) io.emit('room:state', publicState())
+}
+
+function hostState(): RoomState {
+  return { ...state, serverNow: Date.now() }
 }
 
 function publicState(): RoomState {
   return {
     ...state,
-    players: state.players.map((player) => ({
-      ...player,
-      quizScore: 0,
-    })),
+    serverNow: Date.now(),
+    players: state.players.map((player) => ({ ...player })),
+    quiz: {
+      ...state.quiz,
+      question: state.quiz.question
+        ? { ...state.quiz.question, options: [...state.quiz.question.options] }
+        : null,
+      optionCounts: [...state.quiz.optionCounts],
+      ranking: [...state.quiz.ranking],
+    },
   }
-}
-
-function isShowView(value: unknown): value is ShowView {
-  return value === 'lobby' || value === 'teams' || value === 'game'
 }
 
 function findPrivateAddress(): string {

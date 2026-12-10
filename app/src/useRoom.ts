@@ -8,7 +8,21 @@ const emptyState: RoomState = {
   showView: 'lobby',
   guestUrl: '',
   players: [],
+  quiz: {
+    status: 'idle',
+    runId: null,
+    questionIndex: 0,
+    totalQuestions: 12,
+    question: null,
+    startedAt: null,
+    durationMs: 20_000,
+    correctIndex: null,
+    answerCount: 0,
+    optionCounts: [0, 0, 0, 0],
+    ranking: [],
+  },
   updatedAt: 0,
+  serverNow: 0,
 }
 
 export function useRoom() {
