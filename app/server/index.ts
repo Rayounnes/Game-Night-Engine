@@ -48,6 +48,14 @@ const guestIo = new Server(guestServer, socketOptions)
 hostApp.disable('x-powered-by')
 guestApp.disable('x-powered-by')
 
+guestApp.use((request, _response, next) => {
+  console.log(`[guest] ${request.socket.remoteAddress ?? 'unknown'} ${request.method} ${request.path}`)
+  next()
+})
+guestApp.get('/health', (_request, response) => {
+  response.type('text').send('VICE CITY BABY: connexion locale OK')
+})
+
 hostApp.use(express.static(distDirectory, { index: false }))
 hostApp.get('/{*path}', (_request, response) => {
   response.sendFile(join(distDirectory, 'index.html'))
