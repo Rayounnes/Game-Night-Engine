@@ -7,6 +7,7 @@ export function HostPage() {
   const quiz = state.quiz
   const emojiGang = state.emojiGang
   const streetScramble = state.streetScramble
+  const vicePrice = state.vicePrice
   const remainingMs = useCountdown(
     quiz.startedAt,
     quiz.durationMs,
@@ -28,9 +29,17 @@ export function HostPage() {
     state.serverNow,
   )
   const streetSeconds = Math.ceil(streetRemainingMs / 1000)
+  const priceRemainingMs = useCountdown(
+    vicePrice.startedAt,
+    vicePrice.durationMs,
+    vicePrice.status === 'transition' || vicePrice.status === 'round',
+    state.serverNow,
+  )
+  const priceSeconds = Math.ceil(priceRemainingMs / 1000)
   const finalQuestion = quiz.questionIndex === quiz.totalQuestions - 1
   const finalEmojiClue = emojiGang.clueIndex === emojiGang.totalClues - 1
   const finalStreetRound = streetScramble.roundIndex === streetScramble.totalRounds - 1
+  const finalPriceRound = vicePrice.roundIndex === vicePrice.totalRounds - 1
   const connectedPlayers = state.players.filter((player) => player.connected).length
   const canStart = state.players.length === 8 && connectedPlayers === 8
 
@@ -64,7 +73,8 @@ export function HostPage() {
               disabled={
                 quiz.status !== 'idle' ||
                 emojiGang.status !== 'idle' ||
-                streetScramble.status !== 'idle'
+                streetScramble.status !== 'idle' ||
+                vicePrice.status !== 'idle'
               }
               onClick={() => socket.emit('host:set-room-open', !state.roomOpen)}
               type="button"
@@ -75,7 +85,7 @@ export function HostPage() {
           <dl className="room-details">
             <div><dt>Adresse joueurs</dt><dd>{state.guestUrl || 'Chargement…'}</dd></div>
             <div><dt>Joueurs</dt><dd>{state.players.length}/8</dd></div>
-            <div><dt>Étape</dt><dd>{showLabel(quiz.status, emojiGang.status, streetScramble.status)}</dd></div>
+            <div><dt>Étape</dt><dd>{showLabel(quiz.status, emojiGang.status, streetScramble.status, vicePrice.status)}</dd></div>
           </dl>
           <a className="secondary-button" href="/screen" target="_blank">Ouvrir le grand écran</a>
         </article>
@@ -100,7 +110,8 @@ export function HostPage() {
                 </div>
                 {quiz.status === 'idle' &&
                   emojiGang.status === 'idle' &&
-                  streetScramble.status === 'idle' && (
+                  streetScramble.status === 'idle' &&
+                  vicePrice.status === 'idle' && (
                   <button
                     aria-label={`Retirer ${player.nickname}`}
                     onClick={() => socket.emit('host:remove-player', player.id)}
@@ -315,6 +326,74 @@ export function HostPage() {
             <p className="host-note">Street Scramble terminé. Les scores sont conservés.</p>
           )}
         </article>
+
+        <article className="host-panel price-control-panel">
+          <div className="panel-title-row">
+            <h2>Vice Price</h2>
+            <span>
+              {vicePrice.status === 'transition' || vicePrice.status === 'round'
+                ? `${priceSeconds}s`
+                : vicePriceLabel(vicePrice.status)}
+            </span>
+          </div>
+
+          {quiz.status === 'teams' &&
+            emojiGang.playedTopics.includes('places') &&
+            vicePrice.status === 'idle' &&
+            !vicePrice.completed && (
+            <>
+              <p className="host-note">Six produits. Le plus proche sans dépasser gagne.</p>
+              <button
+                className="primary-button host-main-action"
+                disabled={connectedPlayers !== 8}
+                onClick={() => socket.emit('host:price-start')}
+                type="button"
+              >
+                Démarrer Vice Price
+              </button>
+            </>
+          )}
+
+          {vicePrice.status === 'transition' && (
+            <p className="host-note">Le premier produit arrive dans {priceSeconds}s.</p>
+          )}
+
+          {(vicePrice.status === 'round' || vicePrice.status === 'reveal') && vicePrice.round && (
+            <>
+              <div className="host-question-summary">
+                <span>PRODUIT {vicePrice.roundIndex + 1}/{vicePrice.totalRounds}</span>
+                <strong>{vicePrice.round.name}</strong>
+                <small>{vicePrice.answerCount}/{state.players.length} estimations</small>
+              </div>
+              {vicePrice.status === 'round' ? (
+                <button className="danger-button host-main-action" onClick={() => socket.emit('host:price-reveal')} type="button">
+                  Révéler le prix
+                </button>
+              ) : finalPriceRound ? (
+                <button className="primary-button host-main-action" onClick={() => socket.emit('host:price-scoreboard')} type="button">
+                  Afficher les scores
+                </button>
+              ) : (
+                <button className="primary-button host-main-action" onClick={() => socket.emit('host:price-next')} type="button">
+                  Produit suivant
+                </button>
+              )}
+            </>
+          )}
+
+          {vicePrice.status === 'scoreboard' && (
+            <>
+              <p className="host-note">Vice Price terminé. {vicePrice.nextGame} vient ensuite.</p>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:price-finish')} type="button">
+                Continuer vers {vicePrice.nextGame}
+              </button>
+            </>
+          )}
+
+          {vicePrice.completed && (
+            <p className="host-note">Vice Price terminé. Les scores sont conservés.</p>
+          )}
+        </article>
       </section>
     </main>
   )
@@ -324,9 +403,22 @@ function showLabel(
   quizStatus: string,
   emojiStatus: string,
   streetStatus: string,
+  priceStatus: string,
 ): string {
+  if (priceStatus !== 'idle') return `Vice Price · ${vicePriceLabel(priceStatus)}`
   if (streetStatus !== 'idle') return `Street Scramble · ${streetScrambleLabel(streetStatus)}`
   return emojiStatus === 'idle' ? quizLabel(quizStatus) : `Emoji Gang · ${emojiGangLabel(emojiStatus)}`
+}
+
+function vicePriceLabel(status: string): string {
+  switch (status) {
+    case 'idle': return 'Prêt'
+    case 'transition': return 'Transition'
+    case 'round': return 'Estimations ouvertes'
+    case 'reveal': return 'Prix affiché'
+    case 'scoreboard': return 'Scores'
+    default: return status
+  }
 }
 
 function streetScrambleLabel(status: string): string {

@@ -11,7 +11,7 @@ export type EmojiGangClue = {
 export type EmojiGangTopic = {
   id: EmojiGangTopicId
   label: string
-  requiresSegment: 'teams' | 'street-scramble'
+  requiresSegment: 'teams' | 'street-scramble' | 'vice-price'
   itemLabel: string
   itemsLabel: string
   prompt: string
@@ -84,7 +84,34 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
       },
     ],
   },
-  people: undefined,
+  people: {
+    id: 'people',
+    label: 'Personnes célèbres',
+    requiresSegment: 'vice-price',
+    itemLabel: 'Personne',
+    itemsLabel: 'personnes',
+    prompt: 'Qui est cette personne ?',
+    placeholder: 'Nom de la personne',
+    instruction: 'Deux personnes. Vingt secondes. Tape le nom.',
+    tvPrompt: 'Tape le nom sur ton téléphone.',
+    nextGame: 'Most Wanted',
+    clues: [
+      {
+        id: 'albert-einstein',
+        publicId: 'clue-01',
+        icons: ['brain', 'atom', 'lightbulb'],
+        answer: 'Albert Einstein',
+        acceptedAnswers: ['albert einstein', 'einstein'],
+      },
+      {
+        id: 'michael-jackson',
+        publicId: 'clue-02',
+        icons: ['music', 'moon', 'footprints'],
+        answer: 'Michael Jackson',
+        acceptedAnswers: ['michael jackson', 'mike jackson', 'mj'],
+      },
+    ],
+  },
   songs: undefined,
   memes: undefined,
 }

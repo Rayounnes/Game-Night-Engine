@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { motion } from 'motion/react'
-import { CarFront, Check, Lock, Shuffle, Trophy, X } from 'lucide-react'
+import { CarFront, Check, Coins, Lock, Shuffle, Trophy, X } from 'lucide-react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
 import { MiamiBackdrop } from '../components/MiamiBackdrop'
 import { PlayerAvatar } from '../components/PlayerAvatar'
+import { VicePriceIcon } from '../components/VicePriceIcon'
+import { formatPrice } from '../formatPrice'
 import {
   AVATARS,
   type AnswerResult,
@@ -13,6 +15,7 @@ import {
   type Player,
   type RoomState,
   type StreetAnswerResult,
+  type VicePriceGuessResult,
 } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
@@ -21,6 +24,7 @@ const PLAYER_ID_KEY = 'vice-city-baby-player-id'
 const RESUME_TOKEN_KEY = 'vice-city-baby-resume-token'
 const EMOJI_DRAFTS_KEY = 'vice-city-baby-emoji-drafts'
 const STREET_DRAFTS_KEY = 'vice-city-baby-street-drafts'
+const PRICE_DRAFTS_KEY = 'vice-city-baby-price-drafts'
 const optionLetters = ['A', 'B', 'C', 'D']
 
 export function PlayerPage() {
@@ -47,6 +51,10 @@ export function PlayerPage() {
   const [streetDrafts, setStreetDrafts] = useState<Record<string, string>>(
     () => readDrafts(STREET_DRAFTS_KEY),
   )
+  const [priceGuesses, setPriceGuesses] = useState<Record<string, string>>({})
+  const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>(
+    () => readDrafts(PRICE_DRAFTS_KEY),
+  )
   const resuming = useRef(false)
 
   const player = state.players.find((candidate) => candidate.id === playerId)
@@ -61,7 +69,12 @@ export function PlayerPage() {
   const currentStreetAnswerKey = streetRoundId
     ? streetAnswerKey(state.streetScramble.runId, streetRoundId)
     : ''
-  const currentAnswerKey = currentStreetAnswerKey || currentEmojiAnswerKey || quizAnswerKey
+  const priceRoundId = state.vicePrice.round?.id
+  const currentPriceGuessKey = priceRoundId
+    ? priceGuessKey(state.vicePrice.runId, priceRoundId)
+    : ''
+  const currentAnswerKey =
+    currentPriceGuessKey || currentStreetAnswerKey || currentEmojiAnswerKey || quizAnswerKey
   const currentAnswerError = answerError?.key === currentAnswerKey ? answerError.message : ''
 
   useEffect(() => {
@@ -132,6 +145,16 @@ export function PlayerPage() {
       setStreetAnswers((answers) => ({
         ...answers,
         [key]: result.currentStreetAnswer!.answer,
+      }))
+    }
+    if (result.currentVicePriceGuess) {
+      const key = priceGuessKey(
+        result.state.vicePrice.runId,
+        result.currentVicePriceGuess.roundId,
+      )
+      setPriceGuesses((guesses) => ({
+        ...guesses,
+        [key]: result.currentVicePriceGuess!.guess,
       }))
     }
   }
@@ -240,12 +263,42 @@ export function PlayerPage() {
     )
   }
 
+  function guessPrice(roundId: string, guessValue: string) {
+    const key = priceGuessKey(state.vicePrice.runId, roundId)
+    if (priceGuesses[key] !== undefined || answerPendingKey === key) return
+    setAnswerError(null)
+    setAnswerPendingKey(key)
+    socket.timeout(3_000).emit(
+      'player:price-guess',
+      guessValue,
+      (timeoutError: Error | null, result?: VicePriceGuessResult) => {
+        setAnswerPendingKey((pendingKey) => pendingKey === key ? '' : pendingKey)
+        if (timeoutError || !result) {
+          setAnswerError({ key, message: 'Connexion perdue. Réessaie.' })
+          return
+        }
+        if (!result.ok) {
+          setAnswerError({ key, message: result.error })
+          return
+        }
+        setPriceGuesses((guesses) => ({
+          ...guesses,
+          [key]: result.guess,
+        }))
+      },
+    )
+  }
+
   function updateEmojiDraft(key: string, draft: string) {
     setEmojiDrafts((drafts) => storeDraft(drafts, key, draft, EMOJI_DRAFTS_KEY))
   }
 
   function updateStreetDraft(key: string, draft: string) {
     setStreetDrafts((drafts) => storeDraft(drafts, key, draft, STREET_DRAFTS_KEY))
+  }
+
+  function updatePriceDraft(key: string, draft: string) {
+    setPriceDrafts((drafts) => storeDraft(drafts, key, draft, PRICE_DRAFTS_KEY))
   }
 
   if (player && resumeToken && (!connected || sessionSocketId !== socket.id)) {
@@ -263,9 +316,13 @@ export function PlayerPage() {
         onAnswer={answer}
         onEmojiAnswer={answerEmoji}
         onEmojiDraftChange={updateEmojiDraft}
+        onPriceDraftChange={updatePriceDraft}
+        onPriceGuess={guessPrice}
         onStreetAnswer={answerStreet}
         onStreetDraftChange={updateStreetDraft}
         player={player}
+        priceDrafts={priceDrafts}
+        priceGuesses={priceGuesses}
         selectedAnswers={selectedAnswers}
         state={state}
         streetAnswers={streetAnswers}
@@ -349,9 +406,13 @@ function PlayerExperience({
   onAnswer,
   onEmojiAnswer,
   onEmojiDraftChange,
+  onPriceDraftChange,
+  onPriceGuess,
   onStreetAnswer,
   onStreetDraftChange,
   player,
+  priceDrafts,
+  priceGuesses,
   selectedAnswers,
   state,
   streetAnswers,
@@ -365,9 +426,13 @@ function PlayerExperience({
   onAnswer: (questionId: string, optionIndex: number) => void
   onEmojiAnswer: (clueId: string, answer: string) => void
   onEmojiDraftChange: (key: string, draft: string) => void
+  onPriceDraftChange: (key: string, draft: string) => void
+  onPriceGuess: (roundId: string, guess: string) => void
   onStreetAnswer: (roundId: string, answer: string) => void
   onStreetDraftChange: (key: string, draft: string) => void
   player: Player
+  priceDrafts: Record<string, string>
+  priceGuesses: Record<string, string>
   selectedAnswers: Record<string, number>
   state: RoomState
   streetAnswers: Record<string, string>
@@ -376,6 +441,33 @@ function PlayerExperience({
   const quiz = state.quiz
   const emojiGang = state.emojiGang
   const street = state.streetScramble
+  const price = state.vicePrice
+
+  if (price.status === 'transition') {
+    return <VicePriceTransitionPhone connected={connected} player={player} state={state} />
+  }
+
+  if ((price.status === 'round' || price.status === 'reveal') && price.round) {
+    const key = priceGuessKey(price.runId, price.round.id)
+    return (
+      <VicePricePhone
+        answerPending={answerPending}
+        connected={connected}
+        draft={priceDrafts[key] ?? ''}
+        error={error}
+        key={price.round.id}
+        onDraftChange={(draft) => onPriceDraftChange(key, draft)}
+        onGuess={(guess) => onPriceGuess(price.round!.id, guess)}
+        player={player}
+        state={state}
+        submittedGuess={priceGuesses[key]}
+      />
+    )
+  }
+
+  if (price.status === 'scoreboard') {
+    return <VicePriceScoreboardPhone connected={connected} player={player} state={state} />
+  }
 
   if (street.status === 'transition') {
     return <StreetTransitionPhone connected={connected} player={player} state={state} />
@@ -545,6 +637,180 @@ function QuizPhone({
           <span>{selectedIndex !== undefined && quiz.status !== 'reveal' ? <Lock size={14} aria-hidden="true" /> : null}{answerStatus}</span>
         </div>
       </section>
+    </main>
+  )
+}
+
+function VicePriceTransitionPhone({
+  connected,
+  player,
+  state,
+}: {
+  connected: boolean
+  player: Player
+  state: RoomState
+}) {
+  const price = state.vicePrice
+  const remainingMs = useCountdown(
+    price.startedAt,
+    price.durationMs,
+    price.status === 'transition',
+    state.serverNow,
+  )
+  return (
+    <main className="phone-page phone-waiting price-transition-phone">
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label="PROCHAIN JEU" />
+      <motion.section className="waiting-card glass-panel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
+        <Coins size={62} aria-hidden="true" />
+        <p className="eyebrow">VICE PRICE</p>
+        <h1>Le juste<br />prix.</h1>
+        <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
+        <p className="waiting-message">Ne dépasse pas le vrai prix.<br />Le plus proche gagne.</p>
+        <div className="pulse-line"><span /></div>
+        <small>ÉQUIPE {player.team === 'pink' ? 'VICE' : 'CITY'}</small>
+      </motion.section>
+    </main>
+  )
+}
+
+function VicePricePhone({
+  answerPending,
+  connected,
+  draft,
+  error,
+  onDraftChange,
+  onGuess,
+  player,
+  state,
+  submittedGuess,
+}: {
+  answerPending: boolean
+  connected: boolean
+  draft: string
+  error: string
+  onDraftChange: (draft: string) => void
+  onGuess: (guess: string) => void
+  player: Player
+  state: RoomState
+  submittedGuess: string | undefined
+}) {
+  const price = state.vicePrice
+  const isRound = price.status === 'round'
+  const remainingMs = useCountdown(
+    price.startedAt,
+    price.durationMs,
+    isRound,
+    state.serverNow,
+  )
+  const result = price.results.find((candidate) => candidate.playerId === player.id)
+  const locked = Boolean(submittedGuess) || answerPending || !isRound || remainingMs === 0
+  const teamScore = getTeamScore(state.players, player)
+  const resultStyle = !result?.submitted
+    ? 'is-missed'
+    : result.over
+      ? 'is-wrong'
+      : result.points > 0
+        ? 'is-correct'
+        : 'is-missed'
+  const ResultIcon = !result?.submitted
+    ? Lock
+    : result.over
+      ? X
+      : result.points > 0
+        ? Trophy
+        : Check
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (!locked && draft.trim()) onGuess(draft)
+  }
+
+  return (
+    <main className="phone-page quiz-phone-page vice-price-phone-page">
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label={`PRODUIT ${price.roundIndex + 1}/${price.totalRounds}`} />
+      <motion.form
+        className="phone-quiz-card vice-price-answer-card glass-panel"
+        onSubmit={submit}
+        initial={{ opacity: 0, y: 24 }}
+        animate={{ opacity: 1, y: 0 }}
+      >
+        <div
+          aria-label={price.status === 'reveal' ? 'Prix révélé' : `${Math.ceil(remainingMs / 1000)} secondes restantes`}
+          className={`phone-timer ${price.status === 'reveal' ? 'timer-reveal' : ''}`}
+          role="timer"
+        >
+          {price.status === 'reveal' ? <Check aria-hidden="true" /> : Math.ceil(remainingMs / 1000)}
+        </div>
+        {price.round && <VicePriceIcon icon={price.round.icon} />}
+        <p className="eyebrow">VICE PRICE</p>
+        <h1 className="vice-price-phone-title">{price.round?.name}</h1>
+        <p className="vice-price-phone-detail">{price.round?.detail}</p>
+
+        {price.status === 'round' ? (
+          <>
+            <label className="emoji-answer-field price-answer-field">
+              <span>TON PRIX</span>
+              <div>
+                <input
+                  autoComplete="off"
+                  disabled={locked}
+                  inputMode="decimal"
+                  maxLength={14}
+                  onChange={(event) => onDraftChange(event.target.value)}
+                  placeholder="Ex: 249,99"
+                  value={submittedGuess ?? draft}
+                />
+                <strong>€</strong>
+              </div>
+            </label>
+            <button className="primary-button" disabled={locked || !draft.trim()} type="submit">
+              {answerPending ? 'ENVOI…' : submittedGuess ? 'PRIX ENVOYÉ' : 'VALIDER'}
+            </button>
+          </>
+        ) : (
+          <div className="price-phone-reveal" aria-live="polite">
+            <span>LE VRAI PRIX</span>
+            <strong>{formatPrice(price.revealedPriceCents)}</strong>
+            <div className={`emoji-phone-result ${resultStyle}`}>
+              <ResultIcon aria-hidden="true" />
+              <strong>{priceResultLabel(result)}</strong>
+            </div>
+          </div>
+        )}
+
+        {error && <p className="phone-answer-error" role="alert">{error}</p>}
+        <div className="phone-quiz-footer">
+          <span>ÉQUIPE {player.team === 'pink' ? 'VICE' : 'CITY'}</span>
+          <span>{teamScore} PTS</span>
+        </div>
+      </motion.form>
+    </main>
+  )
+}
+
+function VicePriceScoreboardPhone({
+  connected,
+  player,
+  state,
+}: {
+  connected: boolean
+  player: Player
+  state: RoomState
+}) {
+  const teamScore = getTeamScore(state.players, player)
+  return (
+    <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label="VICE PRICE TERMINÉ" />
+      <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
+        <Trophy size={58} aria-hidden="true" />
+        <p className="eyebrow">ÉQUIPE {player.team === 'pink' ? 'VICE' : 'CITY'}</p>
+        <h1>{teamScore}</h1>
+        <strong className="result-score">POINTS</strong>
+        <p className="waiting-message">Prochaine étape : {state.vicePrice.nextGame}.</p>
+      </motion.section>
     </main>
   )
 }
@@ -984,6 +1250,20 @@ function emojiAnswerKey(runId: string | null, clueId: string): string {
 
 function streetAnswerKey(runId: string | null, roundId: string): string {
   return `${runId ?? 'no-run'}:${roundId}`
+}
+
+function priceGuessKey(runId: string | null, roundId: string): string {
+  return `${runId ?? 'no-run'}:${roundId}`
+}
+
+function priceResultLabel(
+  result: RoomState['vicePrice']['results'][number] | undefined,
+): string {
+  if (!result?.submitted) return 'Pas de prix envoyé'
+  if (result.over) return 'Prix dépassé'
+  if (result.rank === 1) return `Meilleure estimation · +${result.points}`
+  if (result.rank === 2) return `Deuxième place · +${result.points}`
+  return 'Estimation valide'
 }
 
 function getTeamScore(players: Player[], player: Player): number {

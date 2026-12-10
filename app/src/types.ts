@@ -27,12 +27,31 @@ export type EmojiGangIconId =
   | 'tree-palm'
   | 'waves'
   | 'sun'
+  | 'brain'
+  | 'atom'
+  | 'lightbulb'
+  | 'music'
+  | 'moon'
+  | 'footprints'
 export type StreetScrambleStatus =
   | 'idle'
   | 'transition'
   | 'round'
   | 'reveal'
   | 'scoreboard'
+export type VicePriceStatus =
+  | 'idle'
+  | 'transition'
+  | 'round'
+  | 'reveal'
+  | 'scoreboard'
+export type VicePriceIconId =
+  | 'coffee'
+  | 'headphones'
+  | 'gamepad'
+  | 'watch'
+  | 'ship-wheel'
+  | 'car'
 
 export type Player = {
   id: string
@@ -122,6 +141,38 @@ export type StreetScrambleState = {
   results: StreetScrambleResult[]
 }
 
+export type PublicVicePriceRound = {
+  id: string
+  name: string
+  detail: string
+  icon: VicePriceIconId
+}
+
+export type VicePriceResult = {
+  playerId: string
+  submitted: boolean
+  guessCents: number
+  differenceCents: number
+  over: boolean
+  rank: number | null
+  points: number
+}
+
+export type VicePriceState = {
+  status: VicePriceStatus
+  runId: string | null
+  completed: boolean
+  nextGame: string
+  roundIndex: number
+  totalRounds: number
+  round: PublicVicePriceRound | null
+  startedAt: number | null
+  durationMs: number
+  answerCount: number
+  revealedPriceCents: number | null
+  results: VicePriceResult[]
+}
+
 export type RoomState = {
   roomCode: string
   roomOpen: boolean
@@ -131,6 +182,7 @@ export type RoomState = {
   quiz: QuizState
   emojiGang: EmojiGangState
   streetScramble: StreetScrambleState
+  vicePrice: VicePriceState
   updatedAt: number
   serverNow: number
 }
@@ -158,6 +210,11 @@ export type CurrentStreetAnswer = {
   answer: string
 }
 
+export type CurrentVicePriceGuess = {
+  roundId: string
+  guess: string
+}
+
 export type JoinResult =
   | {
       ok: true
@@ -166,6 +223,7 @@ export type JoinResult =
       currentAnswer: CurrentAnswer | null
       currentEmojiAnswer: CurrentEmojiAnswer | null
       currentStreetAnswer: CurrentStreetAnswer | null
+      currentVicePriceGuess: CurrentVicePriceGuess | null
       state: RoomState
     }
   | { ok: false; error: string }
@@ -180,4 +238,8 @@ export type EmojiAnswerResult =
 
 export type StreetAnswerResult =
   | { ok: true; answer: string }
+  | { ok: false; error: string }
+
+export type VicePriceGuessResult =
+  | { ok: true; guess: string }
   | { ok: false; error: string }

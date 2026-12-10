@@ -4,6 +4,8 @@ import type { CSSProperties } from 'react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
 import { MiamiBackdrop } from '../components/MiamiBackdrop'
 import { PlayerAvatar } from '../components/PlayerAvatar'
+import { VicePriceIcon } from '../components/VicePriceIcon'
+import { formatPrice } from '../formatPrice'
 import type { Player, RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
@@ -18,7 +20,16 @@ export function ScreenPage() {
       <MiamiBackdrop />
       <ScreenHeader connected={connected} />
       <AnimatePresence mode="wait">
-        {state.streetScramble.status === 'transition' ? (
+        {state.vicePrice.status === 'transition' ? (
+          <VicePriceTransitionScreen key="price-transition" state={state} />
+        ) : state.vicePrice.status === 'round' || state.vicePrice.status === 'reveal' ? (
+          <VicePriceScreen
+            key={`price-${state.vicePrice.round?.id ?? 'round'}`}
+            state={state}
+          />
+        ) : state.vicePrice.status === 'scoreboard' ? (
+          <VicePriceScoreboard key="price-scoreboard" state={state} />
+        ) : state.streetScramble.status === 'transition' ? (
           <StreetTransitionScreen key="street-transition" state={state} />
         ) : state.streetScramble.status === 'round' || state.streetScramble.status === 'reveal' ? (
           <StreetScrambleScreen
@@ -184,6 +195,184 @@ function QuizScreen({ state }: { state: RoomState }) {
           ))}
         </div>
       )}
+    </motion.section>
+  )
+}
+
+function VicePriceTransitionScreen({ state }: { state: RoomState }) {
+  const price = state.vicePrice
+  const remainingMs = useCountdown(
+    price.startedAt,
+    price.durationMs,
+    price.status === 'transition',
+    state.serverNow,
+  )
+
+  return (
+    <motion.section
+      className="screen-content city-transition-screen vice-price-transition-screen"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0, scale: 1.05 }}
+    >
+      <div className="drive-lanes" aria-hidden="true"><i /><i /><i /></div>
+      <p className="eyebrow">PROCHAIN JEU</p>
+      <h1>VICE<br />PRICE</h1>
+      <div className="transition-topic">LE PLUS PROCHE GAGNE</div>
+      <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
+      <p>Six produits. Trente secondes. Ne dépasse pas le prix.</p>
+    </motion.section>
+  )
+}
+
+function VicePriceScreen({ state }: { state: RoomState }) {
+  const price = state.vicePrice
+  const isRound = price.status === 'round'
+  const remainingMs = useCountdown(
+    price.startedAt,
+    price.durationMs,
+    isRound,
+    state.serverNow,
+  )
+  const progress = price.durationMs ? remainingMs / price.durationMs : 0
+  const submittedResults = price.results.filter((result) => result.submitted)
+  const positionedResults = [...submittedResults].sort(
+    (left, right) => left.guessCents - right.guessCents,
+  )
+  const scoringResults = price.results.filter((result) => result.points > 0)
+  const viceGain = getTeamGain(state.players, scoringResults, 'pink')
+  const cityGain = getTeamGain(state.players, scoringResults, 'cyan')
+  const actualPrice = price.revealedPriceCents ?? 1
+  const maxScale = actualPrice * 2
+
+  if (!price.round) return null
+
+  return (
+    <motion.section
+      className="screen-content vice-price-screen"
+      initial={{ opacity: 0, x: 80 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: -80 }}
+    >
+      <div className="quiz-topline">
+        <div>
+          <p className="eyebrow">VICE PRICE</p>
+          <strong>PRODUIT {price.roundIndex + 1}/{price.totalRounds}</strong>
+        </div>
+        <div
+          className={`tv-timer ${price.status === 'reveal' ? 'timer-reveal' : ''}`}
+          style={{ '--timer-progress': progress } as CSSProperties}
+        >
+          {price.status === 'reveal' ? '€' : Math.ceil(remainingMs / 1000)}
+        </div>
+      </div>
+
+      <div className="vice-price-product">
+        <VicePriceIcon icon={price.round.icon} />
+        <div>
+          <h1>{price.round.name}</h1>
+          <p>{price.round.detail}</p>
+        </div>
+        {price.status === 'reveal' && (
+          <motion.strong
+            className="vice-price-real-price"
+            initial={{ opacity: 0, scale: 0.65 }}
+            animate={{ opacity: 1, scale: 1 }}
+          >
+            {formatPrice(price.revealedPriceCents)}
+          </motion.strong>
+        )}
+      </div>
+
+      {price.status === 'reveal' ? (
+        <div className="vice-price-reveal">
+          <div className="price-line" aria-label="Estimations des joueurs" role="group">
+            <div className="price-line-track">
+              <span className="price-line-start">0 €</span>
+              <i
+                className="price-actual-marker"
+                style={{
+                  '--marker-left': `${((price.revealedPriceCents ?? 0) / maxScale) * 100}%`,
+                } as CSSProperties}
+              >
+                <b>VRAI PRIX</b>
+              </i>
+              {positionedResults.map((result, index) => {
+                const player = state.players.find((candidate) => candidate.id === result.playerId)
+                if (!player) return null
+                const beyondScale = result.guessCents > maxScale
+                return (
+                  <span
+                    className={`price-player-marker team-${player.team ?? 'none'} ${result.over ? 'is-over' : ''} ${result.rank === 1 ? 'is-winner' : ''} ${beyondScale ? 'is-beyond' : ''}`}
+                    key={result.playerId}
+                    style={{
+                      '--marker-left': `${(Math.min(result.guessCents, maxScale) / maxScale) * 100}%`,
+                      '--marker-lane': index,
+                    } as CSSProperties}
+                  >
+                    <b>{player.nickname}</b>
+                    <em>{formatPrice(result.guessCents)}</em>
+                  </span>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="price-winners">
+            {scoringResults
+              .sort((left, right) => (left.rank ?? 99) - (right.rank ?? 99))
+              .map((result) => {
+                const player = state.players.find((candidate) => candidate.id === result.playerId)
+                return player ? (
+                  <div key={result.playerId}>
+                    <PlayerAvatar avatar={player.avatar} size="small" />
+                    <span>{result.rank === 1 ? 'MEILLEUR PRIX' : 'DEUXIÈME'}</span>
+                    <strong>{player.nickname}</strong>
+                    <em>+{result.points}</em>
+                  </div>
+                ) : null
+              })}
+          </div>
+
+          <div className="emoji-team-gains">
+            <div className="gain-vice"><span>VICE</span><strong>+{viceGain}</strong></div>
+            <div className="gain-city"><span>CITY</span><strong>+{cityGain}</strong></div>
+          </div>
+        </div>
+      ) : (
+        <div className="emoji-instruction">Entre ton prix sur ton téléphone.</div>
+      )}
+
+      <div className="answer-meter">
+        <span>ESTIMATIONS</span>
+        <div><i style={{ width: `${state.players.length ? (price.answerCount / state.players.length) * 100 : 0}%` }} /></div>
+        <strong>{price.answerCount}/{state.players.length}</strong>
+      </div>
+      <TeamScoresBar players={state.players} />
+    </motion.section>
+  )
+}
+
+function VicePriceScoreboard({ state }: { state: RoomState }) {
+  const pink = state.players.filter((player) => player.team === 'pink')
+  const cyan = state.players.filter((player) => player.team === 'cyan')
+  return (
+    <motion.section
+      className="screen-content teams-screen"
+      initial={{ opacity: 0, scale: 0.96 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <div className="leaderboard-heading">
+        <p className="eyebrow">VICE PRICE TERMINÉ</p>
+        <h1>Scores des équipes</h1>
+        <p>Prochaine étape : {state.vicePrice.nextGame}.</p>
+      </div>
+      <div className="teams-grid">
+        <TeamCard name="ÉQUIPE VICE" players={pink} team="pink" />
+        <div className="versus-mark">VS</div>
+        <TeamCard name="ÉQUIPE CITY" players={cyan} team="cyan" />
+      </div>
     </motion.section>
   )
 }

@@ -1,10 +1,16 @@
 import { motion } from 'motion/react'
 import {
+  Atom,
+  Brain,
   Castle,
   Croissant,
+  Footprints,
   Glasses,
   Heart,
   Landmark,
+  Lightbulb,
+  Moon,
+  Music,
   Ship,
   Snowflake,
   Sun,
@@ -27,6 +33,12 @@ const icons: Record<EmojiGangIconId, LucideIcon> = {
   'tree-palm': TreePalm,
   waves: Waves,
   sun: Sun,
+  brain: Brain,
+  atom: Atom,
+  lightbulb: Lightbulb,
+  music: Music,
+  moon: Moon,
+  footprints: Footprints,
 }
 
 const labels: Record<EmojiGangIconId, string> = {
@@ -41,6 +53,12 @@ const labels: Record<EmojiGangIconId, string> = {
   'tree-palm': 'palmier',
   waves: 'vagues',
   sun: 'soleil',
+  brain: 'cerveau',
+  atom: 'atome',
+  lightbulb: 'ampoule',
+  music: 'musique',
+  moon: 'lune',
+  footprints: 'pas de danse',
 }
 
 export function EmojiClueIcons({

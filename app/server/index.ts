@@ -15,9 +15,11 @@ import {
   type Player,
   type PublicEmojiGangClue,
   type PublicQuizQuestion,
+  type PublicVicePriceRound,
   type RoomState,
   type StreetAnswerResult,
   type StreetScrambleRound,
+  type VicePriceGuessResult,
 } from '../src/types.ts'
 import { emojiGangTopics, type EmojiGangClue } from './emojiGangTopics.ts'
 import { quizQuestions } from './quizQuestions.ts'
@@ -25,6 +27,10 @@ import {
   streetScrambleRounds,
   type StreetScrambleRoundDefinition,
 } from './streetScrambleRounds.ts'
+import {
+  vicePriceRounds,
+  type VicePriceRoundDefinition,
+} from './vicePriceRounds.ts'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const distDirectory = join(__dirname, '..', 'dist')
@@ -39,8 +45,11 @@ const emojiGangDurationMs = 20_000
 const emojiGangTransitionMs = 4_000
 const streetScrambleDurationMs = 30_000
 const streetScrambleTransitionMs = 4_000
+const vicePriceDurationMs = 30_000
+const vicePriceTransitionMs = 4_000
 const firstEmojiTopic = emojiGangTopics.films!
 const placesEmojiTopic = emojiGangTopics.places!
+const peopleEmojiTopic = emojiGangTopics.people!
 
 const state: RoomState = {
   roomCode,
@@ -63,6 +72,7 @@ const state: RoomState = {
   },
   emojiGang: createEmptyEmojiGangState(),
   streetScramble: createEmptyStreetScrambleState(),
+  vicePrice: createEmptyVicePriceState(),
   updatedAt: Date.now(),
   serverNow: Date.now(),
 }
@@ -87,15 +97,23 @@ type StoredStreetAnswer = {
   responseMs: number
 }
 
+type StoredVicePriceGuess = {
+  guess: string
+  guessCents: number
+  responseMs: number
+}
+
 const currentAnswers = new Map<string, StoredAnswer>()
 const currentEmojiAnswers = new Map<string, StoredEmojiAnswer>()
 const currentStreetAnswers = new Map<string, StoredStreetAnswer>()
+const currentVicePriceGuesses = new Map<string, StoredVicePriceGuess>()
 const playerQuizStats = new Map<string, PlayerQuizStats>()
 const resumeTokens = new Map<string, string>()
 const playerSocketIds = new Map<string, Set<string>>()
 let quizTimer: ReturnType<typeof setTimeout> | undefined
 let emojiGangTimer: ReturnType<typeof setTimeout> | undefined
 let streetScrambleTimer: ReturnType<typeof setTimeout> | undefined
+let vicePriceTimer: ReturnType<typeof setTimeout> | undefined
 
 const hostApp = express()
 const guestApp = express()
@@ -168,7 +186,8 @@ hostIo.on('connection', (socket) => {
       typeof roomOpen !== 'boolean' ||
       state.quiz.status !== 'idle' ||
       state.emojiGang.status !== 'idle' ||
-      state.streetScramble.status !== 'idle'
+      state.streetScramble.status !== 'idle' ||
+      state.vicePrice.status !== 'idle'
     ) return
     updateState({ roomOpen })
   })
@@ -178,7 +197,8 @@ hostIo.on('connection', (socket) => {
       typeof playerId !== 'string' ||
       state.quiz.status !== 'idle' ||
       state.emojiGang.status !== 'idle' ||
-      state.streetScramble.status !== 'idle'
+      state.streetScramble.status !== 'idle' ||
+      state.vicePrice.status !== 'idle'
     ) return
     const player = state.players.find((candidate) => candidate.id === playerId)
     if (!player) return
@@ -186,6 +206,7 @@ hostIo.on('connection', (socket) => {
     currentAnswers.delete(playerId)
     currentEmojiAnswers.delete(playerId)
     currentStreetAnswers.delete(playerId)
+    currentVicePriceGuesses.delete(playerId)
     playerQuizStats.delete(playerId)
     resumeTokens.delete(playerId)
     playerSocketIds.delete(playerId)
@@ -208,6 +229,11 @@ hostIo.on('connection', (socket) => {
   socket.on('host:street-next', nextStreetScrambleRound)
   socket.on('host:street-scoreboard', showStreetScrambleScoreboard)
   socket.on('host:street-finish', finishStreetScramble)
+  socket.on('host:price-start', startVicePrice)
+  socket.on('host:price-reveal', revealVicePrice)
+  socket.on('host:price-next', nextVicePriceRound)
+  socket.on('host:price-scoreboard', showVicePriceScoreboard)
+  socket.on('host:price-finish', finishVicePrice)
 })
 
 function registerPlayerSocket(io: Server) {
@@ -265,6 +291,7 @@ function registerPlayerSocket(io: Server) {
           currentAnswer: getCurrentAnswer(joinedPlayerId),
           currentEmojiAnswer: getCurrentEmojiAnswer(joinedPlayerId),
           currentStreetAnswer: getCurrentStreetAnswer(joinedPlayerId),
+          currentVicePriceGuess: getCurrentVicePriceGuess(joinedPlayerId),
           state: publicState(),
         })
       },
@@ -291,6 +318,14 @@ function registerPlayerSocket(io: Server) {
       (answer: unknown, acknowledge: (result: StreetAnswerResult) => void) => {
         if (typeof acknowledge !== 'function') return
         acknowledge(recordStreetScrambleAnswer(joinedPlayerId, answer))
+      },
+    )
+
+    socket.on(
+      'player:price-guess',
+      (guess: unknown, acknowledge: (result: VicePriceGuessResult) => void) => {
+        if (typeof acknowledge !== 'function') return
+        acknowledge(recordVicePriceGuess(joinedPlayerId, guess))
       },
     )
 
@@ -451,6 +486,7 @@ function formTeams() {
   state.quiz.optionCounts = [0, 0, 0, 0]
   state.emojiGang = createEmptyEmojiGangState()
   state.streetScramble = createEmptyStreetScrambleState()
+  state.vicePrice = createEmptyVicePriceState()
   updateState()
 }
 
@@ -458,9 +494,11 @@ function resetQuiz() {
   clearQuizTimer()
   clearEmojiGangTimer()
   clearStreetScrambleTimer()
+  clearVicePriceTimer()
   currentAnswers.clear()
   currentEmojiAnswers.clear()
   currentStreetAnswers.clear()
+  currentVicePriceGuesses.clear()
   playerQuizStats.clear()
   for (const player of state.players) {
     player.quizScore = 0
@@ -484,6 +522,7 @@ function resetQuiz() {
   }
   state.emojiGang = createEmptyEmojiGangState()
   state.streetScramble = createEmptyStreetScrambleState()
+  state.vicePrice = createEmptyVicePriceState()
   updateState()
 }
 
@@ -741,13 +780,15 @@ function normalizeAnswer(answer: string): string {
 }
 
 function emojiTopicRequirementMet(
-  requirement: 'teams' | 'street-scramble',
+  requirement: 'teams' | 'street-scramble' | 'vice-price',
 ): boolean {
   switch (requirement) {
     case 'teams':
       return state.quiz.status === 'teams'
     case 'street-scramble':
       return state.streetScramble.completed
+    case 'vice-price':
+      return state.vicePrice.completed
   }
 }
 
@@ -977,6 +1018,272 @@ function clearStreetScrambleTimer() {
   streetScrambleTimer = undefined
 }
 
+function createEmptyVicePriceState(completed = false): RoomState['vicePrice'] {
+  return {
+    status: 'idle',
+    runId: null,
+    completed,
+    nextGame: `Emoji Gang · ${peopleEmojiTopic.label}`,
+    roundIndex: 0,
+    totalRounds: vicePriceRounds.length,
+    round: null,
+    startedAt: null,
+    durationMs: vicePriceDurationMs,
+    answerCount: 0,
+    revealedPriceCents: null,
+    results: [],
+  }
+}
+
+function startVicePrice() {
+  const teamsReady =
+    state.players.length === 8 &&
+    state.players.every((player) => player.team && player.connected)
+  if (
+    state.quiz.status !== 'teams' ||
+    state.emojiGang.status !== 'idle' ||
+    !state.emojiGang.playedTopics.includes('places') ||
+    state.vicePrice.status !== 'idle' ||
+    state.vicePrice.completed ||
+    !teamsReady
+  ) return
+
+  clearVicePriceTimer()
+  currentVicePriceGuesses.clear()
+  state.showView = 'game'
+  state.vicePrice = {
+    status: 'transition',
+    runId: randomUUID(),
+    completed: false,
+    nextGame: `Emoji Gang · ${peopleEmojiTopic.label}`,
+    roundIndex: 0,
+    totalRounds: vicePriceRounds.length,
+    round: null,
+    startedAt: Date.now(),
+    durationMs: vicePriceTransitionMs,
+    answerCount: 0,
+    revealedPriceCents: null,
+    results: [],
+  }
+  updateState()
+  vicePriceTimer = setTimeout(
+    () => openVicePriceRound(0),
+    vicePriceTransitionMs,
+  )
+}
+
+function openVicePriceRound(index: number) {
+  const round = vicePriceRounds[index]
+  if (!round) return
+
+  clearVicePriceTimer()
+  currentVicePriceGuesses.clear()
+  state.vicePrice = {
+    ...state.vicePrice,
+    status: 'round',
+    roundIndex: index,
+    round: toPublicVicePriceRound(round),
+    startedAt: Date.now(),
+    durationMs: vicePriceDurationMs,
+    answerCount: 0,
+    revealedPriceCents: null,
+    results: [],
+  }
+  updateState()
+  vicePriceTimer = setTimeout(revealVicePrice, vicePriceDurationMs)
+}
+
+function recordVicePriceGuess(
+  playerId: string | undefined,
+  rawGuess: unknown,
+): VicePriceGuessResult {
+  const player = playerId
+    ? state.players.find((candidate) => candidate.id === playerId)
+    : undefined
+  if (!player || !player.team) return { ok: false, error: 'Joueur inconnu.' }
+  if (typeof rawGuess !== 'string') return { ok: false, error: 'Prix invalide.' }
+
+  const existingGuess = currentVicePriceGuesses.get(player.id)
+  if (state.vicePrice.round && existingGuess) {
+    return { ok: true, guess: existingGuess.guess }
+  }
+  if (
+    state.vicePrice.status !== 'round' ||
+    !state.vicePrice.round ||
+    !state.vicePrice.startedAt
+  ) {
+    return { ok: false, error: 'Aucun produit actif.' }
+  }
+
+  const parsedGuess = parsePriceGuess(rawGuess)
+  if (!parsedGuess) {
+    return { ok: false, error: 'Entre un prix entre 0,01 € et 10 000 000 €.' }
+  }
+
+  const responseMs = Date.now() - state.vicePrice.startedAt
+  if (responseMs > state.vicePrice.durationMs) {
+    return { ok: false, error: 'Le temps est écoulé.' }
+  }
+
+  currentVicePriceGuesses.set(player.id, {
+    guess: parsedGuess.guess,
+    guessCents: parsedGuess.guessCents,
+    responseMs: Math.max(0, responseMs),
+  })
+  state.vicePrice.answerCount = currentVicePriceGuesses.size
+  updateState()
+  maybeRevealVicePriceWhenEveryoneAnswered()
+  return { ok: true, guess: parsedGuess.guess }
+}
+
+function revealVicePrice() {
+  if (state.vicePrice.status !== 'round') return
+  const round = vicePriceRounds[state.vicePrice.roundIndex]
+  if (!round) return
+
+  clearVicePriceTimer()
+  const rankedValidGuesses = [...currentVicePriceGuesses.entries()]
+    .filter(([, guess]) => guess.guessCents <= round.priceCents)
+    .sort(([, first], [, second]) => {
+      const firstDifference = round.priceCents - first.guessCents
+      const secondDifference = round.priceCents - second.guessCents
+      return firstDifference - secondDifference || first.responseMs - second.responseMs
+    })
+  const ranks = new Map(
+    rankedValidGuesses.map(([playerId], index) => [playerId, index + 1]),
+  )
+
+  const results = state.players.map((player) => {
+    const guess = currentVicePriceGuesses.get(player.id)
+    if (!guess) {
+      return {
+        playerId: player.id,
+        submitted: false,
+        guessCents: 0,
+        differenceCents: round.priceCents,
+        over: false,
+        rank: null,
+        points: 0,
+      }
+    }
+
+    const over = guess.guessCents > round.priceCents
+    const rank = over ? null : (ranks.get(player.id) ?? null)
+    const differenceCents = Math.abs(round.priceCents - guess.guessCents)
+    const points = rank === 1
+      ? differenceCents === 0 ? 250 : 200
+      : rank === 2 ? 100 : 0
+    player.teamScore += points
+    return {
+      playerId: player.id,
+      submitted: true,
+      guessCents: guess.guessCents,
+      differenceCents,
+      over,
+      rank,
+      points,
+    }
+  })
+
+  state.vicePrice.status = 'reveal'
+  state.vicePrice.startedAt = null
+  state.vicePrice.answerCount = currentVicePriceGuesses.size
+  state.vicePrice.revealedPriceCents = round.priceCents
+  state.vicePrice.results = results
+  updateState()
+}
+
+function nextVicePriceRound() {
+  if (state.vicePrice.status !== 'reveal') return
+  const nextIndex = state.vicePrice.roundIndex + 1
+  if (nextIndex >= state.vicePrice.totalRounds) {
+    showVicePriceScoreboard()
+    return
+  }
+  openVicePriceRound(nextIndex)
+}
+
+function showVicePriceScoreboard() {
+  if (
+    state.vicePrice.status !== 'reveal' ||
+    state.vicePrice.roundIndex !== state.vicePrice.totalRounds - 1
+  ) return
+  state.vicePrice.status = 'scoreboard'
+  state.vicePrice.round = null
+  state.vicePrice.startedAt = null
+  updateState()
+}
+
+function finishVicePrice() {
+  if (state.vicePrice.status !== 'scoreboard') return
+  state.vicePrice = createEmptyVicePriceState(true)
+  state.emojiGang = createEmptyEmojiGangState(
+    [...state.emojiGang.playedTopics],
+    'people',
+  )
+  state.showView = 'teams'
+  updateState()
+}
+
+function maybeRevealVicePriceWhenEveryoneAnswered() {
+  if (state.vicePrice.status !== 'round') return
+  if (
+    state.players.length === 8 &&
+    state.players.every((player) => currentVicePriceGuesses.has(player.id))
+  ) {
+    revealVicePrice()
+  }
+}
+
+function getCurrentVicePriceGuess(playerId: string) {
+  if (!state.vicePrice.round) return null
+  const guess = currentVicePriceGuesses.get(playerId)
+  if (!guess) return null
+  return {
+    roundId: state.vicePrice.round.id,
+    guess: guess.guess,
+  }
+}
+
+function toPublicVicePriceRound(
+  round: VicePriceRoundDefinition,
+): PublicVicePriceRound {
+  return {
+    id: round.publicId,
+    name: round.name,
+    detail: round.detail,
+    icon: round.icon,
+  }
+}
+
+function parsePriceGuess(rawGuess: string) {
+  if (rawGuess.length < 1 || rawGuess.length > 20) return null
+  const guess = rawGuess.trim()
+  if (!guess) return null
+
+  let normalized = guess.replace(/[\s€$£]/g, '')
+  if (normalized.includes(',')) {
+    normalized = normalized.replace(/\./g, '').replace(',', '.')
+  } else if (/^\d{1,3}(?:\.\d{3})+$/.test(normalized)) {
+    normalized = normalized.replace(/\./g, '')
+  }
+  if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(normalized)) return null
+
+  const guessCents = Math.round(Number(normalized) * 100)
+  if (!Number.isSafeInteger(guessCents) || guessCents < 1 || guessCents > 1_000_000_000) {
+    return null
+  }
+  return {
+    guess,
+    guessCents,
+  }
+}
+
+function clearVicePriceTimer() {
+  if (vicePriceTimer) clearTimeout(vicePriceTimer)
+  vicePriceTimer = undefined
+}
+
 function maybeRevealWhenEveryoneAnswered() {
   if (state.quiz.status !== 'question') return
   if (
@@ -1130,6 +1437,11 @@ function publicState(): RoomState {
         ? { ...state.streetScramble.round }
         : null,
       results: state.streetScramble.results.map((result) => ({ ...result })),
+    },
+    vicePrice: {
+      ...state.vicePrice,
+      round: state.vicePrice.round ? { ...state.vicePrice.round } : null,
+      results: state.vicePrice.results.map((result) => ({ ...result })),
     },
   }
 }
