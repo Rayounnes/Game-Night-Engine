@@ -669,6 +669,9 @@
   .palm { opacity: .54; }
   .sun { width: 58vw; right: -5%; }
   .phone-page .city { height: 25vh; }
+  .join-form h1,
+  .waiting-card h1 { font-size: clamp(2.45rem, 12vw, 3.2rem); }
+  .avatar-grid { gap: 8px; }
   .host-header { align-items: flex-start; flex-direction: column; }
   .room-details div { grid-template-columns: 1fr; gap: 2px; }
 }
