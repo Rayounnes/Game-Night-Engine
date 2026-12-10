@@ -1108,6 +1108,74 @@
   letter-spacing: .12em;
 }
 
+/* Street Scramble */
+.street-transition-screen h1 { font-size: clamp(4rem, 10vw, 10rem); }
+.street-transition-phone .waiting-card > svg { margin-bottom: 20px; color: var(--gold); }
+.street-transition-phone .waiting-card > small {
+  margin-top: 18px;
+  color: #ffdbeb;
+  font-weight: 900;
+  letter-spacing: .12em;
+}
+
+.street-scramble-screen {
+  width: min(1380px, 100%);
+  margin: 0 auto;
+  align-content: center;
+  padding: 18px 0 6px;
+}
+
+.scrambled-word {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: clamp(8px, 1vw, 16px);
+  margin: 24px auto 34px;
+}
+
+.scrambled-word span {
+  width: clamp(68px, 7.5vw, 116px);
+  aspect-ratio: .84;
+  display: grid;
+  place-items: center;
+  border: 2px solid rgba(255,255,255,.36);
+  border-radius: 22px;
+  background: linear-gradient(145deg, rgba(8,20,43,.88), rgba(122,60,255,.6));
+  box-shadow: 0 18px 42px rgba(8,20,43,.28);
+  font-size: clamp(2.3rem, 5vw, 5rem);
+  font-weight: 1000;
+  text-shadow: 0 4px 15px rgba(8,20,43,.4);
+}
+
+.street-reveal-block { text-align: center; }
+.street-reveal-block > span {
+  color: var(--gold);
+  font-size: .75rem;
+  font-weight: 1000;
+  letter-spacing: .2em;
+}
+.street-reveal-block h1 {
+  margin: 2px 0 14px;
+  font-size: clamp(3rem, 6vw, 6rem);
+  line-height: .9;
+  letter-spacing: -.05em;
+  text-transform: uppercase;
+}
+
+.street-answer-card > .primary-button { width: 100%; }
+.street-answer-card .eyebrow { margin: 4px 0 8px; text-align: center; }
+.phone-scrambled-word {
+  margin: 8px 0 12px;
+  color: #fff;
+  font-size: clamp(2.4rem, 12vw, 3.5rem);
+  font-weight: 1000;
+  letter-spacing: .12em;
+  line-height: 1;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 /* Host controls */
 .host-page {
   min-height: 100vh;
@@ -1159,7 +1227,7 @@
   box-shadow: 0 20px 50px rgba(2,7,26,.22);
 }
 
-.player-panel { grid-row: span 3; }
+.player-panel { grid-row: span 4; }
 
 .panel-heading,
 .panel-title-row {

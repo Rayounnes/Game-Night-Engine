@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { motion } from 'motion/react'
-import { CarFront, Check, Lock, Trophy, X } from 'lucide-react'
+import { CarFront, Check, Lock, Shuffle, Trophy, X } from 'lucide-react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
 import { MiamiBackdrop } from '../components/MiamiBackdrop'
 import { PlayerAvatar } from '../components/PlayerAvatar'
@@ -12,12 +12,15 @@ import {
   type JoinResult,
   type Player,
   type RoomState,
+  type StreetAnswerResult,
 } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
 
 const PLAYER_ID_KEY = 'vice-city-baby-player-id'
 const RESUME_TOKEN_KEY = 'vice-city-baby-resume-token'
+const EMOJI_DRAFTS_KEY = 'vice-city-baby-emoji-drafts'
+const STREET_DRAFTS_KEY = 'vice-city-baby-street-drafts'
 const optionLetters = ['A', 'B', 'C', 'D']
 
 export function PlayerPage() {
@@ -37,7 +40,13 @@ export function PlayerPage() {
   const [answerError, setAnswerError] = useState<{ key: string; message: string } | null>(null)
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({})
   const [emojiAnswers, setEmojiAnswers] = useState<Record<string, string>>({})
-  const [emojiDrafts, setEmojiDrafts] = useState<Record<string, string>>({})
+  const [emojiDrafts, setEmojiDrafts] = useState<Record<string, string>>(
+    () => readDrafts(EMOJI_DRAFTS_KEY),
+  )
+  const [streetAnswers, setStreetAnswers] = useState<Record<string, string>>({})
+  const [streetDrafts, setStreetDrafts] = useState<Record<string, string>>(
+    () => readDrafts(STREET_DRAFTS_KEY),
+  )
   const resuming = useRef(false)
 
   const player = state.players.find((candidate) => candidate.id === playerId)
@@ -48,7 +57,11 @@ export function PlayerPage() {
   const currentEmojiAnswerKey = emojiClueId
     ? emojiAnswerKey(state.emojiGang.runId, emojiClueId)
     : ''
-  const currentAnswerKey = currentEmojiAnswerKey || quizAnswerKey
+  const streetRoundId = state.streetScramble.round?.id
+  const currentStreetAnswerKey = streetRoundId
+    ? streetAnswerKey(state.streetScramble.runId, streetRoundId)
+    : ''
+  const currentAnswerKey = currentStreetAnswerKey || currentEmojiAnswerKey || quizAnswerKey
   const currentAnswerError = answerError?.key === currentAnswerKey ? answerError.message : ''
 
   useEffect(() => {
@@ -109,6 +122,16 @@ export function PlayerPage() {
       setEmojiAnswers((answers) => ({
         ...answers,
         [key]: result.currentEmojiAnswer!.answer,
+      }))
+    }
+    if (result.currentStreetAnswer) {
+      const key = streetAnswerKey(
+        result.state.streetScramble.runId,
+        result.currentStreetAnswer.roundId,
+      )
+      setStreetAnswers((answers) => ({
+        ...answers,
+        [key]: result.currentStreetAnswer!.answer,
       }))
     }
   }
@@ -191,6 +214,40 @@ export function PlayerPage() {
     )
   }
 
+  function answerStreet(roundId: string, answerValue: string) {
+    const key = streetAnswerKey(state.streetScramble.runId, roundId)
+    if (streetAnswers[key] !== undefined || answerPendingKey === key) return
+    setAnswerError(null)
+    setAnswerPendingKey(key)
+    socket.timeout(3_000).emit(
+      'player:street-answer',
+      answerValue,
+      (timeoutError: Error | null, result?: StreetAnswerResult) => {
+        setAnswerPendingKey((pendingKey) => pendingKey === key ? '' : pendingKey)
+        if (timeoutError || !result) {
+          setAnswerError({ key, message: 'Connexion perdue. Réessaie.' })
+          return
+        }
+        if (!result.ok) {
+          setAnswerError({ key, message: result.error })
+          return
+        }
+        setStreetAnswers((answers) => ({
+          ...answers,
+          [key]: result.answer,
+        }))
+      },
+    )
+  }
+
+  function updateEmojiDraft(key: string, draft: string) {
+    setEmojiDrafts((drafts) => storeDraft(drafts, key, draft, EMOJI_DRAFTS_KEY))
+  }
+
+  function updateStreetDraft(key: string, draft: string) {
+    setStreetDrafts((drafts) => storeDraft(drafts, key, draft, STREET_DRAFTS_KEY))
+  }
+
   if (player && resumeToken && (!connected || sessionSocketId !== socket.id)) {
     return <ConnectingPhone connected={connected} />
   }
@@ -205,12 +262,14 @@ export function PlayerPage() {
         emojiDrafts={emojiDrafts}
         onAnswer={answer}
         onEmojiAnswer={answerEmoji}
-        onEmojiDraftChange={(key, draft) => {
-          setEmojiDrafts((drafts) => ({ ...drafts, [key]: draft }))
-        }}
+        onEmojiDraftChange={updateEmojiDraft}
+        onStreetAnswer={answerStreet}
+        onStreetDraftChange={updateStreetDraft}
         player={player}
         selectedAnswers={selectedAnswers}
         state={state}
+        streetAnswers={streetAnswers}
+        streetDrafts={streetDrafts}
       />
     )
   }
@@ -290,9 +349,13 @@ function PlayerExperience({
   onAnswer,
   onEmojiAnswer,
   onEmojiDraftChange,
+  onStreetAnswer,
+  onStreetDraftChange,
   player,
   selectedAnswers,
   state,
+  streetAnswers,
+  streetDrafts,
 }: {
   answerPending: boolean
   connected: boolean
@@ -302,12 +365,43 @@ function PlayerExperience({
   onAnswer: (questionId: string, optionIndex: number) => void
   onEmojiAnswer: (clueId: string, answer: string) => void
   onEmojiDraftChange: (key: string, draft: string) => void
+  onStreetAnswer: (roundId: string, answer: string) => void
+  onStreetDraftChange: (key: string, draft: string) => void
   player: Player
   selectedAnswers: Record<string, number>
   state: RoomState
+  streetAnswers: Record<string, string>
+  streetDrafts: Record<string, string>
 }) {
   const quiz = state.quiz
   const emojiGang = state.emojiGang
+  const street = state.streetScramble
+
+  if (street.status === 'transition') {
+    return <StreetTransitionPhone connected={connected} player={player} state={state} />
+  }
+
+  if ((street.status === 'round' || street.status === 'reveal') && street.round) {
+    const key = streetAnswerKey(street.runId, street.round.id)
+    return (
+      <StreetScramblePhone
+        answerPending={answerPending}
+        connected={connected}
+        draft={streetDrafts[key] ?? ''}
+        error={error}
+        key={street.round.id}
+        onAnswer={(answer) => onStreetAnswer(street.round!.id, answer)}
+        onDraftChange={(draft) => onStreetDraftChange(key, draft)}
+        player={player}
+        state={state}
+        submittedAnswer={streetAnswers[key]}
+      />
+    )
+  }
+
+  if (street.status === 'scoreboard') {
+    return <StreetScoreboardPhone connected={connected} player={player} state={state} />
+  }
 
   if (emojiGang.status === 'transition') {
     return <EmojiTransitionPhone connected={connected} player={player} state={state} />
@@ -455,6 +549,168 @@ function QuizPhone({
   )
 }
 
+function StreetTransitionPhone({
+  connected,
+  player,
+  state,
+}: {
+  connected: boolean
+  player: Player
+  state: RoomState
+}) {
+  const street = state.streetScramble
+  const remainingMs = useCountdown(
+    street.startedAt,
+    street.durationMs,
+    street.status === 'transition',
+    state.serverNow,
+  )
+  return (
+    <main className="phone-page phone-waiting street-transition-phone">
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label="PREMIER JEU EN ÉQUIPE" />
+      <motion.section className="waiting-card glass-panel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
+        <Shuffle size={62} aria-hidden="true" />
+        <p className="eyebrow">STREET SCRAMBLE</p>
+        <h1>Démêle<br />les mots.</h1>
+        <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
+        <p className="waiting-message">Trente secondes par mot.<br />Tape la bonne réponse.</p>
+        <div className="pulse-line"><span /></div>
+        <small>ÉQUIPE {player.team === 'pink' ? 'VICE' : 'CITY'}</small>
+      </motion.section>
+    </main>
+  )
+}
+
+function StreetScramblePhone({
+  answerPending,
+  connected,
+  draft,
+  error,
+  onAnswer,
+  onDraftChange,
+  player,
+  state,
+  submittedAnswer,
+}: {
+  answerPending: boolean
+  connected: boolean
+  draft: string
+  error: string
+  onAnswer: (answer: string) => void
+  onDraftChange: (draft: string) => void
+  player: Player
+  state: RoomState
+  submittedAnswer: string | undefined
+}) {
+  const street = state.streetScramble
+  const isRound = street.status === 'round'
+  const remainingMs = useCountdown(
+    street.startedAt,
+    street.durationMs,
+    isRound,
+    state.serverNow,
+  )
+  const result = street.results.find((candidate) => candidate.playerId === player.id)
+  const locked = Boolean(submittedAnswer) || answerPending || !isRound || remainingMs === 0
+  const teamScore = getTeamScore(state.players, player)
+  const correct = street.status === 'reveal' && Boolean(result?.points)
+  const missed = street.status === 'reveal' && !submittedAnswer && !answerPending
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (!locked && draft.trim()) onAnswer(draft)
+  }
+
+  return (
+    <main className="phone-page quiz-phone-page street-phone-page">
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label={`MOT ${street.roundIndex + 1}/${street.totalRounds}`} />
+      <motion.form
+        className="phone-quiz-card street-answer-card glass-panel"
+        onSubmit={submit}
+        initial={{ opacity: 0, y: 24 }}
+        animate={{ opacity: 1, y: 0 }}
+      >
+        <div
+          aria-label={street.status === 'reveal' ? 'Réponse révélée' : `${Math.ceil(remainingMs / 1000)} secondes restantes`}
+          className={`phone-timer ${street.status === 'reveal' ? 'timer-reveal' : ''}`}
+          role="timer"
+        >
+          {street.status === 'reveal' ? <Check aria-hidden="true" /> : Math.ceil(remainingMs / 1000)}
+        </div>
+        <p className="eyebrow">STREET SCRAMBLE</p>
+        <div className="phone-scrambled-word">
+          {street.status === 'reveal' ? street.revealedAnswer : street.round?.scrambled}
+        </div>
+
+        <label className="emoji-answer-field">
+          <span>TA RÉPONSE</span>
+          <input
+            autoCapitalize="characters"
+            autoComplete="off"
+            disabled={locked}
+            maxLength={40}
+            onChange={(event) => onDraftChange(event.target.value)}
+            placeholder="Le mot"
+            value={submittedAnswer ?? draft}
+          />
+        </label>
+
+        {street.status === 'round' && (
+          <button className="primary-button" disabled={locked || !draft.trim()} type="submit">
+            {answerPending ? 'ENVOI…' : submittedAnswer ? 'RÉPONSE ENVOYÉE' : 'VALIDER'}
+          </button>
+        )}
+
+        {street.status === 'reveal' && (
+          <div className={`emoji-phone-result ${correct ? 'is-correct' : missed ? 'is-missed' : 'is-wrong'}`} aria-live="polite">
+            {correct ? <Check aria-hidden="true" /> : missed ? <Lock aria-hidden="true" /> : <X aria-hidden="true" />}
+            <strong>
+              {correct
+                ? `Bonne réponse · +${result?.points}`
+                : missed
+                  ? 'Pas de réponse'
+                  : 'Mauvaise réponse'}
+            </strong>
+          </div>
+        )}
+
+        {error && <p className="phone-answer-error" role="alert">{error}</p>}
+        <div className="phone-quiz-footer">
+          <span>ÉQUIPE {player.team === 'pink' ? 'VICE' : 'CITY'}</span>
+          <span>{teamScore} PTS</span>
+        </div>
+      </motion.form>
+    </main>
+  )
+}
+
+function StreetScoreboardPhone({
+  connected,
+  player,
+  state,
+}: {
+  connected: boolean
+  player: Player
+  state: RoomState
+}) {
+  const teamScore = getTeamScore(state.players, player)
+  return (
+    <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label="STREET SCRAMBLE TERMINÉ" />
+      <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
+        <Trophy size={58} aria-hidden="true" />
+        <p className="eyebrow">ÉQUIPE {player.team === 'pink' ? 'VICE' : 'CITY'}</p>
+        <h1>{teamScore}</h1>
+        <strong className="result-score">POINTS</strong>
+        <p className="waiting-message">Prochaine étape : {state.streetScramble.nextGame}.</p>
+      </motion.section>
+    </main>
+  )
+}
+
 function EmojiTransitionPhone({
   connected,
   player,
@@ -522,7 +778,7 @@ function EmojiGangPhone({
   const locked = Boolean(submittedAnswer) || answerPending || !isClue || remainingMs === 0
   const teamScore = getTeamScore(state.players, player)
   const correct = emojiGang.status === 'reveal' && Boolean(result?.points)
-  const missed = emojiGang.status === 'reveal' && !submittedAnswer
+  const missed = emojiGang.status === 'reveal' && !submittedAnswer && !answerPending
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -678,6 +934,11 @@ function TeamPhone({
 }) {
   const isPink = player.team === 'pink'
   const afterIntermission = state.emojiGang.playedTopics.length > 0
+  const nextSegment =
+    state.streetScramble.completed &&
+    !state.emojiGang.playedTopics.includes(state.emojiGang.topic)
+      ? `Emoji Gang · ${state.emojiGang.topicLabel}`
+      : state.emojiGang.nextGame
   return (
     <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
       <MiamiBackdrop />
@@ -689,7 +950,7 @@ function TeamPhone({
         </p>
         <h1>
           {afterIntermission
-            ? state.emojiGang.nextGame
+            ? nextSegment
             : <>ÉQUIPE<br />{isPink ? 'VICE' : 'CITY'}</>}
         </h1>
         <strong className="result-score">SCORE {teamScore}</strong>
@@ -721,10 +982,34 @@ function emojiAnswerKey(runId: string | null, clueId: string): string {
   return `${runId ?? 'no-run'}:${clueId}`
 }
 
+function streetAnswerKey(runId: string | null, roundId: string): string {
+  return `${runId ?? 'no-run'}:${roundId}`
+}
+
 function getTeamScore(players: Player[], player: Player): number {
   return players
     .filter((candidate) => candidate.team === player.team)
     .reduce((total, candidate) => total + candidate.teamScore, 0)
+}
+
+function readDrafts(storageKey: string): Record<string, string> {
+  try {
+    const value = sessionStorage.getItem(storageKey)
+    return value ? JSON.parse(value) as Record<string, string> : {}
+  } catch {
+    return {}
+  }
+}
+
+function storeDraft(
+  drafts: Record<string, string>,
+  key: string,
+  draft: string,
+  storageKey: string,
+): Record<string, string> {
+  const nextDrafts = { ...drafts, [key]: draft }
+  sessionStorage.setItem(storageKey, JSON.stringify(nextDrafts))
+  return nextDrafts
 }
 
 function clearStoredSession() {

@@ -22,6 +22,17 @@ export type EmojiGangIconId =
   | 'glasses'
   | 'zap'
   | 'castle'
+  | 'croissant'
+  | 'landmark'
+  | 'tree-palm'
+  | 'waves'
+  | 'sun'
+export type StreetScrambleStatus =
+  | 'idle'
+  | 'transition'
+  | 'round'
+  | 'reveal'
+  | 'scoreboard'
 
 export type Player = {
   id: string
@@ -86,6 +97,31 @@ export type EmojiGangState = {
   results: EmojiGangResult[]
 }
 
+export type StreetScrambleRound = {
+  id: string
+  scrambled: string
+}
+
+export type StreetScrambleResult = {
+  playerId: string
+  points: number
+}
+
+export type StreetScrambleState = {
+  status: StreetScrambleStatus
+  runId: string | null
+  completed: boolean
+  nextGame: string
+  roundIndex: number
+  totalRounds: number
+  round: StreetScrambleRound | null
+  startedAt: number | null
+  durationMs: number
+  answerCount: number
+  revealedAnswer: string | null
+  results: StreetScrambleResult[]
+}
+
 export type RoomState = {
   roomCode: string
   roomOpen: boolean
@@ -94,6 +130,7 @@ export type RoomState = {
   players: Player[]
   quiz: QuizState
   emojiGang: EmojiGangState
+  streetScramble: StreetScrambleState
   updatedAt: number
   serverNow: number
 }
@@ -116,6 +153,11 @@ export type CurrentEmojiAnswer = {
   answer: string
 }
 
+export type CurrentStreetAnswer = {
+  roundId: string
+  answer: string
+}
+
 export type JoinResult =
   | {
       ok: true
@@ -123,6 +165,7 @@ export type JoinResult =
       resumeToken: string
       currentAnswer: CurrentAnswer | null
       currentEmojiAnswer: CurrentEmojiAnswer | null
+      currentStreetAnswer: CurrentStreetAnswer | null
       state: RoomState
     }
   | { ok: false; error: string }
@@ -132,5 +175,9 @@ export type AnswerResult =
   | { ok: false; error: string }
 
 export type EmojiAnswerResult =
+  | { ok: true; answer: string }
+  | { ok: false; error: string }
+
+export type StreetAnswerResult =
   | { ok: true; answer: string }
   | { ok: false; error: string }

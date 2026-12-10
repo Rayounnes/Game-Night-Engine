@@ -18,7 +18,16 @@ export function ScreenPage() {
       <MiamiBackdrop />
       <ScreenHeader connected={connected} />
       <AnimatePresence mode="wait">
-        {state.emojiGang.status === 'transition' ? (
+        {state.streetScramble.status === 'transition' ? (
+          <StreetTransitionScreen key="street-transition" state={state} />
+        ) : state.streetScramble.status === 'round' || state.streetScramble.status === 'reveal' ? (
+          <StreetScrambleScreen
+            key={`street-${state.streetScramble.round?.id ?? 'round'}`}
+            state={state}
+          />
+        ) : state.streetScramble.status === 'scoreboard' ? (
+          <StreetScrambleScoreboard key="street-scoreboard" state={state} />
+        ) : state.emojiGang.status === 'transition' ? (
           <CityTransitionScreen key="emoji-transition" state={state} />
         ) : state.emojiGang.status === 'clue' || state.emojiGang.status === 'reveal' ? (
           <EmojiGangScreen key="emoji-clue" state={state} />
@@ -179,6 +188,134 @@ function QuizScreen({ state }: { state: RoomState }) {
   )
 }
 
+function StreetTransitionScreen({ state }: { state: RoomState }) {
+  const street = state.streetScramble
+  const remainingMs = useCountdown(
+    street.startedAt,
+    street.durationMs,
+    street.status === 'transition',
+    state.serverNow,
+  )
+
+  return (
+    <motion.section
+      className="screen-content city-transition-screen street-transition-screen"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0, scale: 1.05 }}
+    >
+      <div className="drive-lanes" aria-hidden="true"><i /><i /><i /></div>
+      <p className="eyebrow">PREMIER JEU EN ÉQUIPE</p>
+      <h1>STREET<br />SCRAMBLE</h1>
+      <div className="transition-topic">DÉMÊLE LES MOTS</div>
+      <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
+      <p>Dix mots. Trente secondes. Tape la réponse.</p>
+    </motion.section>
+  )
+}
+
+function StreetScrambleScreen({ state }: { state: RoomState }) {
+  const street = state.streetScramble
+  const isRound = street.status === 'round'
+  const remainingMs = useCountdown(
+    street.startedAt,
+    street.durationMs,
+    isRound,
+    state.serverNow,
+  )
+  const progress = street.durationMs ? remainingMs / street.durationMs : 0
+  const correctResults = street.results.filter((result) => result.points > 0)
+  const viceGain = getTeamGain(state.players, correctResults, 'pink')
+  const cityGain = getTeamGain(state.players, correctResults, 'cyan')
+
+  if (!street.round) return null
+
+  return (
+    <motion.section
+      className="screen-content street-scramble-screen"
+      initial={{ opacity: 0, x: 70 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: -70 }}
+    >
+      <div className="quiz-topline">
+        <div>
+          <p className="eyebrow">STREET SCRAMBLE</p>
+          <strong>MOT {street.roundIndex + 1}/{street.totalRounds}</strong>
+        </div>
+        <div
+          className={`tv-timer ${street.status === 'reveal' ? 'timer-reveal' : ''}`}
+          style={{ '--timer-progress': progress } as CSSProperties}
+        >
+          {street.status === 'reveal' ? '✓' : Math.ceil(remainingMs / 1000)}
+        </div>
+      </div>
+
+      <div
+        aria-label={`Lettres mélangées : ${street.round.scrambled}`}
+        className="scrambled-word"
+        role="img"
+      >
+        {street.round.scrambled.split('').map((letter, index) => (
+          <motion.span
+            aria-hidden="true"
+            initial={{ opacity: 0, y: -24, rotate: -8 }}
+            animate={{ opacity: 1, y: 0, rotate: 0 }}
+            transition={{ delay: index * 0.05 }}
+            key={`${letter}-${index}`}
+          >
+            {letter}
+          </motion.span>
+        ))}
+      </div>
+
+      {street.status === 'reveal' ? (
+        <div className="street-reveal-block">
+          <span>LA RÉPONSE</span>
+          <h1>{street.revealedAnswer}</h1>
+          <div className="emoji-team-gains">
+            <div className="gain-vice"><span>VICE</span><strong>+{viceGain}</strong></div>
+            <div className="gain-city"><span>CITY</span><strong>+{cityGain}</strong></div>
+          </div>
+          <CorrectPlayers players={state.players} results={correctResults} />
+        </div>
+      ) : (
+        <div className="emoji-instruction">Tape le mot sur ton téléphone.</div>
+      )}
+
+      <div className="answer-meter">
+        <span>RÉPONSES</span>
+        <div><i style={{ width: `${state.players.length ? (street.answerCount / state.players.length) * 100 : 0}%` }} /></div>
+        <strong>{street.answerCount}/{state.players.length}</strong>
+      </div>
+      <TeamScoresBar players={state.players} />
+    </motion.section>
+  )
+}
+
+function StreetScrambleScoreboard({ state }: { state: RoomState }) {
+  const pink = state.players.filter((player) => player.team === 'pink')
+  const cyan = state.players.filter((player) => player.team === 'cyan')
+  return (
+    <motion.section
+      className="screen-content teams-screen"
+      initial={{ opacity: 0, scale: 0.96 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <div className="leaderboard-heading">
+        <p className="eyebrow">STREET SCRAMBLE TERMINÉ</p>
+        <h1>Scores des équipes</h1>
+        <p>Prochaine étape : {state.streetScramble.nextGame}.</p>
+      </div>
+      <div className="teams-grid">
+        <TeamCard name="ÉQUIPE VICE" players={pink} team="pink" />
+        <div className="versus-mark">VS</div>
+        <TeamCard name="ÉQUIPE CITY" players={cyan} team="cyan" />
+      </div>
+    </motion.section>
+  )
+}
+
 function CityTransitionScreen({ state }: { state: RoomState }) {
   const emojiGang = state.emojiGang
   const remainingMs = useCountdown(
@@ -314,6 +451,41 @@ function EmojiGangScoreboard({ state }: { state: RoomState }) {
   )
 }
 
+function CorrectPlayers({
+  players,
+  results,
+}: {
+  players: Player[]
+  results: Array<{ playerId: string; points: number }>
+}) {
+  return (
+    <div className="emoji-winners">
+      {results.length === 0 && <p>Aucune bonne réponse.</p>}
+      {results.map((result) => {
+        const player = players.find((candidate) => candidate.id === result.playerId)
+        if (!player) return null
+        return (
+          <div key={result.playerId}>
+            <PlayerAvatar avatar={player.avatar} size="small" />
+            <strong>{player.nickname}</strong>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function getTeamGain(
+  players: Player[],
+  results: Array<{ playerId: string; points: number }>,
+  team: 'pink' | 'cyan',
+): number {
+  return results.reduce((total, result) => {
+    const player = players.find((candidate) => candidate.id === result.playerId)
+    return player?.team === team ? total + result.points : total
+  }, 0)
+}
+
 function TeamScoresBar({ players }: { players: Player[] }) {
   const viceScore = players
     .filter((player) => player.team === 'pink')
@@ -371,6 +543,11 @@ function TeamsScreen({ state }: { state: RoomState }) {
   const pink = state.players.filter((player) => player.team === 'pink')
   const cyan = state.players.filter((player) => player.team === 'cyan')
   const afterIntermission = state.emojiGang.playedTopics.length > 0
+  const nextSegment =
+    state.streetScramble.completed &&
+    !state.emojiGang.playedTopics.includes(state.emojiGang.topic)
+      ? `Emoji Gang · ${state.emojiGang.topicLabel}`
+      : state.emojiGang.nextGame
 
   return (
     <motion.section
@@ -380,7 +557,7 @@ function TeamsScreen({ state }: { state: RoomState }) {
     >
       <div className="leaderboard-heading">
         <p className="eyebrow">{afterIntermission ? 'PROCHAIN JEU' : 'NOUVELLE PARTIE'}</p>
-        <h1>{afterIntermission ? state.emojiGang.nextGame : 'Les équipes'}</h1>
+        <h1>{afterIntermission ? nextSegment : 'Les équipes'}</h1>
         <p>
           {afterIntermission
             ? 'Les scores sont conservés.'

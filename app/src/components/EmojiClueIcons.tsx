@@ -1,5 +1,18 @@
 import { motion } from 'motion/react'
-import { Castle, Glasses, Heart, Ship, Snowflake, Zap, type LucideIcon } from 'lucide-react'
+import {
+  Castle,
+  Croissant,
+  Glasses,
+  Heart,
+  Landmark,
+  Ship,
+  Snowflake,
+  Sun,
+  TreePalm,
+  Waves,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react'
 import type { EmojiGangIconId } from '../types'
 
 const icons: Record<EmojiGangIconId, LucideIcon> = {
@@ -9,6 +22,11 @@ const icons: Record<EmojiGangIconId, LucideIcon> = {
   glasses: Glasses,
   zap: Zap,
   castle: Castle,
+  croissant: Croissant,
+  landmark: Landmark,
+  'tree-palm': TreePalm,
+  waves: Waves,
+  sun: Sun,
 }
 
 const labels: Record<EmojiGangIconId, string> = {
@@ -18,6 +36,11 @@ const labels: Record<EmojiGangIconId, string> = {
   glasses: 'lunettes',
   zap: 'éclair',
   castle: 'château',
+  croissant: 'croissant',
+  landmark: 'monument',
+  'tree-palm': 'palmier',
+  waves: 'vagues',
+  sun: 'soleil',
 }
 
 export function EmojiClueIcons({

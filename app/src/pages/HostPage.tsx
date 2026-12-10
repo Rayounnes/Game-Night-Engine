@@ -6,6 +6,7 @@ export function HostPage() {
   const { socket, state, connected } = useRoom()
   const quiz = state.quiz
   const emojiGang = state.emojiGang
+  const streetScramble = state.streetScramble
   const remainingMs = useCountdown(
     quiz.startedAt,
     quiz.durationMs,
@@ -20,8 +21,16 @@ export function HostPage() {
     state.serverNow,
   )
   const emojiSeconds = Math.ceil(emojiRemainingMs / 1000)
+  const streetRemainingMs = useCountdown(
+    streetScramble.startedAt,
+    streetScramble.durationMs,
+    streetScramble.status === 'transition' || streetScramble.status === 'round',
+    state.serverNow,
+  )
+  const streetSeconds = Math.ceil(streetRemainingMs / 1000)
   const finalQuestion = quiz.questionIndex === quiz.totalQuestions - 1
   const finalEmojiClue = emojiGang.clueIndex === emojiGang.totalClues - 1
+  const finalStreetRound = streetScramble.roundIndex === streetScramble.totalRounds - 1
   const connectedPlayers = state.players.filter((player) => player.connected).length
   const canStart = state.players.length === 8 && connectedPlayers === 8
 
@@ -52,7 +61,11 @@ export function HostPage() {
             </div>
             <button
               className={state.roomOpen ? 'danger-button' : 'primary-button'}
-              disabled={quiz.status !== 'idle' || emojiGang.status !== 'idle'}
+              disabled={
+                quiz.status !== 'idle' ||
+                emojiGang.status !== 'idle' ||
+                streetScramble.status !== 'idle'
+              }
               onClick={() => socket.emit('host:set-room-open', !state.roomOpen)}
               type="button"
             >
@@ -62,7 +75,7 @@ export function HostPage() {
           <dl className="room-details">
             <div><dt>Adresse joueurs</dt><dd>{state.guestUrl || 'Chargement…'}</dd></div>
             <div><dt>Joueurs</dt><dd>{state.players.length}/8</dd></div>
-            <div><dt>Étape</dt><dd>{showLabel(quiz.status, emojiGang.status)}</dd></div>
+            <div><dt>Étape</dt><dd>{showLabel(quiz.status, emojiGang.status, streetScramble.status)}</dd></div>
           </dl>
           <a className="secondary-button" href="/screen" target="_blank">Ouvrir le grand écran</a>
         </article>
@@ -85,7 +98,9 @@ export function HostPage() {
                       : `${player.quizScore} points`}
                   </span>
                 </div>
-                {quiz.status === 'idle' && emojiGang.status === 'idle' && (
+                {quiz.status === 'idle' &&
+                  emojiGang.status === 'idle' &&
+                  streetScramble.status === 'idle' && (
                   <button
                     aria-label={`Retirer ${player.nickname}`}
                     onClick={() => socket.emit('host:remove-player', player.id)}
@@ -228,13 +243,101 @@ export function HostPage() {
             </>
           )}
         </article>
+
+        <article className="host-panel street-control-panel">
+          <div className="panel-title-row">
+            <h2>Street Scramble</h2>
+            <span>
+              {streetScramble.status === 'transition' || streetScramble.status === 'round'
+                ? `${streetSeconds}s`
+                : streetScrambleLabel(streetScramble.status)}
+            </span>
+          </div>
+
+          {quiz.status === 'teams' &&
+            emojiGang.playedTopics.includes('films') &&
+            streetScramble.status === 'idle' &&
+            !streetScramble.completed && (
+            <>
+              <p className="host-note">Dix mots. Trente secondes. Jusqu'à 100 points par réponse.</p>
+              <button
+                className="primary-button host-main-action"
+                disabled={connectedPlayers !== 8}
+                onClick={() => socket.emit('host:street-start')}
+                type="button"
+              >
+                Démarrer Street Scramble
+              </button>
+            </>
+          )}
+
+          {streetScramble.status === 'transition' && (
+            <p className="host-note">La course commence dans {streetSeconds}s.</p>
+          )}
+
+          {(streetScramble.status === 'round' || streetScramble.status === 'reveal') && streetScramble.round && (
+            <>
+              <div className="host-question-summary">
+                <span>MOT {streetScramble.roundIndex + 1}/{streetScramble.totalRounds}</span>
+                <strong>
+                  {streetScramble.status === 'reveal'
+                    ? streetScramble.revealedAnswer
+                    : streetScramble.round.scrambled}
+                </strong>
+                <small>{streetScramble.answerCount}/{state.players.length} réponses</small>
+              </div>
+              {streetScramble.status === 'round' ? (
+                <button className="danger-button host-main-action" onClick={() => socket.emit('host:street-reveal')} type="button">
+                  Révéler maintenant
+                </button>
+              ) : finalStreetRound ? (
+                <button className="primary-button host-main-action" onClick={() => socket.emit('host:street-scoreboard')} type="button">
+                  Afficher les scores
+                </button>
+              ) : (
+                <button className="primary-button host-main-action" onClick={() => socket.emit('host:street-next')} type="button">
+                  Mot suivant
+                </button>
+              )}
+            </>
+          )}
+
+          {streetScramble.status === 'scoreboard' && (
+            <>
+              <p className="host-note">Street Scramble terminé. {streetScramble.nextGame} vient ensuite.</p>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:street-finish')} type="button">
+                Continuer vers {streetScramble.nextGame}
+              </button>
+            </>
+          )}
+
+          {streetScramble.completed && (
+            <p className="host-note">Street Scramble terminé. Les scores sont conservés.</p>
+          )}
+        </article>
       </section>
     </main>
   )
 }
 
-function showLabel(quizStatus: string, emojiStatus: string): string {
+function showLabel(
+  quizStatus: string,
+  emojiStatus: string,
+  streetStatus: string,
+): string {
+  if (streetStatus !== 'idle') return `Street Scramble · ${streetScrambleLabel(streetStatus)}`
   return emojiStatus === 'idle' ? quizLabel(quizStatus) : `Emoji Gang · ${emojiGangLabel(emojiStatus)}`
+}
+
+function streetScrambleLabel(status: string): string {
+  switch (status) {
+    case 'idle': return 'Prêt'
+    case 'transition': return 'Transition'
+    case 'round': return 'Mot actif'
+    case 'reveal': return 'Réponse affichée'
+    case 'scoreboard': return 'Scores'
+    default: return status
+  }
 }
 
 function emojiGangLabel(status: string): string {

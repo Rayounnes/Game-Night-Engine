@@ -11,6 +11,7 @@ export type EmojiGangClue = {
 export type EmojiGangTopic = {
   id: EmojiGangTopicId
   label: string
+  requiresSegment: 'teams' | 'street-scramble'
   itemLabel: string
   itemsLabel: string
   prompt: string
@@ -25,6 +26,7 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
   films: {
     id: 'films',
     label: 'Films',
+    requiresSegment: 'teams',
     itemLabel: 'Film',
     itemsLabel: 'films',
     prompt: 'Quel est ce film ?',
@@ -54,7 +56,34 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
       },
     ],
   },
-  places: undefined,
+  places: {
+    id: 'places',
+    label: 'Lieux',
+    requiresSegment: 'street-scramble',
+    itemLabel: 'Lieu',
+    itemsLabel: 'lieux',
+    prompt: 'Quel est ce lieu ?',
+    placeholder: 'Nom du lieu',
+    instruction: 'Deux lieux. Vingt secondes. Tape le nom.',
+    tvPrompt: 'Tape le lieu sur ton téléphone.',
+    nextGame: 'Vice Price',
+    clues: [
+      {
+        id: 'paris',
+        publicId: 'clue-01',
+        icons: ['croissant', 'landmark', 'heart'],
+        answer: 'Paris',
+        acceptedAnswers: ['paris', 'ville de paris'],
+      },
+      {
+        id: 'miami',
+        publicId: 'clue-02',
+        icons: ['tree-palm', 'waves', 'sun'],
+        answer: 'Miami',
+        acceptedAnswers: ['miami', 'miami beach'],
+      },
+    ],
+  },
   people: undefined,
   songs: undefined,
   memes: undefined,
