@@ -83,7 +83,7 @@ export function HostPage() {
       <header className="host-header">
         <div>
           <p className="eyebrow">CONSOLE HÔTE</p>
-          <h1>VICE CITY BABY</h1>
+          <h1>{state.settings.event.title}</h1>
         </div>
         <div className="host-status">
           <span className={`connection-dot ${connected ? 'is-live' : ''}`} />
@@ -120,7 +120,10 @@ export function HostPage() {
             <div><dt>Joueurs</dt><dd>{state.players.length}/8</dd></div>
             <div><dt>Étape</dt><dd>{showLabel(quiz.status, emojiGang.status, streetScramble.status, vicePrice.status, mostWanted.status, theHeist.status, viceFm.status)}</dd></div>
           </dl>
-          <a className="secondary-button" href="/screen" target="_blank">Ouvrir le grand écran</a>
+          <div className="host-page-links">
+            <a className="secondary-button" href="/screen" target="_blank">Ouvrir le grand écran</a>
+            <a className="secondary-button" href="/admin" target="_blank">Modifier la soirée</a>
+          </div>
         </article>
 
         <article className="host-panel player-panel">
@@ -137,7 +140,7 @@ export function HostPage() {
                   <strong>{player.nickname}</strong>
                   <span>
                     {player.team
-                      ? `Équipe ${player.team === 'pink' ? 'Vice' : 'City'} · ${player.teamScore} pts`
+                      ? `Équipe ${state.settings.teams[player.team].name} · ${player.teamScore} pts`
                       : `${player.quizScore} points`}
                   </span>
                 </div>
@@ -172,7 +175,7 @@ export function HostPage() {
               <p className="host-note">{quiz.totalQuestions} questions. Les 8 joueurs doivent être connectés.</p>
               <button
                 className="primary-button host-main-action"
-                disabled={!canStart}
+                disabled={!canStart || state.showFlow.currentSegment !== 'quiz'}
                 onClick={() => socket.emit('host:quiz-start')}
                 type="button"
               >
@@ -236,6 +239,7 @@ export function HostPage() {
 
           {quiz.status === 'teams' &&
             emojiGang.status === 'idle' &&
+            state.showFlow.currentSegment === `emoji-${emojiGang.topic}` &&
             !emojiGang.playedTopics.includes(emojiGang.topic) && (
             <>
               <p className="host-note">{emojiGang.instruction} Chaque bonne réponse rapporte jusqu'à 50 points.</p>
@@ -302,7 +306,7 @@ export function HostPage() {
           </div>
 
           {quiz.status === 'teams' &&
-            emojiGang.playedTopics.includes('films') &&
+            state.showFlow.currentSegment === 'street' &&
             streetScramble.status === 'idle' &&
             !streetScramble.completed && (
             <>
@@ -374,7 +378,7 @@ export function HostPage() {
           </div>
 
           {quiz.status === 'teams' &&
-            emojiGang.playedTopics.includes('places') &&
+            state.showFlow.currentSegment === 'price' &&
             vicePrice.status === 'idle' &&
             !vicePrice.completed && (
             <>
@@ -441,7 +445,7 @@ export function HostPage() {
           </div>
 
           {quiz.status === 'teams' &&
-            emojiGang.playedTopics.includes('people') &&
+            state.showFlow.currentSegment === 'wanted' &&
             mostWanted.status === 'idle' &&
             !mostWanted.completed && (
             <>
@@ -512,7 +516,7 @@ export function HostPage() {
           </div>
 
           {quiz.status === 'teams' &&
-            emojiGang.playedTopics.includes('songs') &&
+            state.showFlow.currentSegment === 'heist' &&
             theHeist.status === 'idle' &&
             !theHeist.completed && (
             <>
@@ -536,7 +540,7 @@ export function HostPage() {
             <>
               <div className="host-question-summary">
                 <span>MANCHE {theHeist.turnIndex + 1}/{theHeist.totalTurns}</span>
-                <strong>Équipe {theHeist.currentTeam === 'pink' ? 'Vice' : 'City'}</strong>
+                <strong>Équipe {state.settings.teams[theHeist.currentTeam].name}</strong>
                 <small>Guide : {heistClueGiver?.nickname ?? 'Joueur inconnu'}</small>
               </div>
               <button
@@ -608,7 +612,7 @@ export function HostPage() {
           </div>
 
           {quiz.status === 'teams' &&
-            emojiGang.playedTopics.includes('memes') &&
+            state.showFlow.currentSegment === 'fm' &&
             viceFm.status === 'idle' &&
             !viceFm.completed && (
             <>
@@ -668,7 +672,9 @@ export function HostPage() {
             <p className="host-note">
               {viceFm.winnerTeam === 'tie'
                 ? 'Égalité finale.'
-                : `Équipe ${viceFm.winnerTeam === 'pink' ? 'Vice' : 'City'} gagne la soirée.`}
+                : `Équipe ${viceFm.winnerTeam === 'pink'
+                  ? state.settings.teams.pink.name
+                  : state.settings.teams.cyan.name} gagne la soirée.`}
             </p>
           )}
         </article>

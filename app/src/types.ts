@@ -278,11 +278,45 @@ export type ViceFmState = {
   winnerTeam: Exclude<TeamId, null> | 'tie' | null
 }
 
+export type SegmentId =
+  | 'quiz'
+  | 'emoji-films'
+  | 'street'
+  | 'emoji-places'
+  | 'price'
+  | 'emoji-people'
+  | 'wanted'
+  | 'emoji-songs'
+  | 'heist'
+  | 'emoji-memes'
+  | 'fm'
+
+export type PublicShowSettings = {
+  revision: number
+  event: {
+    title: string
+    date: string
+    roomCode: string
+  }
+  teams: {
+    pink: { name: string }
+    cyan: { name: string }
+  }
+  sequence: SegmentId[]
+}
+
+export type ShowFlowState = {
+  currentIndex: number
+  currentSegment: SegmentId
+}
+
 export type RoomState = {
   roomCode: string
   roomOpen: boolean
   showView: ShowView
   guestUrl: string
+  settings: PublicShowSettings
+  showFlow: ShowFlowState
   players: Player[]
   quiz: QuizState
   emojiGang: EmojiGangState

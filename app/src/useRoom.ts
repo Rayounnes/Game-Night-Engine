@@ -7,6 +7,35 @@ const emptyState: RoomState = {
   roomOpen: false,
   showView: 'lobby',
   guestUrl: '',
+  settings: {
+    revision: 1,
+    event: {
+      title: 'GAME NIGHT - VICE CITY BABY',
+      date: '2027-01-01',
+      roomCode: 'VICE27',
+    },
+    teams: {
+      pink: { name: 'VICE' },
+      cyan: { name: 'CITY' },
+    },
+    sequence: [
+      'quiz',
+      'emoji-films',
+      'street',
+      'emoji-places',
+      'price',
+      'emoji-people',
+      'wanted',
+      'emoji-songs',
+      'heist',
+      'emoji-memes',
+      'fm',
+    ],
+  },
+  showFlow: {
+    currentIndex: 0,
+    currentSegment: 'quiz',
+  },
   players: [],
   quiz: {
     status: 'idle',
@@ -124,7 +153,7 @@ const emptyState: RoomState = {
   serverNow: 0,
 }
 
-export function useRoom(role: 'host' | 'screen' | 'player' = 'screen') {
+export function useRoom(role: 'host' | 'screen' | 'player' | 'admin' = 'screen') {
   const socket = useMemo<Socket>(
     () => io({ autoConnect: false, auth: { role } }),
     [role],

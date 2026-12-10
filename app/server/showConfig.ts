@@ -1,0 +1,511 @@
+import { randomUUID } from 'node:crypto'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { emojiGangTopics } from './emojiGangTopics.ts'
+import { mostWantedRounds } from './mostWantedRounds.ts'
+import { quizQuestions } from './quizQuestions.ts'
+import { streetScrambleRounds } from './streetScrambleRounds.ts'
+import { theHeistWords } from './theHeistWords.ts'
+import { viceFmRounds } from './viceFmRounds.ts'
+import { vicePriceRounds } from './vicePriceRounds.ts'
+
+export const SEGMENT_IDS = [
+  'quiz',
+  'emoji-films',
+  'street',
+  'emoji-places',
+  'price',
+  'emoji-people',
+  'wanted',
+  'emoji-songs',
+  'heist',
+  'emoji-memes',
+  'fm',
+] as const
+
+export type SegmentId = (typeof SEGMENT_IDS)[number]
+
+export type ShowConfig = {
+  schemaVersion: 1
+  revision: number
+  event: {
+    title: string
+    date: string
+    roomCode: string
+  }
+  teams: {
+    pink: { name: string }
+    cyan: { name: string }
+  }
+  sequence: SegmentId[]
+  games: {
+    quiz: {
+      durationMs: number
+      scoring: { base: number; speedBonus: number }
+      questions: typeof quizQuestions
+    }
+    emoji: {
+      durationMs: number
+      transitionMs: number
+      scoring: { base: number; speedBonus: number }
+      topics: typeof emojiGangTopics
+    }
+    street: {
+      durationMs: number
+      transitionMs: number
+      scoring: { base: number; speedBonus: number }
+      rounds: typeof streetScrambleRounds
+    }
+    price: {
+      durationMs: number
+      transitionMs: number
+      scoring: { exact: number; first: number; second: number }
+      rounds: typeof vicePriceRounds
+    }
+    wanted: {
+      durationMs: number
+      transitionMs: number
+      scoring: { base: number; speedBonus: number }
+      rounds: typeof mostWantedRounds
+    }
+    heist: {
+      durationMs: number
+      transitionMs: number
+      turns: number
+      wordsPerTurn: number
+      pointsPerWord: number
+      words: string[]
+    }
+    fm: {
+      durationMs: number
+      transitionMs: number
+      scoring: { base: number; speedBonus: number }
+      rounds: typeof viceFmRounds
+    }
+  }
+}
+
+export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'sequence' | 'revision'>
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const defaultDataDirectory = join(__dirname, '..', 'data')
+const dataDirectory = process.env.SHOW_CONFIG_DATA_DIR ?? defaultDataDirectory
+const backupDirectory = join(dataDirectory, 'backups')
+const configPath = join(dataDirectory, 'show.json')
+const tempPath = join(dataDirectory, 'show.json.tmp')
+const maxBackups = 50
+
+export const defaultShowConfig: ShowConfig = {
+  schemaVersion: 1,
+  revision: 1,
+  event: {
+    title: 'GAME NIGHT - VICE CITY BABY',
+    date: '2027-01-01',
+    roomCode: 'VICE27',
+  },
+  teams: {
+    pink: { name: 'VICE' },
+    cyan: { name: 'CITY' },
+  },
+  sequence: [...SEGMENT_IDS],
+  games: {
+    quiz: {
+      durationMs: 20_000,
+      scoring: { base: 100, speedBonus: 50 },
+      questions: structuredClone(quizQuestions),
+    },
+    emoji: {
+      durationMs: 20_000,
+      transitionMs: 4_000,
+      scoring: { base: 25, speedBonus: 25 },
+      topics: structuredClone(emojiGangTopics),
+    },
+    street: {
+      durationMs: 30_000,
+      transitionMs: 4_000,
+      scoring: { base: 50, speedBonus: 50 },
+      rounds: structuredClone(streetScrambleRounds),
+    },
+    price: {
+      durationMs: 30_000,
+      transitionMs: 4_000,
+      scoring: { exact: 250, first: 200, second: 100 },
+      rounds: structuredClone(vicePriceRounds),
+    },
+    wanted: {
+      durationMs: 30_000,
+      transitionMs: 4_000,
+      scoring: { base: 50, speedBonus: 50 },
+      rounds: structuredClone(mostWantedRounds),
+    },
+    heist: {
+      durationMs: 60_000,
+      transitionMs: 4_000,
+      turns: 4,
+      wordsPerTurn: 10,
+      pointsPerWord: 100,
+      words: [...theHeistWords],
+    },
+    fm: {
+      durationMs: 60_000,
+      transitionMs: 5_000,
+      scoring: { base: 100, speedBonus: 50 },
+      rounds: structuredClone(viceFmRounds),
+    },
+  },
+}
+
+let currentConfig = loadConfig()
+
+export function getShowConfig(): ShowConfig {
+  return currentConfig
+}
+
+export function getPublicShowSettings(): PublicShowSettings {
+  return {
+    revision: currentConfig.revision,
+    event: structuredClone(currentConfig.event),
+    teams: structuredClone(currentConfig.teams),
+    sequence: [...currentConfig.sequence],
+  }
+}
+
+export function getDefaultShowConfig(): ShowConfig {
+  return structuredClone(defaultShowConfig)
+}
+
+export function saveShowConfig(
+  candidate: unknown,
+  expectedRevision: number,
+): { ok: true; config: ShowConfig } | { ok: false; errors: string[] } {
+  if (expectedRevision !== currentConfig.revision) {
+    return { ok: false, errors: ['La configuration a été modifiée ailleurs. Recharge la page.'] }
+  }
+
+  const errors = validateShowConfig(candidate)
+  if (errors.length > 0) return { ok: false, errors }
+
+  const nextConfig = structuredClone(candidate as ShowConfig)
+  nextConfig.revision = currentConfig.revision + 1
+  ensureDirectories()
+  backupCurrentConfig()
+  writeJsonAtomically(nextConfig)
+  currentConfig = nextConfig
+  pruneBackups()
+  return { ok: true, config: structuredClone(currentConfig) }
+}
+
+export function resetShowConfig(
+  expectedRevision: number,
+): { ok: true; config: ShowConfig } | { ok: false; errors: string[] } {
+  const next = getDefaultShowConfig()
+  next.revision = expectedRevision
+  return saveShowConfig(next, expectedRevision)
+}
+
+export function validateShowConfig(value: unknown): string[] {
+  const errors: string[] = []
+  if (!isRecord(value)) return ['La configuration doit être un objet JSON.']
+  if (value.schemaVersion !== 1) errors.push('schemaVersion doit valoir 1.')
+  if (!Number.isInteger(value.revision) || Number(value.revision) < 1) {
+    errors.push('revision doit être un entier positif.')
+  }
+
+  const event = isRecord(value.event) ? value.event : null
+  if (!event) {
+    errors.push('event est obligatoire.')
+  } else {
+    validateText(event.title, 'event.title', 1, 80, errors)
+    validateText(event.date, 'event.date', 1, 40, errors)
+    if (typeof event.roomCode !== 'string' || !/^[A-Z0-9]{4,8}$/.test(event.roomCode)) {
+      errors.push('event.roomCode doit contenir 4 à 8 lettres ou chiffres majuscules.')
+    }
+  }
+
+  const teams = isRecord(value.teams) ? value.teams : null
+  for (const team of ['pink', 'cyan'] as const) {
+    const entry = teams && isRecord(teams[team]) ? teams[team] : null
+    validateText(entry?.name, `teams.${team}.name`, 1, 24, errors)
+  }
+
+  if (!Array.isArray(value.sequence)) {
+    errors.push('sequence doit être une liste.')
+  } else {
+    const sequence = value.sequence
+    if (sequence.length < 2) errors.push('sequence doit contenir au moins deux segments.')
+    if (sequence[0] !== 'quiz') errors.push('Vice Quiz doit rester le premier segment.')
+    if (sequence.at(-1) !== 'fm') errors.push('Vice FM doit rester le dernier segment.')
+    const unknown = sequence.filter((segment) => !SEGMENT_IDS.includes(segment as SegmentId))
+    if (unknown.length > 0) errors.push(`Segments inconnus : ${unknown.join(', ')}.`)
+    if (new Set(sequence).size !== sequence.length) errors.push('Chaque segment ne peut apparaître qu’une fois.')
+  }
+
+  const games = isRecord(value.games) ? value.games : null
+  if (!games) return [...errors, 'games est obligatoire.']
+
+  validateTimedGame(games.quiz, 'games.quiz', errors)
+  const quiz = isRecord(games.quiz) ? games.quiz : null
+  const quizQuestionsValue = quiz?.questions
+  if (!Array.isArray(quizQuestionsValue) || quizQuestionsValue.length < 1) {
+    errors.push('games.quiz.questions doit contenir au moins une question.')
+  } else {
+    quizQuestionsValue.forEach((question, index) => {
+      const path = `games.quiz.questions[${index}]`
+      if (!isRecord(question)) return errors.push(`${path} doit être un objet.`)
+      validateText(question.id, `${path}.id`, 1, 80, errors)
+      validateText(question.prompt, `${path}.prompt`, 1, 500, errors)
+      if (!Array.isArray(question.options) || question.options.length !== 4) {
+        errors.push(`${path}.options doit contenir exactement quatre réponses.`)
+      } else {
+        question.options.forEach((option, optionIndex) => {
+          validateText(option, `${path}.options[${optionIndex}]`, 1, 200, errors)
+        })
+      }
+      if (!Number.isInteger(question.correctIndex) || Number(question.correctIndex) < 0 || Number(question.correctIndex) > 3) {
+        errors.push(`${path}.correctIndex doit être compris entre 0 et 3.`)
+      }
+    })
+  }
+
+  validateTimedGame(games.emoji, 'games.emoji', errors, true)
+  const emoji = isRecord(games.emoji) ? games.emoji : null
+  if (!emoji || !isRecord(emoji.topics)) {
+    errors.push('games.emoji.topics est obligatoire.')
+  } else {
+    for (const topicId of ['films', 'places', 'people', 'songs', 'memes']) {
+      const topic = isRecord(emoji.topics[topicId]) ? emoji.topics[topicId] : null
+      if (!topic || !Array.isArray(topic.clues) || topic.clues.length < 1) {
+        errors.push(`games.emoji.topics.${topicId}.clues doit contenir au moins un indice.`)
+      } else {
+        topic.clues.forEach((clue, index) => validateAnswerItem(clue, `games.emoji.topics.${topicId}.clues[${index}]`, errors))
+      }
+    }
+  }
+
+  validateTimedGame(games.street, 'games.street', errors, true)
+  validateRoundList(games.street, 'rounds', 'games.street.rounds', errors, validateAnswerItem)
+
+  validateTimedGame(games.price, 'games.price', errors, true, ['exact', 'first', 'second'])
+  validateRoundList(games.price, 'rounds', 'games.price.rounds', errors, (round, path, list) => {
+    if (!isRecord(round)) return list.push(`${path} doit être un objet.`)
+    validateText(round.id, `${path}.id`, 1, 80, list)
+    validateText(round.name, `${path}.name`, 1, 160, list)
+    validateText(round.detail, `${path}.detail`, 1, 300, list)
+    validateInteger(round.priceCents, `${path}.priceCents`, 1, 1_000_000_000, list)
+  })
+
+  validateTimedGame(games.wanted, 'games.wanted', errors, true)
+  validateRoundList(games.wanted, 'rounds', 'games.wanted.rounds', errors, (round, path, list) => {
+    validateAnswerItem(round, path, list)
+    if (!isRecord(round)) return
+    validateMediaPath(round.alteredImage, `${path}.alteredImage`, 'most-wanted', list)
+    validateMediaPath(round.originalImage, `${path}.originalImage`, 'most-wanted', list)
+  })
+
+  const heist = isRecord(games.heist) ? games.heist : null
+  if (!heist) {
+    errors.push('games.heist doit être un objet.')
+  } else {
+    validateInteger(heist.durationMs, 'games.heist.durationMs', 3_000, 300_000, errors)
+    validateInteger(heist.transitionMs, 'games.heist.transitionMs', 0, 15_000, errors)
+    validateInteger(heist.pointsPerWord, 'games.heist.pointsPerWord', 0, 10_000, errors)
+    validateInteger(heist.turns, 'games.heist.turns', 2, 20, errors)
+    validateInteger(heist.wordsPerTurn, 'games.heist.wordsPerTurn', 1, 50, errors)
+    if (!Array.isArray(heist.words)) {
+      errors.push('games.heist.words doit être une liste.')
+    } else {
+      heist.words.forEach((word, index) => validateText(word, `games.heist.words[${index}]`, 1, 100, errors))
+      if (Number.isInteger(heist.turns) && Number.isInteger(heist.wordsPerTurn) && heist.words.length < Number(heist.turns) * Number(heist.wordsPerTurn)) {
+        errors.push('The Heist doit avoir assez de mots pour toutes les manches.')
+      }
+    }
+  }
+
+  validateTimedGame(games.fm, 'games.fm', errors, true)
+  validateRoundList(games.fm, 'rounds', 'games.fm.rounds', errors, (round, path, list) => {
+    validateAnswerItem(round, path, list)
+    if (!isRecord(round)) return
+    if (round.multiplier !== 1 && round.multiplier !== 2) {
+      list.push(`${path}.multiplier doit valoir 1 ou 2.`)
+    }
+    for (const field of ['audioUrl', 'revealAudioUrl'] as const) {
+      const mediaPath = round[field]
+      if (mediaPath !== null) validateMediaPath(mediaPath, `${path}.${field}`, 'vice-fm', list)
+    }
+  })
+
+  validateUniqueIds(quizQuestionsValue, 'games.quiz.questions', errors)
+  validateUniqueIds(isRecord(games.street) ? games.street.rounds : null, 'games.street.rounds', errors)
+  validateUniqueIds(isRecord(games.price) ? games.price.rounds : null, 'games.price.rounds', errors)
+  validateUniqueIds(isRecord(games.wanted) ? games.wanted.rounds : null, 'games.wanted.rounds', errors)
+  validateUniqueIds(isRecord(games.fm) ? games.fm.rounds : null, 'games.fm.rounds', errors)
+
+  return errors.slice(0, 100)
+}
+
+function loadConfig(): ShowConfig {
+  ensureDirectories()
+  if (!existsSync(configPath)) return getDefaultShowConfig()
+  try {
+    const parsed = JSON.parse(readFileSync(configPath, 'utf8')) as unknown
+    const errors = validateShowConfig(parsed)
+    if (errors.length > 0) throw new Error(errors.join(' '))
+    return parsed as ShowConfig
+  } catch (error) {
+    console.error(`Invalid show configuration: ${String(error)}`)
+    for (const backup of listBackups().reverse()) {
+      try {
+        const parsed = JSON.parse(readFileSync(join(backupDirectory, backup), 'utf8')) as unknown
+        if (validateShowConfig(parsed).length === 0) return parsed as ShowConfig
+      } catch {
+        // Try the next backup.
+      }
+    }
+    return getDefaultShowConfig()
+  }
+}
+
+function writeJsonAtomically(config: ShowConfig) {
+  writeFileSync(tempPath, `${JSON.stringify(config, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+  renameSync(tempPath, configPath)
+}
+
+function backupCurrentConfig() {
+  if (!existsSync(configPath)) return
+  const filename = `show-${currentConfig.revision}-${Date.now()}-${randomUUID().slice(0, 8)}.json`
+  copyFileSync(configPath, join(backupDirectory, filename))
+}
+
+function pruneBackups() {
+  const backups = listBackups()
+  for (const backup of backups.slice(0, Math.max(0, backups.length - maxBackups))) {
+    unlinkSync(join(backupDirectory, backup))
+  }
+}
+
+function listBackups(): string[] {
+  return readdirSync(backupDirectory)
+    .filter((filename) => /^show-\d+-\d+-[a-f0-9]+\.json$/.test(filename))
+    .sort((left, right) => backupTimestamp(left) - backupTimestamp(right))
+}
+
+function backupTimestamp(filename: string): number {
+  return Number(filename.match(/^show-\d+-(\d+)-/)?.[1] ?? 0)
+}
+
+function ensureDirectories() {
+  mkdirSync(backupDirectory, { recursive: true, mode: 0o700 })
+}
+
+function validateTimedGame(
+  value: unknown,
+  path: string,
+  errors: string[],
+  transition = false,
+  scoringFields: string[] = ['base', 'speedBonus'],
+) {
+  if (!isRecord(value)) {
+    errors.push(`${path} doit être un objet.`)
+    return
+  }
+  validateInteger(value.durationMs, `${path}.durationMs`, 3_000, 300_000, errors)
+  if (transition) validateInteger(value.transitionMs, `${path}.transitionMs`, 0, 15_000, errors)
+  const scoring = isRecord(value.scoring) ? value.scoring : null
+  if (!scoring) {
+    errors.push(`${path}.scoring doit être un objet.`)
+    return
+  }
+  for (const field of scoringFields) {
+    validateInteger(scoring[field], `${path}.scoring.${field}`, 0, 10_000, errors)
+  }
+}
+
+function validateRoundList(
+  game: unknown,
+  field: string,
+  path: string,
+  errors: string[],
+  validator: (round: unknown, path: string, errors: string[]) => void,
+) {
+  const value = isRecord(game) ? game[field] : null
+  if (!Array.isArray(value) || value.length < 1) {
+    errors.push(`${path} doit contenir au moins une manche.`)
+    return
+  }
+  value.forEach((round, index) => validator(round, `${path}[${index}]`, errors))
+}
+
+function validateAnswerItem(value: unknown, path: string, errors: string[]) {
+  if (!isRecord(value)) {
+    errors.push(`${path} doit être un objet.`)
+    return
+  }
+  validateText(value.id, `${path}.id`, 1, 80, errors)
+  const canonical = typeof value.answer === 'string'
+    ? value.answer
+    : typeof value.title === 'string' ? value.title : null
+  validateText(canonical, `${path}.answer`, 1, 200, errors)
+  if (!Array.isArray(value.acceptedAnswers) || value.acceptedAnswers.length < 1) {
+    errors.push(`${path}.acceptedAnswers doit contenir au moins une réponse.`)
+  } else {
+    value.acceptedAnswers.forEach((answer, index) => {
+      validateText(answer, `${path}.acceptedAnswers[${index}]`, 1, 200, errors)
+    })
+  }
+}
+
+function validateMediaPath(value: unknown, path: string, directory: string, errors: string[]) {
+  if (typeof value !== 'string' || !new RegExp(`^/${directory}/[\\w.-]+$`).test(value)) {
+    errors.push(`${path} doit pointer vers /${directory}/.`)
+    return
+  }
+  const mediaFile = join(__dirname, '..', 'public', value.slice(1))
+  if (!existsSync(mediaFile)) errors.push(`${path} pointe vers un fichier introuvable.`)
+}
+
+function validateUniqueIds(value: unknown, path: string, errors: string[]) {
+  if (!Array.isArray(value)) return
+  const ids = value
+    .filter(isRecord)
+    .map((item) => item.id)
+    .filter((id): id is string => typeof id === 'string')
+  if (new Set(ids).size !== ids.length) errors.push(`${path} contient des identifiants en double.`)
+}
+
+function validateInteger(
+  value: unknown,
+  path: string,
+  minimum: number,
+  maximum: number,
+  errors: string[],
+) {
+  if (!Number.isInteger(value) || Number(value) < minimum || Number(value) > maximum) {
+    errors.push(`${path} doit être un entier entre ${minimum} et ${maximum}.`)
+  }
+}
+
+function validateText(
+  value: unknown,
+  path: string,
+  minimum: number,
+  maximum: number,
+  errors: string[],
+) {
+  if (typeof value !== 'string' || value.trim().length < minimum || value.length > maximum) {
+    errors.push(`${path} doit contenir entre ${minimum} et ${maximum} caractères.`)
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, any> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}

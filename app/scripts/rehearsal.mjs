@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process'
-import { dirname, resolve } from 'node:path'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { io } from 'socket.io-client'
 
@@ -8,12 +10,14 @@ const port = Number(process.env.REHEARSAL_PORT ?? 5273)
 const simulatorPort = Number(process.env.REHEARSAL_SIMULATOR_PORT ?? 5274)
 const hostUrl = `http://127.0.0.1:${port}`
 const playerUrl = `http://127.0.0.1:${simulatorPort}`
+const configDataDirectory = mkdtempSync(join(tmpdir(), 'vice-city-rehearsal-'))
 const child = spawn('npm', ['start'], {
   cwd,
   env: {
     ...process.env,
     PORT: String(port),
     SIMULATOR_PORT: String(simulatorPort),
+    SHOW_CONFIG_DATA_DIR: configDataDirectory,
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 })
@@ -43,6 +47,15 @@ async function acknowledge(socket, event, value) {
   })
 }
 
+async function acknowledgeOnly(socket, event) {
+  return await new Promise((resolveAck, reject) => {
+    socket.timeout(2_000).emit(event, (error, result) => {
+      if (error) reject(error)
+      else resolveAck(result)
+    })
+  })
+}
+
 function passed(label) {
   console.log(`✓ ${label}`)
 }
@@ -60,6 +73,47 @@ try {
   host.on('room:state', (next) => { state = next })
   screen.on('room:state', (next) => { screenState = next })
   await waitFor(() => state?.roomCode === 'VICE27', 'host state')
+
+  const admin = io(hostUrl, {
+    auth: { role: 'admin' },
+    extraHeaders: { Origin: hostUrl },
+  })
+  sockets.push(admin)
+  await waitFor(() => admin.connected, 'admin connect')
+  const loadedConfig = await acknowledgeOnly(admin, 'admin:get-config')
+  if (!loadedConfig.ok) throw new Error('Admin config load failed')
+  const editedConfig = structuredClone(loadedConfig.config)
+  editedConfig.teams.pink.name = 'TEST VICE'
+  editedConfig.games.quiz.durationMs = 21_000
+  const streetIndex = editedConfig.sequence.indexOf('street')
+  const priceIndex = editedConfig.sequence.indexOf('price')
+  ;[editedConfig.sequence[streetIndex], editedConfig.sequence[priceIndex]] = [
+    editedConfig.sequence[priceIndex],
+    editedConfig.sequence[streetIndex],
+  ]
+  const savedConfig = await acknowledge(admin, 'admin:save-config', {
+    config: editedConfig,
+    expectedRevision: loadedConfig.config.revision,
+  })
+  if (!savedConfig.ok) throw new Error(`Admin config save failed: ${savedConfig.errors.join(' ')}`)
+  await waitFor(
+    () => state.settings.teams.pink.name === 'TEST VICE' && state.quiz.durationMs === 21_000,
+    'admin config applied',
+  )
+  if (state.settings.sequence.indexOf('price') > state.settings.sequence.indexOf('street')) {
+    throw new Error('Admin sequence reorder failed')
+  }
+  const resetConfig = await acknowledge(
+    admin,
+    'admin:reset-config',
+    savedConfig.config.revision,
+  )
+  if (!resetConfig.ok) throw new Error('Admin config reset failed')
+  await waitFor(
+    () => state.settings.teams.pink.name === 'VICE' && state.quiz.durationMs === 20_000,
+    'admin config reset applied',
+  )
+  passed('admin save, validation, order, and reset')
 
   const players = []
   const playerIds = []
@@ -325,4 +379,5 @@ try {
   for (const socket of sockets) socket.disconnect()
   child.kill('SIGTERM')
   await sleep(150)
+  rmSync(configDataDirectory, { recursive: true, force: true })
 }

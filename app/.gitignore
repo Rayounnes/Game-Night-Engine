@@ -10,6 +10,9 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+data/show.json
+data/show.json.tmp
+data/backups/
 *.local
 
 # Editor directories and files

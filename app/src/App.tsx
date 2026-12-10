@@ -1,13 +1,26 @@
+import { lazy, Suspense } from 'react'
 import { MotionConfig } from 'motion/react'
 import './App.css'
-import { HostPage } from './pages/HostPage'
-import { PlayerPage } from './pages/PlayerPage'
-import { ScreenPage } from './pages/ScreenPage'
+
+const AdminPage = lazy(() =>
+  import('./pages/AdminPage').then((module) => ({ default: module.AdminPage })),
+)
+const HostPage = lazy(() =>
+  import('./pages/HostPage').then((module) => ({ default: module.HostPage })),
+)
+const PlayerPage = lazy(() =>
+  import('./pages/PlayerPage').then((module) => ({ default: module.PlayerPage })),
+)
+const ScreenPage = lazy(() =>
+  import('./pages/ScreenPage').then((module) => ({ default: module.ScreenPage })),
+)
 
 function App() {
   return (
     <MotionConfig reducedMotion="user">
-      <CurrentPage />
+      <Suspense fallback={<main className="admin-page"><div className="admin-loading">Chargement…</div></main>}>
+        <CurrentPage />
+      </Suspense>
     </MotionConfig>
   )
 }
@@ -17,6 +30,7 @@ function CurrentPage() {
 
   if (path === '/play') return <PlayerPage />
   if (path === '/screen') return <ScreenPage />
+  if (path === '/admin') return <AdminPage />
   if (path === '/host' || path === '/') return <HostPage />
 
   return (

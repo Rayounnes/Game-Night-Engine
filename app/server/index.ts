@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import express from 'express'
 import { createServer, type IncomingMessage } from 'node:http'
-import { Server } from 'socket.io'
+import { Server, type Socket } from 'socket.io'
 import {
   AVATARS,
   type AnswerResult,
@@ -25,25 +25,19 @@ import {
   type PublicViceFmRound,
   type VicePriceGuessResult,
 } from '../src/types.ts'
-import { emojiGangTopics, type EmojiGangClue } from './emojiGangTopics.ts'
+import type { EmojiGangClue } from './emojiGangTopics.ts'
+import type { MostWantedRoundDefinition } from './mostWantedRounds.ts'
 import {
-  mostWantedRounds,
-  type MostWantedRoundDefinition,
-} from './mostWantedRounds.ts'
-import { theHeistWords } from './theHeistWords.ts'
-import {
-  viceFmRounds,
-  type ViceFmRoundDefinition,
-} from './viceFmRounds.ts'
-import { quizQuestions } from './quizQuestions.ts'
-import {
-  streetScrambleRounds,
-  type StreetScrambleRoundDefinition,
-} from './streetScrambleRounds.ts'
-import {
-  vicePriceRounds,
-  type VicePriceRoundDefinition,
-} from './vicePriceRounds.ts'
+  getPublicShowSettings,
+  getShowConfig,
+  resetShowConfig,
+  saveShowConfig,
+  type SegmentId,
+  type ShowConfig,
+} from './showConfig.ts'
+import type { StreetScrambleRoundDefinition } from './streetScrambleRounds.ts'
+import type { ViceFmRoundDefinition } from './viceFmRounds.ts'
+import type { VicePriceRoundDefinition } from './vicePriceRounds.ts'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const distDirectory = join(__dirname, '..', 'dist')
@@ -51,34 +45,43 @@ const port = Number(process.env.PORT ?? 4173)
 const simulatorPort = Number(process.env.SIMULATOR_PORT ?? 4174)
 const hostAddress = '127.0.0.1'
 const guestAddress = process.env.GUEST_HOST ?? findPrivateAddress()
-const roomCode = (process.env.ROOM_CODE ?? 'VICE27').toUpperCase()
+let showConfig = getShowConfig()
+let roomCode = (process.env.ROOM_CODE ?? showConfig.event.roomCode).toUpperCase()
 const guestUrl = `http://${guestAddress}:${port}/play`
-const quizDurationMs = 20_000
-const emojiGangDurationMs = 20_000
-const emojiGangTransitionMs = 4_000
-const streetScrambleDurationMs = 30_000
-const streetScrambleTransitionMs = 4_000
-const vicePriceDurationMs = 30_000
-const vicePriceTransitionMs = 4_000
-const mostWantedDurationMs = 30_000
-const mostWantedTransitionMs = 4_000
-const theHeistDurationMs = 60_000
-const theHeistTransitionMs = 4_000
-const theHeistTurns = 4
-const theHeistWordsPerTurn = 10
-const viceFmDurationMs = 60_000
-const viceFmTransitionMs = 5_000
-const firstEmojiTopic = emojiGangTopics.films!
-const placesEmojiTopic = emojiGangTopics.places!
-const peopleEmojiTopic = emojiGangTopics.people!
-const songsEmojiTopic = emojiGangTopics.songs!
-const memesEmojiTopic = emojiGangTopics.memes!
+let quizQuestions = showConfig.games.quiz.questions
+let emojiGangTopics = showConfig.games.emoji.topics
+let streetScrambleRounds = showConfig.games.street.rounds
+let vicePriceRounds = showConfig.games.price.rounds
+let mostWantedRounds = showConfig.games.wanted.rounds
+let theHeistWords = showConfig.games.heist.words
+let viceFmRounds = showConfig.games.fm.rounds
+let quizDurationMs = showConfig.games.quiz.durationMs
+let emojiGangDurationMs = showConfig.games.emoji.durationMs
+let emojiGangTransitionMs = showConfig.games.emoji.transitionMs
+let streetScrambleDurationMs = showConfig.games.street.durationMs
+let streetScrambleTransitionMs = showConfig.games.street.transitionMs
+let vicePriceDurationMs = showConfig.games.price.durationMs
+let vicePriceTransitionMs = showConfig.games.price.transitionMs
+let mostWantedDurationMs = showConfig.games.wanted.durationMs
+let mostWantedTransitionMs = showConfig.games.wanted.transitionMs
+let theHeistDurationMs = showConfig.games.heist.durationMs
+let theHeistTransitionMs = showConfig.games.heist.transitionMs
+let theHeistTurns = showConfig.games.heist.turns
+let theHeistWordsPerTurn = showConfig.games.heist.wordsPerTurn
+let viceFmDurationMs = showConfig.games.fm.durationMs
+let viceFmTransitionMs = showConfig.games.fm.transitionMs
+let firstEmojiTopic = emojiGangTopics.films!
 
 const state: RoomState = {
   roomCode,
   roomOpen: true,
   showView: 'lobby',
   guestUrl,
+  settings: getPublicShowSettings(),
+  showFlow: {
+    currentIndex: 0,
+    currentSegment: showConfig.sequence[0]!,
+  },
   players: [],
   quiz: {
     status: 'idle',
@@ -224,6 +227,57 @@ guestApp.use((_request, response) => {
 hostIo.on('connection', (socket) => {
   const includeHeistSecret = socket.handshake.auth?.role === 'host'
   socket.emit('room:state', hostState(includeHeistSecret))
+
+  if (socket.handshake.auth?.role === 'admin') {
+    socket.emit('admin:config', structuredClone(showConfig))
+    socket.on('admin:get-config', (acknowledge: unknown) => {
+      if (typeof acknowledge !== 'function' || !isTrustedAdminSocket(socket)) return
+      acknowledge({ ok: true, config: structuredClone(showConfig) })
+    })
+    socket.on('admin:save-config', (request: unknown, acknowledge: unknown) => {
+      if (typeof acknowledge !== 'function' || !isTrustedAdminSocket(socket)) return
+      if (!canEditShowConfiguration()) {
+        acknowledge({ ok: false, errors: ['Réinitialise la soirée avant de modifier la configuration.'] })
+        return
+      }
+      if (!request || typeof request !== 'object') {
+        acknowledge({ ok: false, errors: ['Demande invalide.'] })
+        return
+      }
+      const payload = request as { config?: unknown; expectedRevision?: unknown }
+      if (!Number.isInteger(payload.expectedRevision)) {
+        acknowledge({ ok: false, errors: ['Révision invalide.'] })
+        return
+      }
+      const result = saveShowConfig(payload.config, Number(payload.expectedRevision))
+      if (!result.ok) {
+        acknowledge(result)
+        return
+      }
+      applyShowConfig(result.config)
+      updateState()
+      acknowledge({ ok: true, config: structuredClone(showConfig) })
+    })
+    socket.on('admin:reset-config', (expectedRevision: unknown, acknowledge: unknown) => {
+      if (typeof acknowledge !== 'function' || !isTrustedAdminSocket(socket)) return
+      if (!canEditShowConfiguration()) {
+        acknowledge({ ok: false, errors: ['Réinitialise la soirée avant de modifier la configuration.'] })
+        return
+      }
+      if (!Number.isInteger(expectedRevision)) {
+        acknowledge({ ok: false, errors: ['Révision invalide.'] })
+        return
+      }
+      const result = resetShowConfig(Number(expectedRevision))
+      if (!result.ok) {
+        acknowledge(result)
+        return
+      }
+      applyShowConfig(result.config)
+      updateState()
+      acknowledge({ ok: true, config: structuredClone(showConfig) })
+    })
+  }
 
   socket.on('host:set-room-open', (roomOpen: unknown) => {
     if (
@@ -431,7 +485,11 @@ registerPlayerSocket(simulatorIo)
 function startQuiz() {
   const eightPlayersReady =
     state.players.length === 8 && state.players.every((player) => player.connected)
-  if (state.quiz.status !== 'idle' || !eightPlayersReady) return
+  if (
+    state.quiz.status !== 'idle' ||
+    !canStartSegment('quiz') ||
+    !eightPlayersReady
+  ) return
 
   clearQuizTimer()
   currentAnswers.clear()
@@ -516,7 +574,8 @@ function revealQuiz() {
     if (answer.optionIndex !== question.correctIndex) continue
 
     const remainingRatio = Math.max(0, 1 - answer.responseMs / state.quiz.durationMs)
-    const points = 100 + Math.round(50 * remainingRatio)
+    const points = showConfig.games.quiz.scoring.base +
+      Math.round(showConfig.games.quiz.scoring.speedBonus * remainingRatio)
     const player = state.players.find((candidate) => candidate.id === playerId)
     if (player) player.quizScore += points
 
@@ -567,6 +626,7 @@ function formTeams() {
 
   state.showView = 'teams'
   state.quiz.status = 'teams'
+  advanceShowFlow('quiz')
   state.quiz.ranking = ranking
   state.quiz.question = null
   state.quiz.correctIndex = null
@@ -603,6 +663,11 @@ function resetQuiz() {
   }
   state.roomOpen = true
   state.showView = 'lobby'
+  state.settings = getPublicShowSettings()
+  state.showFlow = {
+    currentIndex: 0,
+    currentSegment: showConfig.sequence[0]!,
+  }
   state.quiz = {
     status: 'idle',
     runId: null,
@@ -641,7 +706,7 @@ function createEmptyEmojiGangState(
     placeholder: topic.placeholder,
     instruction: topic.instruction,
     tvPrompt: topic.tvPrompt,
-    nextGame: topic.nextGame,
+    nextGame: nextSegmentLabel(`emoji-${topic.id}` as SegmentId),
     playedTopics,
     clueIndex: 0,
     totalClues: topic.clues.length,
@@ -666,11 +731,11 @@ function startEmojiGang(topicId: unknown) {
     state.players.length === 8 &&
     state.players.every((player) => player.team && player.connected)
   const playedTopics = state.emojiGang.playedTopics
-  const topicReady = topic ? emojiTopicRequirementMet(topic.requiresSegment) : false
+  const segmentId = `emoji-${topicId}` as SegmentId
   if (
     !topic ||
     !teamsReady ||
-    !topicReady ||
+    !canStartSegment(segmentId) ||
     playedTopics.includes(topic.id)
   ) return
 
@@ -689,7 +754,7 @@ function startEmojiGang(topicId: unknown) {
     placeholder: topic.placeholder,
     instruction: topic.instruction,
     tvPrompt: topic.tvPrompt,
-    nextGame: topic.nextGame,
+    nextGame: nextSegmentLabel(`emoji-${topic.id}` as SegmentId),
     playedTopics: preservedPlayedTopics,
     clueIndex: 0,
     totalClues: topic.clues.length,
@@ -789,7 +854,8 @@ function revealEmojiGang() {
       0,
       1 - submitted.responseMs / state.emojiGang.durationMs,
     )
-    const points = 25 + Math.round(25 * remainingRatio)
+    const points = showConfig.games.emoji.scoring.base +
+      Math.round(showConfig.games.emoji.scoring.speedBonus * remainingRatio)
     player.teamScore += points
     return { playerId: player.id, points }
   })
@@ -834,6 +900,7 @@ function finishEmojiGang() {
   const playedTopics = [...state.emojiGang.playedTopics]
   const completedTopic = state.emojiGang.topic
   state.emojiGang = createEmptyEmojiGangState(playedTopics, completedTopic)
+  advanceShowFlow(`emoji-${completedTopic}` as SegmentId)
   state.showView = 'teams'
   updateState()
 }
@@ -878,20 +945,58 @@ function normalizeAnswer(answer: string): string {
     .replace(/[^a-z0-9]/g, '')
 }
 
-function emojiTopicRequirementMet(
-  requirement: 'teams' | 'street-scramble' | 'vice-price' | 'most-wanted' | 'the-heist',
-): boolean {
-  switch (requirement) {
-    case 'teams':
-      return state.quiz.status === 'teams'
-    case 'street-scramble':
-      return state.streetScramble.completed
-    case 'vice-price':
-      return state.vicePrice.completed
-    case 'most-wanted':
-      return state.mostWanted.completed
-    case 'the-heist':
-      return state.theHeist.completed
+function canStartSegment(segmentId: SegmentId): boolean {
+  return state.showFlow.currentSegment === segmentId
+}
+
+function advanceShowFlow(completedSegment: SegmentId) {
+  if (state.showFlow.currentSegment !== completedSegment) return
+  const nextIndex = state.showFlow.currentIndex + 1
+  const nextSegment = showConfig.sequence[nextIndex]
+  if (!nextSegment) return
+  state.showFlow = {
+    currentIndex: nextIndex,
+    currentSegment: nextSegment,
+  }
+  const emojiTopic = emojiTopicForSegment(nextSegment)
+  if (emojiTopic) {
+    state.emojiGang = createEmptyEmojiGangState(
+      [...state.emojiGang.playedTopics],
+      emojiTopic,
+    )
+  }
+}
+
+function emojiTopicForSegment(segmentId: SegmentId): EmojiGangTopicId | null {
+  switch (segmentId) {
+    case 'emoji-films': return 'films'
+    case 'emoji-places': return 'places'
+    case 'emoji-people': return 'people'
+    case 'emoji-songs': return 'songs'
+    case 'emoji-memes': return 'memes'
+    default: return null
+  }
+}
+
+function nextSegmentLabel(segmentId: SegmentId): string {
+  const index = showConfig.sequence.indexOf(segmentId)
+  const next = showConfig.sequence[index + 1]
+  return next ? segmentLabel(next) : 'Fin de la soirée'
+}
+
+function segmentLabel(segmentId: SegmentId): string {
+  switch (segmentId) {
+    case 'quiz': return 'Vice Quiz'
+    case 'emoji-films': return 'Emoji Gang · Films'
+    case 'street': return 'Street Scramble'
+    case 'emoji-places': return 'Emoji Gang · Lieux'
+    case 'price': return 'Vice Price'
+    case 'emoji-people': return 'Emoji Gang · Personnes célèbres'
+    case 'wanted': return 'Most Wanted'
+    case 'emoji-songs': return 'Emoji Gang · Chansons'
+    case 'heist': return 'The Heist'
+    case 'emoji-memes': return 'Emoji Gang · Mèmes'
+    case 'fm': return 'Vice FM'
   }
 }
 
@@ -910,7 +1015,7 @@ function createEmptyStreetScrambleState(completed = false): RoomState['streetScr
     status: 'idle',
     runId: null,
     completed,
-    nextGame: `Emoji Gang · ${placesEmojiTopic.label}`,
+    nextGame: nextSegmentLabel('street'),
     roundIndex: 0,
     totalRounds: streetScrambleRounds.length,
     round: null,
@@ -929,7 +1034,7 @@ function startStreetScramble() {
   if (
     state.quiz.status !== 'teams' ||
     state.emojiGang.status !== 'idle' ||
-    !state.emojiGang.playedTopics.includes('films') ||
+    !canStartSegment('street') ||
     state.streetScramble.status !== 'idle' ||
     state.streetScramble.completed ||
     !teamsReady
@@ -942,7 +1047,7 @@ function startStreetScramble() {
     status: 'transition',
     runId: randomUUID(),
     completed: false,
-    nextGame: `Emoji Gang · ${placesEmojiTopic.label}`,
+    nextGame: nextSegmentLabel('street'),
     roundIndex: 0,
     totalRounds: streetScrambleRounds.length,
     round: null,
@@ -1042,7 +1147,8 @@ function revealStreetScramble() {
       0,
       1 - submitted.responseMs / state.streetScramble.durationMs,
     )
-    const points = 50 + Math.round(50 * remainingRatio)
+    const points = showConfig.games.street.scoring.base +
+      Math.round(showConfig.games.street.scoring.speedBonus * remainingRatio)
     player.teamScore += points
     return { playerId: player.id, points }
   })
@@ -1078,11 +1184,8 @@ function showStreetScrambleScoreboard() {
 
 function finishStreetScramble() {
   if (state.streetScramble.status !== 'scoreboard') return
+  advanceShowFlow('street')
   state.streetScramble = createEmptyStreetScrambleState(true)
-  state.emojiGang = createEmptyEmojiGangState(
-    [...state.emojiGang.playedTopics],
-    'places',
-  )
   state.showView = 'teams'
   updateState()
 }
@@ -1126,7 +1229,7 @@ function createEmptyVicePriceState(completed = false): RoomState['vicePrice'] {
     status: 'idle',
     runId: null,
     completed,
-    nextGame: `Emoji Gang · ${peopleEmojiTopic.label}`,
+    nextGame: nextSegmentLabel('price'),
     roundIndex: 0,
     totalRounds: vicePriceRounds.length,
     round: null,
@@ -1145,7 +1248,7 @@ function startVicePrice() {
   if (
     state.quiz.status !== 'teams' ||
     state.emojiGang.status !== 'idle' ||
-    !state.emojiGang.playedTopics.includes('places') ||
+    !canStartSegment('price') ||
     state.vicePrice.status !== 'idle' ||
     state.vicePrice.completed ||
     !teamsReady
@@ -1158,7 +1261,7 @@ function startVicePrice() {
     status: 'transition',
     runId: randomUUID(),
     completed: false,
-    nextGame: `Emoji Gang · ${peopleEmojiTopic.label}`,
+    nextGame: nextSegmentLabel('price'),
     roundIndex: 0,
     totalRounds: vicePriceRounds.length,
     round: null,
@@ -1274,8 +1377,10 @@ function revealVicePrice() {
     const rank = over ? null : (ranks.get(player.id) ?? null)
     const differenceCents = Math.abs(round.priceCents - guess.guessCents)
     const points = rank === 1
-      ? differenceCents === 0 ? 250 : 200
-      : rank === 2 ? 100 : 0
+      ? differenceCents === 0
+        ? showConfig.games.price.scoring.exact
+        : showConfig.games.price.scoring.first
+      : rank === 2 ? showConfig.games.price.scoring.second : 0
     player.teamScore += points
     return {
       playerId: player.id,
@@ -1319,11 +1424,8 @@ function showVicePriceScoreboard() {
 
 function finishVicePrice() {
   if (state.vicePrice.status !== 'scoreboard') return
+  advanceShowFlow('price')
   state.vicePrice = createEmptyVicePriceState(true)
-  state.emojiGang = createEmptyEmojiGangState(
-    [...state.emojiGang.playedTopics],
-    'people',
-  )
   state.showView = 'teams'
   updateState()
 }
@@ -1392,7 +1494,7 @@ function createEmptyMostWantedState(completed = false): RoomState['mostWanted'] 
     status: 'idle',
     runId: null,
     completed,
-    nextGame: `Emoji Gang · ${songsEmojiTopic.label}`,
+    nextGame: nextSegmentLabel('wanted'),
     roundIndex: 0,
     totalRounds: mostWantedRounds.length,
     round: null,
@@ -1412,7 +1514,7 @@ function startMostWanted() {
   if (
     state.quiz.status !== 'teams' ||
     state.emojiGang.status !== 'idle' ||
-    !state.emojiGang.playedTopics.includes('people') ||
+    !canStartSegment('wanted') ||
     state.mostWanted.status !== 'idle' ||
     state.mostWanted.completed ||
     !teamsReady
@@ -1425,7 +1527,7 @@ function startMostWanted() {
     status: 'transition',
     runId: randomUUID(),
     completed: false,
-    nextGame: `Emoji Gang · ${songsEmojiTopic.label}`,
+    nextGame: nextSegmentLabel('wanted'),
     roundIndex: 0,
     totalRounds: mostWantedRounds.length,
     round: null,
@@ -1527,7 +1629,8 @@ function revealMostWanted() {
       0,
       1 - submitted.responseMs / state.mostWanted.durationMs,
     )
-    const points = 50 + Math.round(50 * remainingRatio)
+    const points = showConfig.games.wanted.scoring.base +
+      Math.round(showConfig.games.wanted.scoring.speedBonus * remainingRatio)
     player.teamScore += points
     return { playerId: player.id, points }
   })
@@ -1565,11 +1668,8 @@ function showMostWantedScoreboard() {
 
 function finishMostWanted() {
   if (state.mostWanted.status !== 'scoreboard') return
+  advanceShowFlow('wanted')
   state.mostWanted = createEmptyMostWantedState(true)
-  state.emojiGang = createEmptyEmojiGangState(
-    [...state.emojiGang.playedTopics],
-    'songs',
-  )
   state.showView = 'teams'
   updateState()
 }
@@ -1613,7 +1713,7 @@ function createEmptyTheHeistState(completed = false): RoomState['theHeist'] {
     status: 'idle',
     runId: null,
     completed,
-    nextGame: `Emoji Gang · ${memesEmojiTopic.label}`,
+    nextGame: nextSegmentLabel('heist'),
     turnIndex: 0,
     totalTurns: theHeistTurns,
     currentTeam: 'pink',
@@ -1636,7 +1736,7 @@ function startTheHeist() {
   if (
     state.quiz.status !== 'teams' ||
     state.emojiGang.status !== 'idle' ||
-    !state.emojiGang.playedTopics.includes('songs') ||
+    !canStartSegment('heist') ||
     state.theHeist.status !== 'idle' ||
     state.theHeist.completed ||
     !teamsReady
@@ -1717,7 +1817,7 @@ function resolveTheHeistWord(outcome: 'correct' | 'passed') {
     const clueGiver = state.players.find(
       (player) => player.id === state.theHeist.clueGiverId,
     )
-    if (clueGiver) clueGiver.teamScore += 100
+    if (clueGiver) clueGiver.teamScore += showConfig.games.heist.pointsPerWord
     state.theHeist.correctCount += 1
   } else {
     state.theHeist.passedCount += 1
@@ -1768,11 +1868,8 @@ function nextTheHeistTurn() {
 
 function finishTheHeist() {
   if (state.theHeist.status !== 'scoreboard') return
+  advanceShowFlow('heist')
   state.theHeist = createEmptyTheHeistState(true)
-  state.emojiGang = createEmptyEmojiGangState(
-    [...state.emojiGang.playedTopics],
-    'memes',
-  )
   state.showView = 'teams'
   updateState()
   emitTheHeistSecret()
@@ -1845,7 +1942,7 @@ function startViceFm() {
   if (
     state.quiz.status !== 'teams' ||
     state.emojiGang.status !== 'idle' ||
-    !state.emojiGang.playedTopics.includes('memes') ||
+    !canStartSegment('fm') ||
     state.viceFm.status !== 'idle' ||
     state.viceFm.completed ||
     !teamsReady
@@ -1951,7 +2048,10 @@ function revealViceFm() {
       0,
       1 - submitted.responseMs / state.viceFm.durationMs,
     )
-    const points = (100 + Math.round(50 * remainingRatio)) * round.multiplier
+    const points = (
+      showConfig.games.fm.scoring.base +
+      Math.round(showConfig.games.fm.scoring.speedBonus * remainingRatio)
+    ) * round.multiplier
     player.teamScore += points
     return { playerId: player.id, points }
   })
@@ -1994,6 +2094,7 @@ function showViceFmWinner() {
   const cityScore = getTeamScoreById('cyan')
   state.viceFm.status = 'winner'
   state.viceFm.completed = true
+  advanceShowFlow('fm')
   state.viceFm.winnerTeam = viceScore === cityScore
     ? 'tie'
     : viceScore > cityScore ? 'pink' : 'cyan'
@@ -2155,6 +2256,77 @@ function validateJoin(request: JoinRequest): string | null {
   if (duplicateName) return 'Ce prénom est déjà utilisé.'
 
   return null
+}
+
+function isTrustedAdminSocket(socket: Socket): boolean {
+  return socket.handshake.auth?.role === 'admin' &&
+    typeof socket.handshake.headers.origin === 'string' &&
+    allowedHostOrigins.has(socket.handshake.headers.origin)
+}
+
+function canEditShowConfiguration(): boolean {
+  return state.showFlow.currentIndex === 0 &&
+    state.quiz.status === 'idle' &&
+    state.emojiGang.status === 'idle' &&
+    state.streetScramble.status === 'idle' &&
+    state.vicePrice.status === 'idle' &&
+    state.mostWanted.status === 'idle' &&
+    state.theHeist.status === 'idle' &&
+    state.viceFm.status === 'idle'
+}
+
+function applyShowConfig(nextConfig: ShowConfig) {
+  showConfig = nextConfig
+  roomCode = (process.env.ROOM_CODE ?? showConfig.event.roomCode).toUpperCase()
+  quizQuestions = showConfig.games.quiz.questions
+  emojiGangTopics = showConfig.games.emoji.topics
+  streetScrambleRounds = showConfig.games.street.rounds
+  vicePriceRounds = showConfig.games.price.rounds
+  mostWantedRounds = showConfig.games.wanted.rounds
+  theHeistWords = showConfig.games.heist.words
+  viceFmRounds = showConfig.games.fm.rounds
+  quizDurationMs = showConfig.games.quiz.durationMs
+  emojiGangDurationMs = showConfig.games.emoji.durationMs
+  emojiGangTransitionMs = showConfig.games.emoji.transitionMs
+  streetScrambleDurationMs = showConfig.games.street.durationMs
+  streetScrambleTransitionMs = showConfig.games.street.transitionMs
+  vicePriceDurationMs = showConfig.games.price.durationMs
+  vicePriceTransitionMs = showConfig.games.price.transitionMs
+  mostWantedDurationMs = showConfig.games.wanted.durationMs
+  mostWantedTransitionMs = showConfig.games.wanted.transitionMs
+  theHeistDurationMs = showConfig.games.heist.durationMs
+  theHeistTransitionMs = showConfig.games.heist.transitionMs
+  theHeistTurns = showConfig.games.heist.turns
+  theHeistWordsPerTurn = showConfig.games.heist.wordsPerTurn
+  viceFmDurationMs = showConfig.games.fm.durationMs
+  viceFmTransitionMs = showConfig.games.fm.transitionMs
+  firstEmojiTopic = emojiGangTopics.films!
+
+  state.roomCode = roomCode
+  state.settings = getPublicShowSettings()
+  state.showFlow = {
+    currentIndex: 0,
+    currentSegment: showConfig.sequence[0]!,
+  }
+  state.quiz = {
+    status: 'idle',
+    runId: null,
+    questionIndex: 0,
+    totalQuestions: quizQuestions.length,
+    question: null,
+    startedAt: null,
+    durationMs: quizDurationMs,
+    correctIndex: null,
+    answerCount: 0,
+    optionCounts: [0, 0, 0, 0],
+    ranking: [],
+  }
+  state.emojiGang = createEmptyEmojiGangState()
+  state.streetScramble = createEmptyStreetScrambleState()
+  state.vicePrice = createEmptyVicePriceState()
+  state.mostWanted = createEmptyMostWantedState()
+  state.theHeist = createEmptyTheHeistState()
+  state.viceFm = createEmptyViceFmState()
 }
 
 function updateState(patch: Partial<RoomState> = {}) {

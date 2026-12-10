@@ -7,6 +7,7 @@ import { MiamiBackdrop } from '../components/MiamiBackdrop'
 import { PlayerAvatar } from '../components/PlayerAvatar'
 import { VicePriceIcon } from '../components/VicePriceIcon'
 import { formatPrice } from '../formatPrice'
+import { formatEventDate } from '../formatEventDate'
 import type { Player, RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
@@ -19,7 +20,7 @@ export function ScreenPage() {
   return (
     <main className="screen-page">
       <MiamiBackdrop />
-      <ScreenHeader connected={connected} />
+      <ScreenHeader connected={connected} title={state.settings.event.title} />
       <AnimatePresence mode="wait">
         {state.viceFm.status === 'transition' ? (
           <ViceFmTransitionScreen key="fm-transition" state={state} />
@@ -86,12 +87,12 @@ export function ScreenPage() {
   )
 }
 
-function ScreenHeader({ connected }: { connected: boolean }) {
+function ScreenHeader({ connected, title }: { connected: boolean; title: string }) {
   return (
     <header className="screen-header">
       <div className="event-mark">
         <span className="event-kicker">GAME NIGHT</span>
-        <strong>VICE CITY BABY</strong>
+        <strong>{title}</strong>
       </div>
       <span className={`live-pill ${connected ? 'is-live' : ''}`}>
         <i /> {connected ? 'LIVE' : 'CONNEXION'}
@@ -115,7 +116,7 @@ function LobbyScreen({ state }: { state: RoomState }) {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.7 }}
         >
-          <p className="eyebrow">1 JANVIER 2027</p>
+          <p className="eyebrow">{formatEventDate(state.settings.event.date)}</p>
           <h1>La ville<br />vous attend.</h1>
           <p className="lobby-subtitle">Scanne. Entre ton nom. Choisis ton style.</p>
         </motion.div>
@@ -323,8 +324,8 @@ function ViceFmRoundScreen({ state }: { state: RoomState }) {
           <h1>{fm.revealedTitle}</h1>
           <h2>{fm.revealedArtist}</h2>
           <div className="emoji-team-gains">
-            <div className="gain-vice"><span>VICE</span><strong>+{viceGain}</strong></div>
-            <div className="gain-city"><span>CITY</span><strong>+{cityGain}</strong></div>
+            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>+{viceGain}</strong></div>
+            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>+{cityGain}</strong></div>
           </div>
           <CorrectPlayers players={state.players} results={correctResults} />
         </div>
@@ -341,7 +342,7 @@ function ViceFmRoundScreen({ state }: { state: RoomState }) {
         <div><i style={{ width: `${state.players.length ? (fm.answerCount / state.players.length) * 100 : 0}%` }} /></div>
         <strong>{fm.answerCount}/{state.players.length}</strong>
       </div>
-      <TeamScoresBar players={state.players} />
+      <TeamScoresBar state={state} />
     </motion.section>
   )
 }
@@ -362,9 +363,9 @@ function ViceFmScoreboard({ state }: { state: RoomState }) {
         <p>Le gagnant sera révélé dans un instant.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name="ÉQUIPE VICE" players={pink} team="pink" />
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name="ÉQUIPE CITY" players={cyan} team="cyan" />
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -379,7 +380,9 @@ function ViceFmWinnerScreen({ state }: { state: RoomState }) {
     .filter((player) => player.team === 'cyan')
     .reduce((total, player) => total + player.teamScore, 0)
   const tie = fm.winnerTeam === 'tie'
-  const winnerName = fm.winnerTeam === 'pink' ? 'VICE' : 'CITY'
+  const winnerName = fm.winnerTeam === 'pink'
+    ? state.settings.teams.pink.name
+    : state.settings.teams.cyan.name
   const winners = tie
     ? state.players
     : state.players.filter((player) => player.team === fm.winnerTeam)
@@ -393,13 +396,13 @@ function ViceFmWinnerScreen({ state }: { state: RoomState }) {
     >
       <div className="winner-rays" aria-hidden="true" />
       <Trophy aria-hidden="true" />
-      <p className="eyebrow">GAME NIGHT · VICE CITY BABY</p>
+      <p className="eyebrow">{state.settings.event.title}</p>
       <h1>{tie ? 'ÉGALITÉ' : `ÉQUIPE ${winnerName}`}</h1>
       <h2>{tie ? 'TOUT LE MONDE GAGNE' : 'GAGNE LA VILLE'}</h2>
       <div className="fm-final-score">
-        <span>VICE <strong>{viceScore}</strong></span>
+        <span>{state.settings.teams.pink.name} <strong>{viceScore}</strong></span>
         <i>—</i>
-        <span><strong>{cityScore}</strong> CITY</span>
+        <span><strong>{cityScore}</strong> {state.settings.teams.cyan.name}</span>
       </div>
       <div className="fm-winner-players">
         {winners.map((player) => (
@@ -445,7 +448,7 @@ function TheHeistTransitionScreen({ state }: { state: RoomState }) {
 function TheHeistSetupScreen({ state }: { state: RoomState }) {
   const heist = state.theHeist
   const clueGiver = state.players.find((player) => player.id === heist.clueGiverId)
-  const teamName = heist.currentTeam === 'pink' ? 'VICE' : 'CITY'
+  const teamName = state.settings.teams[heist.currentTeam].name
   return (
     <motion.section
       className={`screen-content heist-setup-screen heist-team-${heist.currentTeam}`}
@@ -462,7 +465,7 @@ function TheHeistSetupScreen({ state }: { state: RoomState }) {
       </div>
       <p>Le mot secret apparaît seulement sur son téléphone.</p>
       <div className="heist-setup-rule">10 MOTS · 60 SECONDES · 100 POINTS</div>
-      <TeamScoresBar players={state.players} />
+      <TeamScoresBar state={state} />
     </motion.section>
   )
 }
@@ -477,7 +480,7 @@ function TheHeistTurnScreen({ state }: { state: RoomState }) {
     state.serverNow,
   )
   const progress = heist.durationMs ? remainingMs / heist.durationMs : 0
-  const teamName = heist.currentTeam === 'pink' ? 'VICE' : 'CITY'
+  const teamName = state.settings.teams[heist.currentTeam].name
 
   return (
     <motion.section
@@ -512,14 +515,14 @@ function TheHeistTurnScreen({ state }: { state: RoomState }) {
         <div><span>PASSÉS</span><strong>{heist.passedCount}</strong></div>
         <div><span>POINTS</span><strong>+{heist.correctCount * 100}</strong></div>
       </div>
-      <TeamScoresBar players={state.players} />
+      <TeamScoresBar state={state} />
     </motion.section>
   )
 }
 
 function TheHeistSummaryScreen({ state }: { state: RoomState }) {
   const heist = state.theHeist
-  const teamName = heist.currentTeam === 'pink' ? 'VICE' : 'CITY'
+  const teamName = state.settings.teams[heist.currentTeam].name
   return (
     <motion.section
       className={`screen-content heist-summary-screen heist-team-${heist.currentTeam}`}
@@ -536,7 +539,7 @@ function TheHeistSummaryScreen({ state }: { state: RoomState }) {
         <em>POINTS</em>
       </div>
       <p>{heist.passedCount} mot{heist.passedCount === 1 ? '' : 's'} passé{heist.passedCount === 1 ? '' : 's'}.</p>
-      <TeamScoresBar players={state.players} />
+      <TeamScoresBar state={state} />
     </motion.section>
   )
 }
@@ -557,9 +560,9 @@ function TheHeistScoreboard({ state }: { state: RoomState }) {
         <p>Prochaine étape : {state.theHeist.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name="ÉQUIPE VICE" players={pink} team="pink" />
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name="ÉQUIPE CITY" players={cyan} team="cyan" />
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -674,8 +677,8 @@ function MostWantedScreen({ state }: { state: RoomState }) {
           <span>IDENTITÉ CONFIRMÉE</span>
           <h1>{wanted.revealedAnswer}</h1>
           <div className="emoji-team-gains">
-            <div className="gain-vice"><span>VICE</span><strong>+{viceGain}</strong></div>
-            <div className="gain-city"><span>CITY</span><strong>+{cityGain}</strong></div>
+            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>+{viceGain}</strong></div>
+            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>+{cityGain}</strong></div>
           </div>
           <CorrectPlayers players={state.players} results={correctResults} />
         </div>
@@ -688,7 +691,7 @@ function MostWantedScreen({ state }: { state: RoomState }) {
         <div><i style={{ width: `${state.players.length ? (wanted.answerCount / state.players.length) * 100 : 0}%` }} /></div>
         <strong>{wanted.answerCount}/{state.players.length}</strong>
       </div>
-      <TeamScoresBar players={state.players} />
+      <TeamScoresBar state={state} />
     </motion.section>
   )
 }
@@ -709,9 +712,9 @@ function MostWantedScoreboard({ state }: { state: RoomState }) {
         <p>Prochaine étape : {state.mostWanted.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name="ÉQUIPE VICE" players={pink} team="pink" />
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name="ÉQUIPE CITY" players={cyan} team="cyan" />
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -853,8 +856,8 @@ function VicePriceScreen({ state }: { state: RoomState }) {
           </div>
 
           <div className="emoji-team-gains">
-            <div className="gain-vice"><span>VICE</span><strong>+{viceGain}</strong></div>
-            <div className="gain-city"><span>CITY</span><strong>+{cityGain}</strong></div>
+            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>+{viceGain}</strong></div>
+            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>+{cityGain}</strong></div>
           </div>
         </div>
       ) : (
@@ -866,7 +869,7 @@ function VicePriceScreen({ state }: { state: RoomState }) {
         <div><i style={{ width: `${state.players.length ? (price.answerCount / state.players.length) * 100 : 0}%` }} /></div>
         <strong>{price.answerCount}/{state.players.length}</strong>
       </div>
-      <TeamScoresBar players={state.players} />
+      <TeamScoresBar state={state} />
     </motion.section>
   )
 }
@@ -887,9 +890,9 @@ function VicePriceScoreboard({ state }: { state: RoomState }) {
         <p>Prochaine étape : {state.vicePrice.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name="ÉQUIPE VICE" players={pink} team="pink" />
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name="ÉQUIPE CITY" players={cyan} team="cyan" />
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -980,8 +983,8 @@ function StreetScrambleScreen({ state }: { state: RoomState }) {
           <span>LA RÉPONSE</span>
           <h1>{street.revealedAnswer}</h1>
           <div className="emoji-team-gains">
-            <div className="gain-vice"><span>VICE</span><strong>+{viceGain}</strong></div>
-            <div className="gain-city"><span>CITY</span><strong>+{cityGain}</strong></div>
+            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>+{viceGain}</strong></div>
+            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>+{cityGain}</strong></div>
           </div>
           <CorrectPlayers players={state.players} results={correctResults} />
         </div>
@@ -994,7 +997,7 @@ function StreetScrambleScreen({ state }: { state: RoomState }) {
         <div><i style={{ width: `${state.players.length ? (street.answerCount / state.players.length) * 100 : 0}%` }} /></div>
         <strong>{street.answerCount}/{state.players.length}</strong>
       </div>
-      <TeamScoresBar players={state.players} />
+      <TeamScoresBar state={state} />
     </motion.section>
   )
 }
@@ -1015,9 +1018,9 @@ function StreetScrambleScoreboard({ state }: { state: RoomState }) {
         <p>Prochaine étape : {state.streetScramble.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name="ÉQUIPE VICE" players={pink} team="pink" />
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name="ÉQUIPE CITY" players={cyan} team="cyan" />
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -1102,8 +1105,8 @@ function EmojiGangScreen({ state }: { state: RoomState }) {
           <span>LA RÉPONSE</span>
           <h1>{emojiGang.revealedAnswer}</h1>
           <div className="emoji-team-gains">
-            <div className="gain-vice"><span>VICE</span><strong>+{viceGain}</strong></div>
-            <div className="gain-city"><span>CITY</span><strong>+{cityGain}</strong></div>
+            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>+{viceGain}</strong></div>
+            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>+{cityGain}</strong></div>
           </div>
           <div className="emoji-winners">
             {correctResults.length === 0 && <p>Aucune bonne réponse.</p>}
@@ -1128,7 +1131,7 @@ function EmojiGangScreen({ state }: { state: RoomState }) {
         <div><i style={{ width: `${state.players.length ? (emojiGang.answerCount / state.players.length) * 100 : 0}%` }} /></div>
         <strong>{emojiGang.answerCount}/{state.players.length}</strong>
       </div>
-      <TeamScoresBar players={state.players} />
+      <TeamScoresBar state={state} />
     </motion.section>
   )
 }
@@ -1150,9 +1153,9 @@ function EmojiGangScoreboard({ state }: { state: RoomState }) {
         <p>Prochain jeu : {state.emojiGang.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name="ÉQUIPE VICE" players={pink} team="pink" />
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name="ÉQUIPE CITY" players={cyan} team="cyan" />
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -1182,6 +1185,22 @@ function CorrectPlayers({
   )
 }
 
+function segmentName(segment: RoomState['showFlow']['currentSegment']): string {
+  switch (segment) {
+    case 'quiz': return 'Vice Quiz'
+    case 'emoji-films': return 'Emoji Gang · Films'
+    case 'street': return 'Street Scramble'
+    case 'emoji-places': return 'Emoji Gang · Lieux'
+    case 'price': return 'Vice Price'
+    case 'emoji-people': return 'Emoji Gang · Personnes célèbres'
+    case 'wanted': return 'Most Wanted'
+    case 'emoji-songs': return 'Emoji Gang · Chansons'
+    case 'heist': return 'The Heist'
+    case 'emoji-memes': return 'Emoji Gang · Mèmes'
+    case 'fm': return 'Vice FM'
+  }
+}
+
 function getTeamGain(
   players: Player[],
   results: Array<{ playerId: string; points: number }>,
@@ -1193,7 +1212,8 @@ function getTeamGain(
   }, 0)
 }
 
-function TeamScoresBar({ players }: { players: Player[] }) {
+function TeamScoresBar({ state }: { state: RoomState }) {
+  const players = state.players
   const viceScore = players
     .filter((player) => player.team === 'pink')
     .reduce((total, player) => total + player.teamScore, 0)
@@ -1203,8 +1223,8 @@ function TeamScoresBar({ players }: { players: Player[] }) {
 
   return (
     <div className="team-scores-bar">
-      <div className="score-vice"><span>VICE</span><strong>{viceScore}</strong></div>
-      <div className="score-city"><strong>{cityScore}</strong><span>CITY</span></div>
+      <div className="score-vice"><span>{state.settings.teams.pink.name}</span><strong>{viceScore}</strong></div>
+      <div className="score-city"><strong>{cityScore}</strong><span>{state.settings.teams.cyan.name}</span></div>
     </div>
   )
 }
@@ -1249,12 +1269,8 @@ function LeaderboardScreen({ state }: { state: RoomState }) {
 function TeamsScreen({ state }: { state: RoomState }) {
   const pink = state.players.filter((player) => player.team === 'pink')
   const cyan = state.players.filter((player) => player.team === 'cyan')
-  const afterIntermission = state.emojiGang.playedTopics.length > 0
-  const nextSegment =
-    state.streetScramble.completed &&
-    !state.emojiGang.playedTopics.includes(state.emojiGang.topic)
-      ? `Emoji Gang · ${state.emojiGang.topicLabel}`
-      : state.emojiGang.nextGame
+  const afterIntermission = state.showFlow.currentIndex > 1
+  const nextSegment = segmentName(state.showFlow.currentSegment)
 
   return (
     <motion.section
@@ -1272,9 +1288,9 @@ function TeamsScreen({ state }: { state: RoomState }) {
         </p>
       </div>
       <div className="teams-grid">
-        <TeamCard name="ÉQUIPE VICE" players={pink} team="pink" />
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name="ÉQUIPE CITY" players={cyan} team="cyan" />
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
