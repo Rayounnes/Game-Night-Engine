@@ -12,6 +12,8 @@ import {
   type EmojiGangTopicId,
   type JoinRequest,
   type JoinResult,
+  type MostWantedAnswerResult,
+  type MostWantedRound,
   type Player,
   type PublicEmojiGangClue,
   type PublicQuizQuestion,
@@ -22,6 +24,10 @@ import {
   type VicePriceGuessResult,
 } from '../src/types.ts'
 import { emojiGangTopics, type EmojiGangClue } from './emojiGangTopics.ts'
+import {
+  mostWantedRounds,
+  type MostWantedRoundDefinition,
+} from './mostWantedRounds.ts'
 import { quizQuestions } from './quizQuestions.ts'
 import {
   streetScrambleRounds,
@@ -47,9 +53,12 @@ const streetScrambleDurationMs = 30_000
 const streetScrambleTransitionMs = 4_000
 const vicePriceDurationMs = 30_000
 const vicePriceTransitionMs = 4_000
+const mostWantedDurationMs = 30_000
+const mostWantedTransitionMs = 4_000
 const firstEmojiTopic = emojiGangTopics.films!
 const placesEmojiTopic = emojiGangTopics.places!
 const peopleEmojiTopic = emojiGangTopics.people!
+const songsEmojiTopic = emojiGangTopics.songs!
 
 const state: RoomState = {
   roomCode,
@@ -73,6 +82,7 @@ const state: RoomState = {
   emojiGang: createEmptyEmojiGangState(),
   streetScramble: createEmptyStreetScrambleState(),
   vicePrice: createEmptyVicePriceState(),
+  mostWanted: createEmptyMostWantedState(),
   updatedAt: Date.now(),
   serverNow: Date.now(),
 }
@@ -103,10 +113,16 @@ type StoredVicePriceGuess = {
   responseMs: number
 }
 
+type StoredMostWantedAnswer = {
+  answer: string
+  responseMs: number
+}
+
 const currentAnswers = new Map<string, StoredAnswer>()
 const currentEmojiAnswers = new Map<string, StoredEmojiAnswer>()
 const currentStreetAnswers = new Map<string, StoredStreetAnswer>()
 const currentVicePriceGuesses = new Map<string, StoredVicePriceGuess>()
+const currentMostWantedAnswers = new Map<string, StoredMostWantedAnswer>()
 const playerQuizStats = new Map<string, PlayerQuizStats>()
 const resumeTokens = new Map<string, string>()
 const playerSocketIds = new Map<string, Set<string>>()
@@ -114,6 +130,7 @@ let quizTimer: ReturnType<typeof setTimeout> | undefined
 let emojiGangTimer: ReturnType<typeof setTimeout> | undefined
 let streetScrambleTimer: ReturnType<typeof setTimeout> | undefined
 let vicePriceTimer: ReturnType<typeof setTimeout> | undefined
+let mostWantedTimer: ReturnType<typeof setTimeout> | undefined
 
 const hostApp = express()
 const guestApp = express()
@@ -170,6 +187,7 @@ hostApp.get('/{*path}', (_request, response) => {
 })
 
 guestApp.use('/assets', express.static(join(distDirectory, 'assets')))
+guestApp.use('/most-wanted', express.static(join(distDirectory, 'most-wanted')))
 guestApp.get('/', (_request, response) => response.redirect('/play'))
 guestApp.get('/play', (_request, response) => {
   response.sendFile(join(distDirectory, 'index.html'))
@@ -187,7 +205,8 @@ hostIo.on('connection', (socket) => {
       state.quiz.status !== 'idle' ||
       state.emojiGang.status !== 'idle' ||
       state.streetScramble.status !== 'idle' ||
-      state.vicePrice.status !== 'idle'
+      state.vicePrice.status !== 'idle' ||
+      state.mostWanted.status !== 'idle'
     ) return
     updateState({ roomOpen })
   })
@@ -198,7 +217,8 @@ hostIo.on('connection', (socket) => {
       state.quiz.status !== 'idle' ||
       state.emojiGang.status !== 'idle' ||
       state.streetScramble.status !== 'idle' ||
-      state.vicePrice.status !== 'idle'
+      state.vicePrice.status !== 'idle' ||
+      state.mostWanted.status !== 'idle'
     ) return
     const player = state.players.find((candidate) => candidate.id === playerId)
     if (!player) return
@@ -207,6 +227,7 @@ hostIo.on('connection', (socket) => {
     currentEmojiAnswers.delete(playerId)
     currentStreetAnswers.delete(playerId)
     currentVicePriceGuesses.delete(playerId)
+    currentMostWantedAnswers.delete(playerId)
     playerQuizStats.delete(playerId)
     resumeTokens.delete(playerId)
     playerSocketIds.delete(playerId)
@@ -234,6 +255,11 @@ hostIo.on('connection', (socket) => {
   socket.on('host:price-next', nextVicePriceRound)
   socket.on('host:price-scoreboard', showVicePriceScoreboard)
   socket.on('host:price-finish', finishVicePrice)
+  socket.on('host:wanted-start', startMostWanted)
+  socket.on('host:wanted-reveal', revealMostWanted)
+  socket.on('host:wanted-next', nextMostWantedRound)
+  socket.on('host:wanted-scoreboard', showMostWantedScoreboard)
+  socket.on('host:wanted-finish', finishMostWanted)
 })
 
 function registerPlayerSocket(io: Server) {
@@ -292,6 +318,7 @@ function registerPlayerSocket(io: Server) {
           currentEmojiAnswer: getCurrentEmojiAnswer(joinedPlayerId),
           currentStreetAnswer: getCurrentStreetAnswer(joinedPlayerId),
           currentVicePriceGuess: getCurrentVicePriceGuess(joinedPlayerId),
+          currentMostWantedAnswer: getCurrentMostWantedAnswer(joinedPlayerId),
           state: publicState(),
         })
       },
@@ -326,6 +353,14 @@ function registerPlayerSocket(io: Server) {
       (guess: unknown, acknowledge: (result: VicePriceGuessResult) => void) => {
         if (typeof acknowledge !== 'function') return
         acknowledge(recordVicePriceGuess(joinedPlayerId, guess))
+      },
+    )
+
+    socket.on(
+      'player:wanted-answer',
+      (answer: unknown, acknowledge: (result: MostWantedAnswerResult) => void) => {
+        if (typeof acknowledge !== 'function') return
+        acknowledge(recordMostWantedAnswer(joinedPlayerId, answer))
       },
     )
 
@@ -487,6 +522,7 @@ function formTeams() {
   state.emojiGang = createEmptyEmojiGangState()
   state.streetScramble = createEmptyStreetScrambleState()
   state.vicePrice = createEmptyVicePriceState()
+  state.mostWanted = createEmptyMostWantedState()
   updateState()
 }
 
@@ -495,10 +531,12 @@ function resetQuiz() {
   clearEmojiGangTimer()
   clearStreetScrambleTimer()
   clearVicePriceTimer()
+  clearMostWantedTimer()
   currentAnswers.clear()
   currentEmojiAnswers.clear()
   currentStreetAnswers.clear()
   currentVicePriceGuesses.clear()
+  currentMostWantedAnswers.clear()
   playerQuizStats.clear()
   for (const player of state.players) {
     player.quizScore = 0
@@ -523,6 +561,7 @@ function resetQuiz() {
   state.emojiGang = createEmptyEmojiGangState()
   state.streetScramble = createEmptyStreetScrambleState()
   state.vicePrice = createEmptyVicePriceState()
+  state.mostWanted = createEmptyMostWantedState()
   updateState()
 }
 
@@ -780,7 +819,7 @@ function normalizeAnswer(answer: string): string {
 }
 
 function emojiTopicRequirementMet(
-  requirement: 'teams' | 'street-scramble' | 'vice-price',
+  requirement: 'teams' | 'street-scramble' | 'vice-price' | 'most-wanted',
 ): boolean {
   switch (requirement) {
     case 'teams':
@@ -789,6 +828,8 @@ function emojiTopicRequirementMet(
       return state.streetScramble.completed
     case 'vice-price':
       return state.vicePrice.completed
+    case 'most-wanted':
+      return state.mostWanted.completed
   }
 }
 
@@ -1284,6 +1325,227 @@ function clearVicePriceTimer() {
   vicePriceTimer = undefined
 }
 
+function createEmptyMostWantedState(completed = false): RoomState['mostWanted'] {
+  return {
+    status: 'idle',
+    runId: null,
+    completed,
+    nextGame: `Emoji Gang · ${songsEmojiTopic.label}`,
+    roundIndex: 0,
+    totalRounds: mostWantedRounds.length,
+    round: null,
+    startedAt: null,
+    durationMs: mostWantedDurationMs,
+    answerCount: 0,
+    revealedAnswer: null,
+    revealedImage: null,
+    results: [],
+  }
+}
+
+function startMostWanted() {
+  const teamsReady =
+    state.players.length === 8 &&
+    state.players.every((player) => player.team && player.connected)
+  if (
+    state.quiz.status !== 'teams' ||
+    state.emojiGang.status !== 'idle' ||
+    !state.emojiGang.playedTopics.includes('people') ||
+    state.mostWanted.status !== 'idle' ||
+    state.mostWanted.completed ||
+    !teamsReady
+  ) return
+
+  clearMostWantedTimer()
+  currentMostWantedAnswers.clear()
+  state.showView = 'game'
+  state.mostWanted = {
+    status: 'transition',
+    runId: randomUUID(),
+    completed: false,
+    nextGame: `Emoji Gang · ${songsEmojiTopic.label}`,
+    roundIndex: 0,
+    totalRounds: mostWantedRounds.length,
+    round: null,
+    startedAt: Date.now(),
+    durationMs: mostWantedTransitionMs,
+    answerCount: 0,
+    revealedAnswer: null,
+    revealedImage: null,
+    results: [],
+  }
+  updateState()
+  mostWantedTimer = setTimeout(
+    () => openMostWantedRound(0),
+    mostWantedTransitionMs,
+  )
+}
+
+function openMostWantedRound(index: number) {
+  const round = mostWantedRounds[index]
+  if (!round) return
+
+  clearMostWantedTimer()
+  currentMostWantedAnswers.clear()
+  state.mostWanted = {
+    ...state.mostWanted,
+    status: 'round',
+    roundIndex: index,
+    round: toPublicMostWantedRound(round),
+    startedAt: Date.now(),
+    durationMs: mostWantedDurationMs,
+    answerCount: 0,
+    revealedAnswer: null,
+    revealedImage: null,
+    results: [],
+  }
+  updateState()
+  mostWantedTimer = setTimeout(revealMostWanted, mostWantedDurationMs)
+}
+
+function recordMostWantedAnswer(
+  playerId: string | undefined,
+  rawAnswer: unknown,
+): MostWantedAnswerResult {
+  const player = playerId
+    ? state.players.find((candidate) => candidate.id === playerId)
+    : undefined
+  if (!player || !player.team) return { ok: false, error: 'Joueur inconnu.' }
+  if (typeof rawAnswer !== 'string') return { ok: false, error: 'Réponse invalide.' }
+
+  const answer = rawAnswer.trim()
+  if (answer.length < 1 || answer.length > 60) {
+    return { ok: false, error: 'Entre une réponse de 1 à 60 caractères.' }
+  }
+  if (!normalizeAnswer(answer)) {
+    return { ok: false, error: 'Entre au moins une lettre ou un chiffre.' }
+  }
+
+  const existingAnswer = currentMostWantedAnswers.get(player.id)
+  if (state.mostWanted.round && existingAnswer) {
+    return { ok: true, answer: existingAnswer.answer }
+  }
+  if (
+    state.mostWanted.status !== 'round' ||
+    !state.mostWanted.round ||
+    !state.mostWanted.startedAt
+  ) {
+    return { ok: false, error: 'Aucun suspect actif.' }
+  }
+
+  const responseMs = Date.now() - state.mostWanted.startedAt
+  if (responseMs > state.mostWanted.durationMs) {
+    return { ok: false, error: 'Le temps est écoulé.' }
+  }
+
+  currentMostWantedAnswers.set(player.id, {
+    answer,
+    responseMs: Math.max(0, responseMs),
+  })
+  state.mostWanted.answerCount = currentMostWantedAnswers.size
+  updateState()
+  maybeRevealMostWantedWhenEveryoneAnswered()
+  return { ok: true, answer }
+}
+
+function revealMostWanted() {
+  if (state.mostWanted.status !== 'round') return
+  const round = mostWantedRounds[state.mostWanted.roundIndex]
+  if (!round) return
+
+  clearMostWantedTimer()
+  const acceptedAnswers = new Set(round.acceptedAnswers.map(normalizeAnswer))
+  const results = state.players.map((player) => {
+    const submitted = currentMostWantedAnswers.get(player.id)
+    if (!submitted || !acceptedAnswers.has(normalizeAnswer(submitted.answer))) {
+      return { playerId: player.id, points: 0 }
+    }
+
+    const remainingRatio = Math.max(
+      0,
+      1 - submitted.responseMs / state.mostWanted.durationMs,
+    )
+    const points = 50 + Math.round(50 * remainingRatio)
+    player.teamScore += points
+    return { playerId: player.id, points }
+  })
+
+  state.mostWanted.status = 'reveal'
+  state.mostWanted.startedAt = null
+  state.mostWanted.answerCount = currentMostWantedAnswers.size
+  state.mostWanted.revealedAnswer = round.answer
+  state.mostWanted.revealedImage = round.originalImage
+  state.mostWanted.results = results
+  updateState()
+}
+
+function nextMostWantedRound() {
+  if (state.mostWanted.status !== 'reveal') return
+  const nextIndex = state.mostWanted.roundIndex + 1
+  if (nextIndex >= state.mostWanted.totalRounds) {
+    showMostWantedScoreboard()
+    return
+  }
+  openMostWantedRound(nextIndex)
+}
+
+function showMostWantedScoreboard() {
+  if (
+    state.mostWanted.status !== 'reveal' ||
+    state.mostWanted.roundIndex !== state.mostWanted.totalRounds - 1
+  ) return
+  state.mostWanted.status = 'scoreboard'
+  state.mostWanted.round = null
+  state.mostWanted.startedAt = null
+  state.mostWanted.revealedImage = null
+  updateState()
+}
+
+function finishMostWanted() {
+  if (state.mostWanted.status !== 'scoreboard') return
+  state.mostWanted = createEmptyMostWantedState(true)
+  state.emojiGang = createEmptyEmojiGangState(
+    [...state.emojiGang.playedTopics],
+    'songs',
+  )
+  state.showView = 'teams'
+  updateState()
+}
+
+function maybeRevealMostWantedWhenEveryoneAnswered() {
+  if (state.mostWanted.status !== 'round') return
+  if (
+    state.players.length === 8 &&
+    state.players.every((player) => currentMostWantedAnswers.has(player.id))
+  ) {
+    revealMostWanted()
+  }
+}
+
+function getCurrentMostWantedAnswer(playerId: string) {
+  if (!state.mostWanted.round) return null
+  const answer = currentMostWantedAnswers.get(playerId)
+  if (!answer) return null
+  return {
+    roundId: state.mostWanted.round.id,
+    answer: answer.answer,
+  }
+}
+
+function toPublicMostWantedRound(
+  round: MostWantedRoundDefinition,
+): MostWantedRound {
+  return {
+    id: round.publicId,
+    alteredImage: round.alteredImage,
+  }
+}
+
+function clearMostWantedTimer() {
+  if (mostWantedTimer) clearTimeout(mostWantedTimer)
+  mostWantedTimer = undefined
+}
+
 function maybeRevealWhenEveryoneAnswered() {
   if (state.quiz.status !== 'question') return
   if (
@@ -1442,6 +1704,11 @@ function publicState(): RoomState {
       ...state.vicePrice,
       round: state.vicePrice.round ? { ...state.vicePrice.round } : null,
       results: state.vicePrice.results.map((result) => ({ ...result })),
+    },
+    mostWanted: {
+      ...state.mostWanted,
+      round: state.mostWanted.round ? { ...state.mostWanted.round } : null,
+      results: state.mostWanted.results.map((result) => ({ ...result })),
     },
   }
 }

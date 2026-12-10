@@ -2,8 +2,11 @@ import { motion } from 'motion/react'
 import {
   Atom,
   Brain,
+  CarFront,
   Castle,
+  CloudRain,
   Croissant,
+  EyeOff,
   Footprints,
   Glasses,
   Heart,
@@ -15,6 +18,7 @@ import {
   Snowflake,
   Sun,
   TreePalm,
+  Umbrella,
   Waves,
   Zap,
   type LucideIcon,
@@ -39,6 +43,10 @@ const icons: Record<EmojiGangIconId, LucideIcon> = {
   music: Music,
   moon: Moon,
   footprints: Footprints,
+  'eye-off': EyeOff,
+  'car-front': CarFront,
+  umbrella: Umbrella,
+  'cloud-rain': CloudRain,
 }
 
 const labels: Record<EmojiGangIconId, string> = {
@@ -59,6 +67,10 @@ const labels: Record<EmojiGangIconId, string> = {
   music: 'musique',
   moon: 'lune',
   footprints: 'pas de danse',
+  'eye-off': 'yeux fermés',
+  'car-front': 'voiture',
+  umbrella: 'parapluie',
+  'cloud-rain': 'pluie',
 }
 
 export function EmojiClueIcons({

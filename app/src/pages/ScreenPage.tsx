@@ -20,7 +20,16 @@ export function ScreenPage() {
       <MiamiBackdrop />
       <ScreenHeader connected={connected} />
       <AnimatePresence mode="wait">
-        {state.vicePrice.status === 'transition' ? (
+        {state.mostWanted.status === 'transition' ? (
+          <MostWantedTransitionScreen key="wanted-transition" state={state} />
+        ) : state.mostWanted.status === 'round' || state.mostWanted.status === 'reveal' ? (
+          <MostWantedScreen
+            key={`wanted-${state.mostWanted.round?.id ?? 'round'}`}
+            state={state}
+          />
+        ) : state.mostWanted.status === 'scoreboard' ? (
+          <MostWantedScoreboard key="wanted-scoreboard" state={state} />
+        ) : state.vicePrice.status === 'transition' ? (
           <VicePriceTransitionScreen key="price-transition" state={state} />
         ) : state.vicePrice.status === 'round' || state.vicePrice.status === 'reveal' ? (
           <VicePriceScreen
@@ -195,6 +204,135 @@ function QuizScreen({ state }: { state: RoomState }) {
           ))}
         </div>
       )}
+    </motion.section>
+  )
+}
+
+function MostWantedTransitionScreen({ state }: { state: RoomState }) {
+  const wanted = state.mostWanted
+  const remainingMs = useCountdown(
+    wanted.startedAt,
+    wanted.durationMs,
+    wanted.status === 'transition',
+    state.serverNow,
+  )
+
+  return (
+    <motion.section
+      className="screen-content city-transition-screen most-wanted-transition-screen"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0, scale: 1.05 }}
+    >
+      <div className="wanted-scanlines" aria-hidden="true" />
+      <p className="eyebrow">PROCHAIN JEU</p>
+      <h1>MOST<br />WANTED</h1>
+      <div className="transition-topic">IDENTIFIE LA CIBLE</div>
+      <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
+      <p>Huit photos modifiées. Trente secondes. Tape le nom.</p>
+    </motion.section>
+  )
+}
+
+function MostWantedScreen({ state }: { state: RoomState }) {
+  const wanted = state.mostWanted
+  const isRound = wanted.status === 'round'
+  const remainingMs = useCountdown(
+    wanted.startedAt,
+    wanted.durationMs,
+    isRound,
+    state.serverNow,
+  )
+  const progress = wanted.durationMs ? remainingMs / wanted.durationMs : 0
+  const correctResults = wanted.results
+    .filter((result) => result.points > 0)
+    .sort((left, right) => right.points - left.points)
+  const viceGain = getTeamGain(state.players, correctResults, 'pink')
+  const cityGain = getTeamGain(state.players, correctResults, 'cyan')
+
+  if (!wanted.round) return null
+
+  return (
+    <motion.section
+      className="screen-content most-wanted-screen"
+      initial={{ opacity: 0, x: 80 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: -80 }}
+    >
+      <div className="quiz-topline">
+        <div>
+          <p className="eyebrow">MOST WANTED</p>
+          <strong>SUSPECT {wanted.roundIndex + 1}/{wanted.totalRounds}</strong>
+        </div>
+        <div
+          className={`tv-timer ${wanted.status === 'reveal' ? 'timer-reveal' : ''}`}
+          style={{ '--timer-progress': progress } as CSSProperties}
+        >
+          {wanted.status === 'reveal' ? '✓' : Math.ceil(remainingMs / 1000)}
+        </div>
+      </div>
+
+      <div className={`wanted-dossier ${wanted.status === 'reveal' ? 'is-revealed' : ''}`}>
+        <figure className="wanted-photo wanted-photo-altered">
+          <img alt="Portrait modifié à identifier" src={wanted.round.alteredImage} />
+          <figcaption>PHOTO MODIFIÉE</figcaption>
+        </figure>
+        {wanted.status === 'reveal' && wanted.revealedImage && (
+          <motion.figure
+            className="wanted-photo wanted-photo-original"
+            initial={{ opacity: 0, rotateY: 90 }}
+            animate={{ opacity: 1, rotateY: 0 }}
+          >
+            <img alt={wanted.revealedAnswer ?? 'Portrait original'} src={wanted.revealedImage} />
+            <figcaption>PHOTO ORIGINALE</figcaption>
+          </motion.figure>
+        )}
+      </div>
+
+      {wanted.status === 'reveal' ? (
+        <div className="wanted-reveal-block">
+          <span>IDENTITÉ CONFIRMÉE</span>
+          <h1>{wanted.revealedAnswer}</h1>
+          <div className="emoji-team-gains">
+            <div className="gain-vice"><span>VICE</span><strong>+{viceGain}</strong></div>
+            <div className="gain-city"><span>CITY</span><strong>+{cityGain}</strong></div>
+          </div>
+          <CorrectPlayers players={state.players} results={correctResults} />
+        </div>
+      ) : (
+        <div className="emoji-instruction">Tape le nom sur ton téléphone.</div>
+      )}
+
+      <div className="answer-meter">
+        <span>RÉPONSES</span>
+        <div><i style={{ width: `${state.players.length ? (wanted.answerCount / state.players.length) * 100 : 0}%` }} /></div>
+        <strong>{wanted.answerCount}/{state.players.length}</strong>
+      </div>
+      <TeamScoresBar players={state.players} />
+    </motion.section>
+  )
+}
+
+function MostWantedScoreboard({ state }: { state: RoomState }) {
+  const pink = state.players.filter((player) => player.team === 'pink')
+  const cyan = state.players.filter((player) => player.team === 'cyan')
+  return (
+    <motion.section
+      className="screen-content teams-screen"
+      initial={{ opacity: 0, scale: 0.96 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <div className="leaderboard-heading">
+        <p className="eyebrow">MOST WANTED TERMINÉ</p>
+        <h1>Scores des équipes</h1>
+        <p>Prochaine étape : {state.mostWanted.nextGame}.</p>
+      </div>
+      <div className="teams-grid">
+        <TeamCard name="ÉQUIPE VICE" players={pink} team="pink" />
+        <div className="versus-mark">VS</div>
+        <TeamCard name="ÉQUIPE CITY" players={cyan} team="cyan" />
+      </div>
     </motion.section>
   )
 }

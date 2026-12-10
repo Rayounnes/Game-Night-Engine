@@ -33,6 +33,10 @@ export type EmojiGangIconId =
   | 'music'
   | 'moon'
   | 'footprints'
+  | 'eye-off'
+  | 'car-front'
+  | 'umbrella'
+  | 'cloud-rain'
 export type StreetScrambleStatus =
   | 'idle'
   | 'transition'
@@ -40,6 +44,12 @@ export type StreetScrambleStatus =
   | 'reveal'
   | 'scoreboard'
 export type VicePriceStatus =
+  | 'idle'
+  | 'transition'
+  | 'round'
+  | 'reveal'
+  | 'scoreboard'
+export type MostWantedStatus =
   | 'idle'
   | 'transition'
   | 'round'
@@ -173,6 +183,32 @@ export type VicePriceState = {
   results: VicePriceResult[]
 }
 
+export type MostWantedRound = {
+  id: string
+  alteredImage: string
+}
+
+export type MostWantedResult = {
+  playerId: string
+  points: number
+}
+
+export type MostWantedState = {
+  status: MostWantedStatus
+  runId: string | null
+  completed: boolean
+  nextGame: string
+  roundIndex: number
+  totalRounds: number
+  round: MostWantedRound | null
+  startedAt: number | null
+  durationMs: number
+  answerCount: number
+  revealedAnswer: string | null
+  revealedImage: string | null
+  results: MostWantedResult[]
+}
+
 export type RoomState = {
   roomCode: string
   roomOpen: boolean
@@ -183,6 +219,7 @@ export type RoomState = {
   emojiGang: EmojiGangState
   streetScramble: StreetScrambleState
   vicePrice: VicePriceState
+  mostWanted: MostWantedState
   updatedAt: number
   serverNow: number
 }
@@ -215,6 +252,11 @@ export type CurrentVicePriceGuess = {
   guess: string
 }
 
+export type CurrentMostWantedAnswer = {
+  roundId: string
+  answer: string
+}
+
 export type JoinResult =
   | {
       ok: true
@@ -224,6 +266,7 @@ export type JoinResult =
       currentEmojiAnswer: CurrentEmojiAnswer | null
       currentStreetAnswer: CurrentStreetAnswer | null
       currentVicePriceGuess: CurrentVicePriceGuess | null
+      currentMostWantedAnswer: CurrentMostWantedAnswer | null
       state: RoomState
     }
   | { ok: false; error: string }
@@ -242,4 +285,8 @@ export type StreetAnswerResult =
 
 export type VicePriceGuessResult =
   | { ok: true; guess: string }
+  | { ok: false; error: string }
+
+export type MostWantedAnswerResult =
+  | { ok: true; answer: string }
   | { ok: false; error: string }

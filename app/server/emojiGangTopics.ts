@@ -11,7 +11,7 @@ export type EmojiGangClue = {
 export type EmojiGangTopic = {
   id: EmojiGangTopicId
   label: string
-  requiresSegment: 'teams' | 'street-scramble' | 'vice-price'
+  requiresSegment: 'teams' | 'street-scramble' | 'vice-price' | 'most-wanted'
   itemLabel: string
   itemsLabel: string
   prompt: string
@@ -112,6 +112,33 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
       },
     ],
   },
-  songs: undefined,
+  songs: {
+    id: 'songs',
+    label: 'Chansons',
+    requiresSegment: 'most-wanted',
+    itemLabel: 'Chanson',
+    itemsLabel: 'chansons',
+    prompt: 'Quelle est cette chanson ?',
+    placeholder: 'Titre de la chanson',
+    instruction: 'Deux chansons. Vingt secondes. Tape le titre.',
+    tvPrompt: 'Tape le titre sur ton téléphone.',
+    nextGame: 'The Heist',
+    clues: [
+      {
+        id: 'blinding-lights',
+        publicId: 'clue-01',
+        icons: ['eye-off', 'lightbulb', 'car-front'],
+        answer: 'Blinding Lights',
+        acceptedAnswers: ['blinding lights', 'blinding light'],
+      },
+      {
+        id: 'umbrella',
+        publicId: 'clue-02',
+        icons: ['umbrella', 'cloud-rain', 'music'],
+        answer: 'Umbrella',
+        acceptedAnswers: ['umbrella', 'under my umbrella'],
+      },
+    ],
+  },
   memes: undefined,
 }
