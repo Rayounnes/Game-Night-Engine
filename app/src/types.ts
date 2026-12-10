@@ -13,6 +13,15 @@ export type AvatarId = (typeof AVATARS)[number]['id']
 export type TeamId = 'pink' | 'cyan' | null
 export type ShowView = 'lobby' | 'teams' | 'game'
 export type QuizStatus = 'idle' | 'question' | 'reveal' | 'leaderboard' | 'teams'
+export type EmojiGangStatus = 'idle' | 'transition' | 'clue' | 'reveal' | 'scoreboard'
+export type EmojiGangTopicId = 'films' | 'places' | 'people' | 'songs' | 'memes'
+export type EmojiGangIconId =
+  | 'ship'
+  | 'snowflake'
+  | 'heart'
+  | 'glasses'
+  | 'zap'
+  | 'castle'
 
 export type Player = {
   id: string
@@ -44,6 +53,39 @@ export type QuizState = {
   ranking: string[]
 }
 
+export type PublicEmojiGangClue = {
+  id: string
+  icons: EmojiGangIconId[]
+}
+
+export type EmojiGangResult = {
+  playerId: string
+  points: number
+}
+
+export type EmojiGangState = {
+  status: EmojiGangStatus
+  runId: string | null
+  topic: EmojiGangTopicId
+  topicLabel: string
+  itemLabel: string
+  itemsLabel: string
+  prompt: string
+  placeholder: string
+  instruction: string
+  tvPrompt: string
+  nextGame: string
+  playedTopics: EmojiGangTopicId[]
+  clueIndex: number
+  totalClues: number
+  clue: PublicEmojiGangClue | null
+  startedAt: number | null
+  durationMs: number
+  answerCount: number
+  revealedAnswer: string | null
+  results: EmojiGangResult[]
+}
+
 export type RoomState = {
   roomCode: string
   roomOpen: boolean
@@ -51,6 +93,7 @@ export type RoomState = {
   guestUrl: string
   players: Player[]
   quiz: QuizState
+  emojiGang: EmojiGangState
   updatedAt: number
   serverNow: number
 }
@@ -68,16 +111,26 @@ export type CurrentAnswer = {
   optionIndex: number
 }
 
+export type CurrentEmojiAnswer = {
+  clueId: string
+  answer: string
+}
+
 export type JoinResult =
   | {
       ok: true
       playerId: string
       resumeToken: string
       currentAnswer: CurrentAnswer | null
+      currentEmojiAnswer: CurrentEmojiAnswer | null
       state: RoomState
     }
   | { ok: false; error: string }
 
 export type AnswerResult =
   | { ok: true; optionIndex: number }
+  | { ok: false; error: string }
+
+export type EmojiAnswerResult =
+  | { ok: true; answer: string }
   | { ok: false; error: string }

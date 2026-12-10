@@ -8,12 +8,16 @@ import { Server } from 'socket.io'
 import {
   AVATARS,
   type AnswerResult,
+  type EmojiAnswerResult,
+  type EmojiGangTopicId,
   type JoinRequest,
   type JoinResult,
   type Player,
+  type PublicEmojiGangClue,
   type PublicQuizQuestion,
   type RoomState,
 } from '../src/types.ts'
+import { emojiGangTopics, type EmojiGangClue } from './emojiGangTopics.ts'
 import { quizQuestions } from './quizQuestions.ts'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -25,6 +29,9 @@ const guestAddress = process.env.GUEST_HOST ?? findPrivateAddress()
 const roomCode = (process.env.ROOM_CODE ?? 'VICE27').toUpperCase()
 const guestUrl = `http://${guestAddress}:${port}/play`
 const quizDurationMs = 20_000
+const emojiGangDurationMs = 20_000
+const emojiGangTransitionMs = 4_000
+const firstEmojiTopic = emojiGangTopics.films!
 
 const state: RoomState = {
   roomCode,
@@ -45,6 +52,7 @@ const state: RoomState = {
     optionCounts: [0, 0, 0, 0],
     ranking: [],
   },
+  emojiGang: createEmptyEmojiGangState(),
   updatedAt: Date.now(),
   serverNow: Date.now(),
 }
@@ -59,11 +67,18 @@ type PlayerQuizStats = {
   correctResponseMs: number
 }
 
+type StoredEmojiAnswer = {
+  answer: string
+  responseMs: number
+}
+
 const currentAnswers = new Map<string, StoredAnswer>()
+const currentEmojiAnswers = new Map<string, StoredEmojiAnswer>()
 const playerQuizStats = new Map<string, PlayerQuizStats>()
 const resumeTokens = new Map<string, string>()
 const playerSocketIds = new Map<string, Set<string>>()
 let quizTimer: ReturnType<typeof setTimeout> | undefined
+let emojiGangTimer: ReturnType<typeof setTimeout> | undefined
 
 const hostApp = express()
 const guestApp = express()
@@ -132,16 +147,25 @@ hostIo.on('connection', (socket) => {
   socket.emit('room:state', hostState())
 
   socket.on('host:set-room-open', (roomOpen: unknown) => {
-    if (typeof roomOpen !== 'boolean' || state.quiz.status !== 'idle') return
+    if (
+      typeof roomOpen !== 'boolean' ||
+      state.quiz.status !== 'idle' ||
+      state.emojiGang.status !== 'idle'
+    ) return
     updateState({ roomOpen })
   })
 
   socket.on('host:remove-player', (playerId: unknown) => {
-    if (typeof playerId !== 'string' || state.quiz.status !== 'idle') return
+    if (
+      typeof playerId !== 'string' ||
+      state.quiz.status !== 'idle' ||
+      state.emojiGang.status !== 'idle'
+    ) return
     const player = state.players.find((candidate) => candidate.id === playerId)
     if (!player) return
     state.players = state.players.filter((candidate) => candidate.id !== playerId)
     currentAnswers.delete(playerId)
+    currentEmojiAnswers.delete(playerId)
     playerQuizStats.delete(playerId)
     resumeTokens.delete(playerId)
     playerSocketIds.delete(playerId)
@@ -154,6 +178,11 @@ hostIo.on('connection', (socket) => {
   socket.on('host:quiz-show-leaderboard', showLeaderboard)
   socket.on('host:quiz-form-teams', formTeams)
   socket.on('host:quiz-reset', resetQuiz)
+  socket.on('host:emoji-start', (topic: unknown) => startEmojiGang(topic))
+  socket.on('host:emoji-reveal', revealEmojiGang)
+  socket.on('host:emoji-next', nextEmojiGangClue)
+  socket.on('host:emoji-scoreboard', showEmojiGangScoreboard)
+  socket.on('host:emoji-finish', finishEmojiGang)
 })
 
 function registerPlayerSocket(io: Server) {
@@ -209,6 +238,7 @@ function registerPlayerSocket(io: Server) {
           playerId: joinedPlayerId,
           resumeToken,
           currentAnswer: getCurrentAnswer(joinedPlayerId),
+          currentEmojiAnswer: getCurrentEmojiAnswer(joinedPlayerId),
           state: publicState(),
         })
       },
@@ -219,6 +249,14 @@ function registerPlayerSocket(io: Server) {
       (optionIndex: unknown, acknowledge: (result: AnswerResult) => void) => {
         if (typeof acknowledge !== 'function') return
         acknowledge(recordQuizAnswer(joinedPlayerId, optionIndex))
+      },
+    )
+
+    socket.on(
+      'player:emoji-answer',
+      (answer: unknown, acknowledge: (result: EmojiAnswerResult) => void) => {
+        if (typeof acknowledge !== 'function') return
+        acknowledge(recordEmojiGangAnswer(joinedPlayerId, answer))
       },
     )
 
@@ -377,12 +415,15 @@ function formTeams() {
   state.quiz.correctIndex = null
   state.quiz.answerCount = 0
   state.quiz.optionCounts = [0, 0, 0, 0]
+  state.emojiGang = createEmptyEmojiGangState()
   updateState()
 }
 
 function resetQuiz() {
   clearQuizTimer()
+  clearEmojiGangTimer()
   currentAnswers.clear()
+  currentEmojiAnswers.clear()
   playerQuizStats.clear()
   for (const player of state.players) {
     player.quizScore = 0
@@ -404,7 +445,261 @@ function resetQuiz() {
     optionCounts: [0, 0, 0, 0],
     ranking: [],
   }
+  state.emojiGang = createEmptyEmojiGangState()
   updateState()
+}
+
+function createEmptyEmojiGangState(
+  playedTopics: EmojiGangTopicId[] = [],
+): RoomState['emojiGang'] {
+  return {
+    status: 'idle',
+    runId: null,
+    topic: firstEmojiTopic.id,
+    topicLabel: firstEmojiTopic.label,
+    itemLabel: firstEmojiTopic.itemLabel,
+    itemsLabel: firstEmojiTopic.itemsLabel,
+    prompt: firstEmojiTopic.prompt,
+    placeholder: firstEmojiTopic.placeholder,
+    instruction: firstEmojiTopic.instruction,
+    tvPrompt: firstEmojiTopic.tvPrompt,
+    nextGame: firstEmojiTopic.nextGame,
+    playedTopics,
+    clueIndex: 0,
+    totalClues: firstEmojiTopic.clues.length,
+    clue: null,
+    startedAt: null,
+    durationMs: emojiGangDurationMs,
+    answerCount: 0,
+    revealedAnswer: null,
+    results: [],
+  }
+}
+
+function startEmojiGang(topicId: unknown) {
+  if (
+    state.quiz.status !== 'teams' ||
+    state.emojiGang.status !== 'idle' ||
+    !isEmojiGangTopicId(topicId)
+  ) return
+
+  const topic = emojiGangTopics[topicId]
+  const teamsReady =
+    state.players.length === 8 &&
+    state.players.every((player) => player.team && player.connected)
+  if (!topic || !teamsReady || state.emojiGang.playedTopics.includes(topic.id)) return
+
+  const playedTopics = [...state.emojiGang.playedTopics]
+  clearEmojiGangTimer()
+  currentEmojiAnswers.clear()
+  state.showView = 'game'
+  state.emojiGang = {
+    status: 'transition',
+    runId: randomUUID(),
+    topic: topic.id,
+    topicLabel: topic.label,
+    itemLabel: topic.itemLabel,
+    itemsLabel: topic.itemsLabel,
+    prompt: topic.prompt,
+    placeholder: topic.placeholder,
+    instruction: topic.instruction,
+    tvPrompt: topic.tvPrompt,
+    nextGame: topic.nextGame,
+    playedTopics,
+    clueIndex: 0,
+    totalClues: topic.clues.length,
+    clue: null,
+    startedAt: Date.now(),
+    durationMs: emojiGangTransitionMs,
+    answerCount: 0,
+    revealedAnswer: null,
+    results: [],
+  }
+  updateState()
+  emojiGangTimer = setTimeout(() => openEmojiGangClue(0), emojiGangTransitionMs)
+}
+
+function openEmojiGangClue(index: number) {
+  const topic = emojiGangTopics[state.emojiGang.topic]
+  const clue = topic?.clues[index]
+  if (!topic || !clue) return
+
+  clearEmojiGangTimer()
+  currentEmojiAnswers.clear()
+  state.emojiGang = {
+    ...state.emojiGang,
+    status: 'clue',
+    clueIndex: index,
+    clue: toPublicEmojiGangClue(clue),
+    startedAt: Date.now(),
+    durationMs: emojiGangDurationMs,
+    answerCount: 0,
+    revealedAnswer: null,
+    results: [],
+  }
+  updateState()
+  emojiGangTimer = setTimeout(revealEmojiGang, emojiGangDurationMs)
+}
+
+function recordEmojiGangAnswer(
+  playerId: string | undefined,
+  rawAnswer: unknown,
+): EmojiAnswerResult {
+  const player = playerId
+    ? state.players.find((candidate) => candidate.id === playerId)
+    : undefined
+  if (!player || !player.team) return { ok: false, error: 'Joueur inconnu.' }
+  if (typeof rawAnswer !== 'string') return { ok: false, error: 'Réponse invalide.' }
+
+  const answer = rawAnswer.trim()
+  if (answer.length < 1 || answer.length > 60) {
+    return { ok: false, error: 'Entre une réponse de 1 à 60 caractères.' }
+  }
+  if (!normalizeAnswer(answer)) {
+    return { ok: false, error: 'Entre au moins une lettre ou un chiffre.' }
+  }
+
+  const existingAnswer = currentEmojiAnswers.get(player.id)
+  if (state.emojiGang.clue && existingAnswer) {
+    return { ok: true, answer: existingAnswer.answer }
+  }
+  if (
+    state.emojiGang.status !== 'clue' ||
+    !state.emojiGang.clue ||
+    !state.emojiGang.startedAt
+  ) {
+    return { ok: false, error: 'Aucun indice actif.' }
+  }
+
+  const responseMs = Date.now() - state.emojiGang.startedAt
+  if (responseMs > state.emojiGang.durationMs) {
+    return { ok: false, error: 'Le temps est écoulé.' }
+  }
+
+  currentEmojiAnswers.set(player.id, {
+    answer,
+    responseMs: Math.max(0, responseMs),
+  })
+  state.emojiGang.answerCount = currentEmojiAnswers.size
+  updateState()
+  maybeRevealEmojiGangWhenEveryoneAnswered()
+  return { ok: true, answer }
+}
+
+function revealEmojiGang() {
+  if (state.emojiGang.status !== 'clue') return
+  const topic = emojiGangTopics[state.emojiGang.topic]
+  const clue = topic?.clues[state.emojiGang.clueIndex]
+  if (!clue) return
+
+  clearEmojiGangTimer()
+  const acceptedAnswers = new Set(clue.acceptedAnswers.map(normalizeAnswer))
+  const results = state.players.map((player) => {
+    const submitted = currentEmojiAnswers.get(player.id)
+    if (!submitted || !acceptedAnswers.has(normalizeAnswer(submitted.answer))) {
+      return { playerId: player.id, points: 0 }
+    }
+
+    const remainingRatio = Math.max(
+      0,
+      1 - submitted.responseMs / state.emojiGang.durationMs,
+    )
+    const points = 25 + Math.round(25 * remainingRatio)
+    player.teamScore += points
+    return { playerId: player.id, points }
+  })
+
+  state.emojiGang.status = 'reveal'
+  state.emojiGang.startedAt = null
+  state.emojiGang.answerCount = currentEmojiAnswers.size
+  state.emojiGang.revealedAnswer = clue.answer
+  state.emojiGang.results = results
+  updateState()
+}
+
+function nextEmojiGangClue() {
+  if (state.emojiGang.status !== 'reveal') return
+  const nextIndex = state.emojiGang.clueIndex + 1
+  if (nextIndex >= state.emojiGang.totalClues) {
+    showEmojiGangScoreboard()
+    return
+  }
+  openEmojiGangClue(nextIndex)
+}
+
+function showEmojiGangScoreboard() {
+  if (
+    state.emojiGang.status !== 'reveal' ||
+    state.emojiGang.clueIndex !== state.emojiGang.totalClues - 1
+  ) return
+  state.emojiGang.status = 'scoreboard'
+  state.emojiGang.clue = null
+  state.emojiGang.startedAt = null
+  if (!state.emojiGang.playedTopics.includes(state.emojiGang.topic)) {
+    state.emojiGang.playedTopics = [
+      ...state.emojiGang.playedTopics,
+      state.emojiGang.topic,
+    ]
+  }
+  updateState()
+}
+
+function finishEmojiGang() {
+  if (state.emojiGang.status !== 'scoreboard') return
+  const playedTopics = [...state.emojiGang.playedTopics]
+  state.emojiGang = createEmptyEmojiGangState(playedTopics)
+  state.showView = 'teams'
+  updateState()
+}
+
+function maybeRevealEmojiGangWhenEveryoneAnswered() {
+  if (state.emojiGang.status !== 'clue') return
+  if (
+    state.players.length === 8 &&
+    state.players.every((player) => currentEmojiAnswers.has(player.id))
+  ) {
+    revealEmojiGang()
+  }
+}
+
+function getCurrentEmojiAnswer(playerId: string) {
+  if (!state.emojiGang.clue) return null
+  const answer = currentEmojiAnswers.get(playerId)
+  if (!answer) return null
+  return {
+    clueId: state.emojiGang.clue.id,
+    answer: answer.answer,
+  }
+}
+
+function toPublicEmojiGangClue(clue: EmojiGangClue): PublicEmojiGangClue {
+  return {
+    id: clue.publicId,
+    icons: [...clue.icons],
+  }
+}
+
+function normalizeAnswer(answer: string): string {
+  return answer
+    .trim()
+    .toLocaleLowerCase('fr')
+    .replace(/œ/g, 'oe')
+    .replace(/æ/g, 'ae')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/^(?:le|la|les|the)\s+/, '')
+    .replace(/^l['’]\s*/, '')
+    .replace(/[^a-z0-9]/g, '')
+}
+
+function isEmojiGangTopicId(value: unknown): value is EmojiGangTopicId {
+  return typeof value === 'string' &&
+    Object.prototype.hasOwnProperty.call(emojiGangTopics, value)
+}
+
+function clearEmojiGangTimer() {
+  if (emojiGangTimer) clearTimeout(emojiGangTimer)
+  emojiGangTimer = undefined
 }
 
 function maybeRevealWhenEveryoneAnswered() {
@@ -538,6 +833,14 @@ function publicState(): RoomState {
         : null,
       optionCounts: [...state.quiz.optionCounts],
       ranking: [...state.quiz.ranking],
+    },
+    emojiGang: {
+      ...state.emojiGang,
+      clue: state.emojiGang.clue
+        ? { ...state.emojiGang.clue, icons: [...state.emojiGang.clue.icons] }
+        : null,
+      playedTopics: [...state.emojiGang.playedTopics],
+      results: state.emojiGang.results.map((result) => ({ ...result })),
     },
   }
 }

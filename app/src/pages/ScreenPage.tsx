@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { QRCodeSVG } from 'qrcode.react'
 import type { CSSProperties } from 'react'
+import { EmojiClueIcons } from '../components/EmojiClueIcons'
 import { MiamiBackdrop } from '../components/MiamiBackdrop'
 import { PlayerAvatar } from '../components/PlayerAvatar'
 import type { Player, RoomState } from '../types'
@@ -17,7 +18,13 @@ export function ScreenPage() {
       <MiamiBackdrop />
       <ScreenHeader connected={connected} />
       <AnimatePresence mode="wait">
-        {state.quiz.status === 'question' || state.quiz.status === 'reveal' ? (
+        {state.emojiGang.status === 'transition' ? (
+          <CityTransitionScreen key="emoji-transition" state={state} />
+        ) : state.emojiGang.status === 'clue' || state.emojiGang.status === 'reveal' ? (
+          <EmojiGangScreen key="emoji-clue" state={state} />
+        ) : state.emojiGang.status === 'scoreboard' ? (
+          <EmojiGangScoreboard key="emoji-scoreboard" state={state} />
+        ) : state.quiz.status === 'question' || state.quiz.status === 'reveal' ? (
           <QuizScreen key="quiz" state={state} />
         ) : state.quiz.status === 'leaderboard' ? (
           <LeaderboardScreen key="leaderboard" state={state} />
@@ -172,6 +179,157 @@ function QuizScreen({ state }: { state: RoomState }) {
   )
 }
 
+function CityTransitionScreen({ state }: { state: RoomState }) {
+  const emojiGang = state.emojiGang
+  const remainingMs = useCountdown(
+    emojiGang.startedAt,
+    emojiGang.durationMs,
+    emojiGang.status === 'transition',
+    state.serverNow,
+  )
+  const seconds = Math.ceil(remainingMs / 1000)
+
+  return (
+    <motion.section
+      className="screen-content city-transition-screen"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0, scale: 1.05 }}
+    >
+      <div className="drive-lanes" aria-hidden="true"><i /><i /><i /></div>
+      <p className="eyebrow">PROCHAINE ÉTAPE</p>
+      <h1>EMOJI<br />GANG</h1>
+      <div className="transition-topic">{emojiGang.topicLabel}</div>
+      <div className="transition-countdown">{seconds}</div>
+      <p>{emojiGang.instruction}</p>
+    </motion.section>
+  )
+}
+
+function EmojiGangScreen({ state }: { state: RoomState }) {
+  const emojiGang = state.emojiGang
+  const isClue = emojiGang.status === 'clue'
+  const remainingMs = useCountdown(
+    emojiGang.startedAt,
+    emojiGang.durationMs,
+    isClue,
+    state.serverNow,
+  )
+  const seconds = Math.ceil(remainingMs / 1000)
+  const progress = emojiGang.durationMs ? remainingMs / emojiGang.durationMs : 0
+  const correctResults = emojiGang.results
+    .filter((result) => result.points > 0)
+    .sort((left, right) => right.points - left.points)
+  const viceGain = correctResults.reduce((total, result) => {
+    const player = state.players.find((candidate) => candidate.id === result.playerId)
+    return player?.team === 'pink' ? total + result.points : total
+  }, 0)
+  const cityGain = correctResults.reduce((total, result) => {
+    const player = state.players.find((candidate) => candidate.id === result.playerId)
+    return player?.team === 'cyan' ? total + result.points : total
+  }, 0)
+
+  if (!emojiGang.clue) return null
+
+  return (
+    <motion.section
+      className="screen-content emoji-gang-screen"
+      initial={{ opacity: 0, y: 60 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -60 }}
+    >
+      <div className="quiz-topline">
+        <div>
+          <p className="eyebrow">EMOJI GANG · {emojiGang.topicLabel.toUpperCase()}</p>
+          <strong>{emojiGang.itemLabel.toUpperCase()} {emojiGang.clueIndex + 1}/{emojiGang.totalClues}</strong>
+        </div>
+        <div
+          className={`tv-timer ${emojiGang.status === 'reveal' ? 'timer-reveal' : ''}`}
+          style={{ '--timer-progress': progress } as CSSProperties}
+        >
+          {emojiGang.status === 'reveal' ? '✓' : seconds}
+        </div>
+      </div>
+
+      <EmojiClueIcons className="emoji-clue-row" clueIcons={emojiGang.clue.icons} />
+
+      {emojiGang.status === 'reveal' ? (
+        <div className="emoji-reveal-block">
+          <span>LA RÉPONSE</span>
+          <h1>{emojiGang.revealedAnswer}</h1>
+          <div className="emoji-team-gains">
+            <div className="gain-vice"><span>VICE</span><strong>+{viceGain}</strong></div>
+            <div className="gain-city"><span>CITY</span><strong>+{cityGain}</strong></div>
+          </div>
+          <div className="emoji-winners">
+            {correctResults.length === 0 && <p>Aucune bonne réponse.</p>}
+            {correctResults.map((result) => {
+              const player = state.players.find((candidate) => candidate.id === result.playerId)
+              if (!player) return null
+              return (
+                <div key={result.playerId}>
+                  <PlayerAvatar avatar={player.avatar} size="small" />
+                  <strong>{player.nickname}</strong>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="emoji-instruction">{emojiGang.tvPrompt}</div>
+      )}
+
+      <div className="answer-meter">
+        <span>RÉPONSES</span>
+        <div><i style={{ width: `${state.players.length ? (emojiGang.answerCount / state.players.length) * 100 : 0}%` }} /></div>
+        <strong>{emojiGang.answerCount}/{state.players.length}</strong>
+      </div>
+      <TeamScoresBar players={state.players} />
+    </motion.section>
+  )
+}
+
+function EmojiGangScoreboard({ state }: { state: RoomState }) {
+  const pink = state.players.filter((player) => player.team === 'pink')
+  const cyan = state.players.filter((player) => player.team === 'cyan')
+
+  return (
+    <motion.section
+      className="screen-content teams-screen emoji-scoreboard-screen"
+      initial={{ opacity: 0, scale: 0.96 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <div className="leaderboard-heading">
+        <p className="eyebrow">EMOJI GANG TERMINÉ</p>
+        <h1>Scores des équipes</h1>
+        <p>Prochain jeu : {state.emojiGang.nextGame}.</p>
+      </div>
+      <div className="teams-grid">
+        <TeamCard name="ÉQUIPE VICE" players={pink} team="pink" />
+        <div className="versus-mark">VS</div>
+        <TeamCard name="ÉQUIPE CITY" players={cyan} team="cyan" />
+      </div>
+    </motion.section>
+  )
+}
+
+function TeamScoresBar({ players }: { players: Player[] }) {
+  const viceScore = players
+    .filter((player) => player.team === 'pink')
+    .reduce((total, player) => total + player.teamScore, 0)
+  const cityScore = players
+    .filter((player) => player.team === 'cyan')
+    .reduce((total, player) => total + player.teamScore, 0)
+
+  return (
+    <div className="team-scores-bar">
+      <div className="score-vice"><span>VICE</span><strong>{viceScore}</strong></div>
+      <div className="score-city"><strong>{cityScore}</strong><span>CITY</span></div>
+    </div>
+  )
+}
+
 function LeaderboardScreen({ state }: { state: RoomState }) {
   const rankedPlayers = state.quiz.ranking
     .map((playerId) => state.players.find((player) => player.id === playerId))
@@ -212,6 +370,7 @@ function LeaderboardScreen({ state }: { state: RoomState }) {
 function TeamsScreen({ state }: { state: RoomState }) {
   const pink = state.players.filter((player) => player.team === 'pink')
   const cyan = state.players.filter((player) => player.team === 'cyan')
+  const afterIntermission = state.emojiGang.playedTopics.length > 0
 
   return (
     <motion.section
@@ -220,9 +379,13 @@ function TeamsScreen({ state }: { state: RoomState }) {
       animate={{ opacity: 1 }}
     >
       <div className="leaderboard-heading">
-        <p className="eyebrow">NOUVELLE PARTIE</p>
-        <h1>Les équipes</h1>
-        <p>Les scores repartent maintenant à zéro.</p>
+        <p className="eyebrow">{afterIntermission ? 'PROCHAIN JEU' : 'NOUVELLE PARTIE'}</p>
+        <h1>{afterIntermission ? state.emojiGang.nextGame : 'Les équipes'}</h1>
+        <p>
+          {afterIntermission
+            ? 'Les scores sont conservés.'
+            : 'Les scores repartent maintenant à zéro.'}
+        </p>
       </div>
       <div className="teams-grid">
         <TeamCard name="ÉQUIPE VICE" players={pink} team="pink" />

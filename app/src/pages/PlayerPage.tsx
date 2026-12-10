@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { motion } from 'motion/react'
-import { Check, Lock, Trophy, X } from 'lucide-react'
+import { CarFront, Check, Lock, Trophy, X } from 'lucide-react'
+import { EmojiClueIcons } from '../components/EmojiClueIcons'
 import { MiamiBackdrop } from '../components/MiamiBackdrop'
 import { PlayerAvatar } from '../components/PlayerAvatar'
 import {
   AVATARS,
   type AnswerResult,
   type AvatarId,
+  type EmojiAnswerResult,
   type JoinResult,
   type Player,
   type RoomState,
@@ -34,12 +36,19 @@ export function PlayerPage() {
   const [answerPendingKey, setAnswerPendingKey] = useState('')
   const [answerError, setAnswerError] = useState<{ key: string; message: string } | null>(null)
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({})
+  const [emojiAnswers, setEmojiAnswers] = useState<Record<string, string>>({})
+  const [emojiDrafts, setEmojiDrafts] = useState<Record<string, string>>({})
   const resuming = useRef(false)
 
   const player = state.players.find((candidate) => candidate.id === playerId)
   const effectiveRoomCode = roomCode || state.roomCode
   const questionId = state.quiz.question?.id
-  const currentAnswerKey = questionId ? answerKey(state.quiz.runId, questionId) : ''
+  const emojiClueId = state.emojiGang.clue?.id
+  const quizAnswerKey = questionId ? answerKey(state.quiz.runId, questionId) : ''
+  const currentEmojiAnswerKey = emojiClueId
+    ? emojiAnswerKey(state.emojiGang.runId, emojiClueId)
+    : ''
+  const currentAnswerKey = currentEmojiAnswerKey || quizAnswerKey
   const currentAnswerError = answerError?.key === currentAnswerKey ? answerError.message : ''
 
   useEffect(() => {
@@ -85,12 +94,23 @@ export function PlayerPage() {
 
   function restoreCurrentAnswer(result: Extract<JoinResult, { ok: true }>) {
     saveSession(result)
-    if (!result.currentAnswer) return
-    const key = answerKey(result.state.quiz.runId, result.currentAnswer.questionId)
-    setSelectedAnswers((answers) => ({
-      ...answers,
-      [key]: result.currentAnswer!.optionIndex,
-    }))
+    if (result.currentAnswer) {
+      const key = answerKey(result.state.quiz.runId, result.currentAnswer.questionId)
+      setSelectedAnswers((answers) => ({
+        ...answers,
+        [key]: result.currentAnswer!.optionIndex,
+      }))
+    }
+    if (result.currentEmojiAnswer) {
+      const key = emojiAnswerKey(
+        result.state.emojiGang.runId,
+        result.currentEmojiAnswer.clueId,
+      )
+      setEmojiAnswers((answers) => ({
+        ...answers,
+        [key]: result.currentEmojiAnswer!.answer,
+      }))
+    }
   }
 
   function join(event: FormEvent) {
@@ -145,6 +165,32 @@ export function PlayerPage() {
     )
   }
 
+  function answerEmoji(clueId: string, answerValue: string) {
+    const key = emojiAnswerKey(state.emojiGang.runId, clueId)
+    if (emojiAnswers[key] !== undefined || answerPendingKey === key) return
+    setAnswerError(null)
+    setAnswerPendingKey(key)
+    socket.timeout(3_000).emit(
+      'player:emoji-answer',
+      answerValue,
+      (timeoutError: Error | null, result?: EmojiAnswerResult) => {
+        setAnswerPendingKey((pendingKey) => pendingKey === key ? '' : pendingKey)
+        if (timeoutError || !result) {
+          setAnswerError({ key, message: 'Connexion perdue. Réessaie.' })
+          return
+        }
+        if (!result.ok) {
+          setAnswerError({ key, message: result.error })
+          return
+        }
+        setEmojiAnswers((answers) => ({
+          ...answers,
+          [key]: result.answer,
+        }))
+      },
+    )
+  }
+
   if (player && resumeToken && (!connected || sessionSocketId !== socket.id)) {
     return <ConnectingPhone connected={connected} />
   }
@@ -155,7 +201,13 @@ export function PlayerPage() {
         answerPending={answerPendingKey === currentAnswerKey}
         connected={connected}
         error={currentAnswerError}
+        emojiAnswers={emojiAnswers}
+        emojiDrafts={emojiDrafts}
         onAnswer={answer}
+        onEmojiAnswer={answerEmoji}
+        onEmojiDraftChange={(key, draft) => {
+          setEmojiDrafts((drafts) => ({ ...drafts, [key]: draft }))
+        }}
         player={player}
         selectedAnswers={selectedAnswers}
         state={state}
@@ -232,21 +284,57 @@ export function PlayerPage() {
 function PlayerExperience({
   answerPending,
   connected,
+  emojiAnswers,
+  emojiDrafts,
   error,
   onAnswer,
+  onEmojiAnswer,
+  onEmojiDraftChange,
   player,
   selectedAnswers,
   state,
 }: {
   answerPending: boolean
   connected: boolean
+  emojiAnswers: Record<string, string>
+  emojiDrafts: Record<string, string>
   error: string
   onAnswer: (questionId: string, optionIndex: number) => void
+  onEmojiAnswer: (clueId: string, answer: string) => void
+  onEmojiDraftChange: (key: string, draft: string) => void
   player: Player
   selectedAnswers: Record<string, number>
   state: RoomState
 }) {
   const quiz = state.quiz
+  const emojiGang = state.emojiGang
+
+  if (emojiGang.status === 'transition') {
+    return <EmojiTransitionPhone connected={connected} player={player} state={state} />
+  }
+
+  if ((emojiGang.status === 'clue' || emojiGang.status === 'reveal') && emojiGang.clue) {
+    const key = emojiAnswerKey(emojiGang.runId, emojiGang.clue.id)
+    const submittedAnswer = emojiAnswers[key]
+    return (
+      <EmojiGangPhone
+        answerPending={answerPending}
+        connected={connected}
+        draft={emojiDrafts[key] ?? ''}
+        error={error}
+        key={emojiGang.clue.id}
+        onAnswer={(answer) => onEmojiAnswer(emojiGang.clue!.id, answer)}
+        onDraftChange={(draft) => onEmojiDraftChange(key, draft)}
+        player={player}
+        state={state}
+        submittedAnswer={submittedAnswer}
+      />
+    )
+  }
+
+  if (emojiGang.status === 'scoreboard') {
+    return <EmojiScoreboardPhone connected={connected} player={player} state={state} />
+  }
 
   if ((quiz.status === 'question' || quiz.status === 'reveal') && quiz.question) {
     const selectedIndex = selectedAnswers[answerKey(quiz.runId, quiz.question.id)]
@@ -272,7 +360,7 @@ function PlayerExperience({
     const teamScore = state.players
       .filter((candidate) => candidate.team === player.team)
       .reduce((total, candidate) => total + candidate.teamScore, 0)
-    return <TeamPhone connected={connected} player={player} teamScore={teamScore} />
+    return <TeamPhone connected={connected} player={player} state={state} teamScore={teamScore} />
   }
 
   return <WaitingPhone connected={connected} player={player} />
@@ -367,6 +455,170 @@ function QuizPhone({
   )
 }
 
+function EmojiTransitionPhone({
+  connected,
+  player,
+  state,
+}: {
+  connected: boolean
+  player: Player
+  state: RoomState
+}) {
+  const emojiGang = state.emojiGang
+  const remainingMs = useCountdown(
+    emojiGang.startedAt,
+    emojiGang.durationMs,
+    emojiGang.status === 'transition',
+    state.serverNow,
+  )
+
+  return (
+    <main className="phone-page phone-waiting emoji-transition-phone">
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label="PROCHAINE ÉTAPE" />
+      <motion.section className="waiting-card glass-panel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
+        <CarFront size={62} aria-hidden="true" />
+        <p className="eyebrow">EMOJI GANG</p>
+        <h1>{emojiGang.topicLabel}</h1>
+        <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
+        <p className="waiting-message">Regarde le grand écran.<br />{emojiGang.instruction}</p>
+        <div className="pulse-line"><span /></div>
+        <small>ÉQUIPE {player.team === 'pink' ? 'VICE' : 'CITY'}</small>
+      </motion.section>
+    </main>
+  )
+}
+
+function EmojiGangPhone({
+  answerPending,
+  connected,
+  draft,
+  error,
+  onAnswer,
+  onDraftChange,
+  player,
+  state,
+  submittedAnswer,
+}: {
+  answerPending: boolean
+  connected: boolean
+  draft: string
+  error: string
+  onAnswer: (answer: string) => void
+  onDraftChange: (draft: string) => void
+  player: Player
+  state: RoomState
+  submittedAnswer: string | undefined
+}) {
+  const emojiGang = state.emojiGang
+  const isClue = emojiGang.status === 'clue'
+  const remainingMs = useCountdown(
+    emojiGang.startedAt,
+    emojiGang.durationMs,
+    isClue,
+    state.serverNow,
+  )
+  const result = emojiGang.results.find((candidate) => candidate.playerId === player.id)
+  const locked = Boolean(submittedAnswer) || answerPending || !isClue || remainingMs === 0
+  const teamScore = getTeamScore(state.players, player)
+  const correct = emojiGang.status === 'reveal' && Boolean(result?.points)
+  const missed = emojiGang.status === 'reveal' && !submittedAnswer
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (!locked && draft.trim()) onAnswer(draft)
+  }
+
+  return (
+    <main className="phone-page quiz-phone-page emoji-phone-page">
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label={`${emojiGang.itemLabel.toUpperCase()} ${emojiGang.clueIndex + 1}/${emojiGang.totalClues}`} />
+      <motion.form
+        className="phone-quiz-card emoji-answer-card glass-panel"
+        onSubmit={submit}
+        initial={{ opacity: 0, y: 24 }}
+        animate={{ opacity: 1, y: 0 }}
+      >
+        <div
+          aria-label={emojiGang.status === 'reveal' ? 'Réponse révélée' : `${Math.ceil(remainingMs / 1000)} secondes restantes`}
+          className={`phone-timer ${emojiGang.status === 'reveal' ? 'timer-reveal' : ''}`}
+          role="timer"
+        >
+          {emojiGang.status === 'reveal' ? <Check aria-hidden="true" /> : Math.ceil(remainingMs / 1000)}
+        </div>
+        <p className="eyebrow">EMOJI GANG · {emojiGang.topicLabel.toUpperCase()}</p>
+        {emojiGang.clue && (
+          <EmojiClueIcons className="phone-emoji-clue" clueIcons={emojiGang.clue.icons} />
+        )}
+        <h1>{emojiGang.status === 'reveal' ? emojiGang.revealedAnswer : emojiGang.prompt}</h1>
+
+        <label className="emoji-answer-field">
+          <span>TA RÉPONSE</span>
+          <input
+            autoCapitalize="words"
+            autoComplete="off"
+            disabled={locked}
+            maxLength={60}
+            onChange={(event) => onDraftChange(event.target.value)}
+            placeholder={emojiGang.placeholder}
+            value={submittedAnswer ?? draft}
+          />
+        </label>
+
+        {emojiGang.status === 'clue' && (
+          <button className="primary-button" disabled={locked || !draft.trim()} type="submit">
+            {answerPending ? 'ENVOI…' : submittedAnswer ? 'RÉPONSE ENVOYÉE' : 'VALIDER'}
+          </button>
+        )}
+
+        {emojiGang.status === 'reveal' && (
+          <div className={`emoji-phone-result ${correct ? 'is-correct' : missed ? 'is-missed' : 'is-wrong'}`} aria-live="polite">
+            {correct ? <Check aria-hidden="true" /> : missed ? <Lock aria-hidden="true" /> : <X aria-hidden="true" />}
+            <strong>
+              {correct
+                ? `Bonne réponse · +${result?.points}`
+                : missed
+                  ? 'Pas de réponse'
+                  : 'Mauvaise réponse'}
+            </strong>
+          </div>
+        )}
+
+        {error && <p className="phone-answer-error" role="alert">{error}</p>}
+        <div className="phone-quiz-footer">
+          <span>ÉQUIPE {player.team === 'pink' ? 'VICE' : 'CITY'}</span>
+          <span>{teamScore} PTS</span>
+        </div>
+      </motion.form>
+    </main>
+  )
+}
+
+function EmojiScoreboardPhone({
+  connected,
+  player,
+  state,
+}: {
+  connected: boolean
+  player: Player
+  state: RoomState
+}) {
+  const teamScore = getTeamScore(state.players, player)
+  return (
+    <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label="EMOJI GANG TERMINÉ" />
+      <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
+        <Trophy size={58} aria-hidden="true" />
+        <p className="eyebrow">ÉQUIPE {player.team === 'pink' ? 'VICE' : 'CITY'}</p>
+        <h1>{teamScore}</h1>
+        <strong className="result-score">POINTS</strong>
+        <p className="waiting-message">Prochain jeu : {state.emojiGang.nextGame}.</p>
+      </motion.section>
+    </main>
+  )
+}
+
 function ConnectingPhone({ connected }: { connected: boolean }) {
   return (
     <main className="phone-page phone-waiting">
@@ -413,18 +665,39 @@ function LeaderboardPhone({ connected, player, rank }: { connected: boolean; pla
   )
 }
 
-function TeamPhone({ connected, player, teamScore }: { connected: boolean; player: Player; teamScore: number }) {
+function TeamPhone({
+  connected,
+  player,
+  state,
+  teamScore,
+}: {
+  connected: boolean
+  player: Player
+  state: RoomState
+  teamScore: number
+}) {
   const isPink = player.team === 'pink'
+  const afterIntermission = state.emojiGang.playedTopics.length > 0
   return (
     <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
       <MiamiBackdrop />
-      <PhoneTopbar connected={connected} label="ÉQUIPES FORMÉES" />
+      <PhoneTopbar connected={connected} label={afterIntermission ? 'PROCHAIN JEU' : 'ÉQUIPES FORMÉES'} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, rotate: -2, scale: 0.92 }} animate={{ opacity: 1, rotate: 0, scale: 1 }}>
         <PlayerAvatar avatar={player.avatar} size="large" />
-        <p className="eyebrow">TU REJOINS</p>
-        <h1>ÉQUIPE<br />{isPink ? 'VICE' : 'CITY'}</h1>
+        <p className="eyebrow">
+          {afterIntermission ? `ÉQUIPE ${isPink ? 'VICE' : 'CITY'}` : 'TU REJOINS'}
+        </p>
+        <h1>
+          {afterIntermission
+            ? state.emojiGang.nextGame
+            : <>ÉQUIPE<br />{isPink ? 'VICE' : 'CITY'}</>}
+        </h1>
         <strong className="result-score">SCORE {teamScore}</strong>
-        <p className="waiting-message">Tous tes prochains points seront pour ton équipe.</p>
+        <p className="waiting-message">
+          {afterIntermission
+            ? 'Regarde le grand écran.'
+            : 'Tous tes prochains points seront pour ton équipe.'}
+        </p>
       </motion.section>
     </main>
   )
@@ -442,6 +715,16 @@ function PhoneTopbar({ connected, label }: { connected: boolean; label: string }
 
 function answerKey(runId: string | null, questionId: string): string {
   return `${runId ?? 'no-run'}:${questionId}`
+}
+
+function emojiAnswerKey(runId: string | null, clueId: string): string {
+  return `${runId ?? 'no-run'}:${clueId}`
+}
+
+function getTeamScore(players: Player[], player: Player): number {
+  return players
+    .filter((candidate) => candidate.team === player.team)
+    .reduce((total, candidate) => total + candidate.teamScore, 0)
 }
 
 function clearStoredSession() {
