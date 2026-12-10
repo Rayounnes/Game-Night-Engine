@@ -1,0 +1,328 @@
+import { spawn } from 'node:child_process'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { io } from 'socket.io-client'
+
+const cwd = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const port = Number(process.env.REHEARSAL_PORT ?? 5273)
+const simulatorPort = Number(process.env.REHEARSAL_SIMULATOR_PORT ?? 5274)
+const hostUrl = `http://127.0.0.1:${port}`
+const playerUrl = `http://127.0.0.1:${simulatorPort}`
+const child = spawn('npm', ['start'], {
+  cwd,
+  env: {
+    ...process.env,
+    PORT: String(port),
+    SIMULATOR_PORT: String(simulatorPort),
+  },
+  stdio: ['ignore', 'pipe', 'pipe'],
+})
+
+let output = ''
+child.stdout.on('data', (chunk) => { output += chunk })
+child.stderr.on('data', (chunk) => { output += chunk })
+
+const sockets = []
+const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms))
+
+async function waitFor(check, label, timeout = 8_000) {
+  const end = Date.now() + timeout
+  while (Date.now() < end) {
+    if (check()) return
+    await sleep(20)
+  }
+  throw new Error(`Timeout: ${label}\n${output}`)
+}
+
+async function acknowledge(socket, event, value) {
+  return await new Promise((resolveAck, reject) => {
+    socket.timeout(2_000).emit(event, value, (error, result) => {
+      if (error) reject(error)
+      else resolveAck(result)
+    })
+  })
+}
+
+function passed(label) {
+  console.log(`✓ ${label}`)
+}
+
+try {
+  await waitFor(() => output.includes('Host controls:'), 'server start')
+  passed('isolated local server')
+
+  const host = io(hostUrl, { auth: { role: 'host' } })
+  const screen = io(hostUrl, { auth: { role: 'screen' } })
+  sockets.push(host, screen)
+
+  let state
+  let screenState
+  host.on('room:state', (next) => { state = next })
+  screen.on('room:state', (next) => { screenState = next })
+  await waitFor(() => state?.roomCode === 'VICE27', 'host state')
+
+  const players = []
+  const playerIds = []
+  const playerSessions = []
+  const playerStates = new Map()
+  const playerSecrets = new Map()
+
+  for (let index = 0; index < 8; index += 1) {
+    const socket = io(playerUrl)
+    socket.on('room:state', (next) => { playerStates.set(index, next) })
+    socket.on('player:heist-secret', (secret) => { playerSecrets.set(index, secret) })
+    sockets.push(socket)
+    await waitFor(() => socket.connected, `player ${index + 1} connect`)
+    const joined = await acknowledge(socket, 'player:join', {
+      roomCode: 'VICE27',
+      nickname: `Joueur ${index + 1}`,
+      avatar: 'sunset',
+    })
+    if (!joined.ok) throw new Error(joined.error)
+    players.push(socket)
+    playerIds.push(joined.playerId)
+    playerSessions.push(joined)
+  }
+  await waitFor(() => state.players.length === 8, 'eight players')
+  passed('eight players joined')
+
+  host.emit('host:quiz-start')
+  for (let index = 0; index < 12; index += 1) {
+    await waitFor(
+      () => state.quiz.status === 'question' && state.quiz.questionIndex === index,
+      `quiz ${index + 1}`,
+    )
+    host.emit('host:quiz-reveal')
+    await waitFor(() => state.quiz.status === 'reveal', `quiz reveal ${index + 1}`)
+    host.emit(index === 11 ? 'host:quiz-show-leaderboard' : 'host:quiz-next')
+  }
+  await waitFor(() => state.quiz.status === 'leaderboard', 'quiz leaderboard')
+  host.emit('host:quiz-form-teams')
+  await waitFor(() => state.quiz.status === 'teams', 'teams')
+  passed('Vice Quiz and team split')
+
+  async function playEmoji(topic, answers) {
+    host.emit('host:emoji-start', topic)
+    for (let index = 0; index < answers.length; index += 1) {
+      await waitFor(
+        () => state.emojiGang.status === 'clue' && state.emojiGang.clueIndex === index,
+        `${topic} clue ${index + 1}`,
+        10_000,
+      )
+      await Promise.all(
+        players.map((socket) => acknowledge(socket, 'player:emoji-answer', answers[index])),
+      )
+      await waitFor(
+        () => state.emojiGang.status === 'reveal',
+        `${topic} reveal ${index + 1}`,
+      )
+      host.emit(index === answers.length - 1 ? 'host:emoji-scoreboard' : 'host:emoji-next')
+    }
+    await waitFor(() => state.emojiGang.status === 'scoreboard', `${topic} scoreboard`)
+    host.emit('host:emoji-finish')
+    await waitFor(() => state.emojiGang.status === 'idle', `${topic} finish`)
+  }
+
+  await playEmoji('films', ['Titanic', 'Harry Potter'])
+
+  host.emit('host:street-start')
+  for (let index = 0; index < 10; index += 1) {
+    await waitFor(
+      () => state.streetScramble.status === 'round' && state.streetScramble.roundIndex === index,
+      `street ${index + 1}`,
+      10_000,
+    )
+    await Promise.all(
+      players.map((socket) => acknowledge(socket, 'player:street-answer', 'x')),
+    )
+    await waitFor(
+      () => state.streetScramble.status === 'reveal',
+      `street reveal ${index + 1}`,
+    )
+    host.emit(index === 9 ? 'host:street-scoreboard' : 'host:street-next')
+  }
+  await waitFor(() => state.streetScramble.status === 'scoreboard', 'street scoreboard')
+  host.emit('host:street-finish')
+  await waitFor(() => state.streetScramble.completed, 'street finish')
+  passed('Street Scramble')
+
+  await playEmoji('places', ['Paris', 'Miami'])
+
+  host.emit('host:price-start')
+  for (let index = 0; index < 6; index += 1) {
+    await waitFor(
+      () => state.vicePrice.status === 'round' && state.vicePrice.roundIndex === index,
+      `price ${index + 1}`,
+      10_000,
+    )
+    await Promise.all(
+      players.map((socket) => acknowledge(socket, 'player:price-guess', '1')),
+    )
+    await waitFor(
+      () => state.vicePrice.status === 'reveal',
+      `price reveal ${index + 1}`,
+    )
+    host.emit(index === 5 ? 'host:price-scoreboard' : 'host:price-next')
+  }
+  await waitFor(() => state.vicePrice.status === 'scoreboard', 'price scoreboard')
+  host.emit('host:price-finish')
+  await waitFor(() => state.vicePrice.completed, 'price finish')
+  passed('Vice Price')
+
+  await playEmoji('people', ['Albert Einstein', 'Michael Jackson'])
+
+  host.emit('host:wanted-start')
+  for (let index = 0; index < 8; index += 1) {
+    await waitFor(
+      () => state.mostWanted.status === 'round' && state.mostWanted.roundIndex === index,
+      `wanted ${index + 1}`,
+      10_000,
+    )
+    await Promise.all(players.map((socket, playerIndex) => acknowledge(
+      socket,
+      'player:wanted-answer',
+      index === 0 && playerIndex === 0 ? 'Beyoncé' : 'x',
+    )))
+    await waitFor(
+      () => state.mostWanted.status === 'reveal',
+      `wanted reveal ${index + 1}`,
+    )
+    if (index === 0) {
+      if (!state.mostWanted.results.some((result) => result.points > 0)) {
+        throw new Error('Most Wanted scoring failed')
+      }
+      if (!state.mostWanted.revealedImage?.includes('1-original.jpg')) {
+        throw new Error('Most Wanted reveal image failed')
+      }
+    }
+    host.emit(index === 7 ? 'host:wanted-scoreboard' : 'host:wanted-next')
+  }
+  await waitFor(() => state.mostWanted.status === 'scoreboard', 'wanted scoreboard')
+  host.emit('host:wanted-finish')
+  await waitFor(
+    () => state.mostWanted.completed && state.emojiGang.topic === 'songs',
+    'wanted finish',
+  )
+  passed('Most Wanted')
+
+  await playEmoji('songs', ['Blinding Lights', 'Umbrella'])
+
+  host.emit('host:heist-start')
+  for (let turnIndex = 0; turnIndex < 4; turnIndex += 1) {
+    await waitFor(
+      () => state.theHeist.status === 'setup' && state.theHeist.turnIndex === turnIndex,
+      `heist setup ${turnIndex + 1}`,
+      10_000,
+    )
+    const clueGiverIndex = playerIds.indexOf(state.theHeist.clueGiverId)
+    if (clueGiverIndex < 0) throw new Error('Heist clue giver missing')
+    host.emit('host:heist-start-turn')
+    await waitFor(() => state.theHeist.status === 'turn', `heist turn ${turnIndex + 1}`)
+    await waitFor(
+      () => typeof playerSecrets.get(clueGiverIndex) === 'string',
+      `heist secret ${turnIndex + 1}`,
+    )
+
+    const publicHeist = playerStates.get((clueGiverIndex + 1) % players.length)?.theHeist
+    if (publicHeist?.secretWord !== null) throw new Error('Heist secret leaked publicly')
+    if (screenState?.theHeist.secretWord !== null) throw new Error('Heist secret leaked to TV')
+    if (typeof state.theHeist.secretWord !== 'string') throw new Error('Host missed Heist secret')
+
+    if (turnIndex === 0) {
+      players[clueGiverIndex].disconnect()
+      const replacement = io(playerUrl)
+      replacement.on('room:state', (next) => { playerStates.set(clueGiverIndex, next) })
+      replacement.on('player:heist-secret', (secret) => {
+        playerSecrets.set(clueGiverIndex, secret)
+      })
+      sockets.push(replacement)
+      await waitFor(() => replacement.connected, 'heist reconnect socket')
+      const session = playerSessions[clueGiverIndex]
+      const rejoined = await acknowledge(replacement, 'player:join', {
+        roomCode: 'VICE27',
+        nickname: `Joueur ${clueGiverIndex + 1}`,
+        avatar: 'sunset',
+        playerId: session.playerId,
+        resumeToken: session.resumeToken,
+      })
+      if (!rejoined.ok || typeof rejoined.currentHeistSecret !== 'string') {
+        throw new Error('Heist secret reconnect failed')
+      }
+      players[clueGiverIndex] = replacement
+    }
+
+    for (let wordIndex = 0; wordIndex < 10; wordIndex += 1) {
+      host.emit(wordIndex === 8 ? 'host:heist-pass' : 'host:heist-correct')
+      if (wordIndex < 9) {
+        await waitFor(
+          () => state.theHeist.wordIndex === wordIndex + 1,
+          `heist word ${turnIndex + 1}.${wordIndex + 2}`,
+        )
+      }
+    }
+    await waitFor(
+      () => state.theHeist.status === 'summary',
+      `heist summary ${turnIndex + 1}`,
+    )
+    if (state.theHeist.correctCount !== 9 || state.theHeist.passedCount !== 1) {
+      throw new Error('Heist scoring failed')
+    }
+    host.emit('host:heist-next')
+  }
+  await waitFor(() => state.theHeist.status === 'scoreboard', 'heist scoreboard')
+  host.emit('host:heist-finish')
+  await waitFor(
+    () => state.theHeist.completed && state.emojiGang.topic === 'memes',
+    'heist finish',
+  )
+  passed('The Heist secrecy and reconnection')
+
+  await playEmoji('memes', ['This Is Fine', 'Distracted Boyfriend'])
+  passed('all Emoji Gang intermissions')
+
+  const fmAnswers = [
+    'Flashback',
+    'Spider',
+    'Santa',
+    'Gata Only',
+    'Booba',
+    'Drake',
+    '50 Cent',
+    'Paris',
+    'Abdel',
+    'Adem',
+  ]
+  host.emit('host:fm-start')
+  for (let roundIndex = 0; roundIndex < fmAnswers.length; roundIndex += 1) {
+    await waitFor(
+      () => state.viceFm.status === 'round' && state.viceFm.roundIndex === roundIndex,
+      `fm round ${roundIndex + 1}`,
+      10_000,
+    )
+    if ('acceptedAnswers' in state.viceFm.round || 'title' in state.viceFm.round) {
+      throw new Error('Vice FM answer leaked')
+    }
+    await Promise.all(
+      players.map((socket) => acknowledge(socket, 'player:fm-answer', fmAnswers[roundIndex])),
+    )
+    await waitFor(() => state.viceFm.status === 'reveal', `fm reveal ${roundIndex + 1}`)
+    if (roundIndex === 9 && !state.viceFm.results.every((result) => result.points >= 200)) {
+      throw new Error('Vice FM double-points finale failed')
+    }
+    host.emit(roundIndex === 9 ? 'host:fm-scoreboard' : 'host:fm-next')
+  }
+  await waitFor(() => state.viceFm.status === 'scoreboard', 'fm scoreboard')
+  host.emit('host:fm-winner')
+  await waitFor(
+    () => state.viceFm.status === 'winner' && state.viceFm.completed,
+    'fm winner',
+  )
+  if (!state.viceFm.winnerTeam) throw new Error('Vice FM winner missing')
+  passed('Vice FM double-points finale')
+
+  console.log('\nPASS: complete show rehearsal')
+} finally {
+  for (const socket of sockets) socket.disconnect()
+  child.kill('SIGTERM')
+  await sleep(150)
+}
