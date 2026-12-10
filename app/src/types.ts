@@ -67,6 +67,13 @@ export type TheHeistStatus =
   | 'turn'
   | 'summary'
   | 'scoreboard'
+export type ViceFmStatus =
+  | 'idle'
+  | 'transition'
+  | 'round'
+  | 'reveal'
+  | 'scoreboard'
+  | 'winner'
 export type VicePriceIconId =
   | 'coffee'
   | 'headphones'
@@ -240,6 +247,37 @@ export type TheHeistState = {
   passedCount: number
 }
 
+export type PublicViceFmRound = {
+  id: string
+  modeLabel: string
+  prompt: string
+  clueText: string | null
+  audioUrl: string | null
+  multiplier: 1 | 2
+}
+
+export type ViceFmResult = {
+  playerId: string
+  points: number
+}
+
+export type ViceFmState = {
+  status: ViceFmStatus
+  runId: string | null
+  completed: boolean
+  roundIndex: number
+  totalRounds: number
+  round: PublicViceFmRound | null
+  startedAt: number | null
+  durationMs: number
+  answerCount: number
+  revealedTitle: string | null
+  revealedArtist: string | null
+  revealAudioUrl: string | null
+  results: ViceFmResult[]
+  winnerTeam: Exclude<TeamId, null> | 'tie' | null
+}
+
 export type RoomState = {
   roomCode: string
   roomOpen: boolean
@@ -252,6 +290,7 @@ export type RoomState = {
   vicePrice: VicePriceState
   mostWanted: MostWantedState
   theHeist: TheHeistState
+  viceFm: ViceFmState
   updatedAt: number
   serverNow: number
 }
@@ -289,6 +328,11 @@ export type CurrentMostWantedAnswer = {
   answer: string
 }
 
+export type CurrentViceFmAnswer = {
+  roundId: string
+  answer: string
+}
+
 export type JoinResult =
   | {
       ok: true
@@ -300,6 +344,7 @@ export type JoinResult =
       currentVicePriceGuess: CurrentVicePriceGuess | null
       currentMostWantedAnswer: CurrentMostWantedAnswer | null
       currentHeistSecret: string | null
+      currentViceFmAnswer: CurrentViceFmAnswer | null
       state: RoomState
     }
   | { ok: false; error: string }
@@ -321,5 +366,9 @@ export type VicePriceGuessResult =
   | { ok: false; error: string }
 
 export type MostWantedAnswerResult =
+  | { ok: true; answer: string }
+  | { ok: false; error: string }
+
+export type ViceFmAnswerResult =
   | { ok: true; answer: string }
   | { ok: false; error: string }

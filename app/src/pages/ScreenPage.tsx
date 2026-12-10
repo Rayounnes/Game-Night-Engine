@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { Check, LockKeyhole, X } from 'lucide-react'
+import { Check, Disc3, LockKeyhole, Radio, Trophy, Volume2, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import type { CSSProperties } from 'react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
@@ -21,7 +21,15 @@ export function ScreenPage() {
       <MiamiBackdrop />
       <ScreenHeader connected={connected} />
       <AnimatePresence mode="wait">
-        {state.theHeist.status === 'transition' ? (
+        {state.viceFm.status === 'transition' ? (
+          <ViceFmTransitionScreen key="fm-transition" state={state} />
+        ) : state.viceFm.status === 'round' || state.viceFm.status === 'reveal' ? (
+          <ViceFmRoundScreen key={`fm-${state.viceFm.round?.id ?? 'round'}`} state={state} />
+        ) : state.viceFm.status === 'scoreboard' ? (
+          <ViceFmScoreboard key="fm-scoreboard" state={state} />
+        ) : state.viceFm.status === 'winner' ? (
+          <ViceFmWinnerScreen key="fm-winner" state={state} />
+        ) : state.theHeist.status === 'transition' ? (
           <TheHeistTransitionScreen key="heist-transition" state={state} />
         ) : state.theHeist.status === 'setup' ? (
           <TheHeistSetupScreen key={`heist-setup-${state.theHeist.turnIndex}`} state={state} />
@@ -215,6 +223,192 @@ function QuizScreen({ state }: { state: RoomState }) {
           ))}
         </div>
       )}
+    </motion.section>
+  )
+}
+
+function ViceFmTransitionScreen({ state }: { state: RoomState }) {
+  const fm = state.viceFm
+  const remainingMs = useCountdown(
+    fm.startedAt,
+    fm.durationMs,
+    fm.status === 'transition',
+    state.serverNow,
+  )
+  return (
+    <motion.section
+      className="screen-content city-transition-screen fm-transition-screen"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0, scale: 1.05 }}
+    >
+      <div className="fm-radio-halo" aria-hidden="true"><Radio /></div>
+      <p className="eyebrow">GRANDE FINALE</p>
+      <h1>VICE<br />FM</h1>
+      <div className="transition-topic">100.7 · VICE CITY</div>
+      <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
+      <p>Dix pistes. Soixante secondes. La finale vaut double.</p>
+    </motion.section>
+  )
+}
+
+function ViceFmRoundScreen({ state }: { state: RoomState }) {
+  const fm = state.viceFm
+  const isRound = fm.status === 'round'
+  const remainingMs = useCountdown(
+    fm.startedAt,
+    fm.durationMs,
+    isRound,
+    state.serverNow,
+  )
+  const progress = fm.durationMs ? remainingMs / fm.durationMs : 0
+  const correctResults = fm.results
+    .filter((result) => result.points > 0)
+    .sort((left, right) => right.points - left.points)
+  const viceGain = getTeamGain(state.players, correctResults, 'pink')
+  const cityGain = getTeamGain(state.players, correctResults, 'cyan')
+  const activeAudioUrl = fm.status === 'reveal'
+    ? fm.revealAudioUrl
+    : fm.round?.audioUrl
+
+  if (!fm.round) return null
+
+  return (
+    <motion.section
+      className="screen-content fm-round-screen"
+      initial={{ opacity: 0, x: 80 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: -80 }}
+    >
+      <div className="quiz-topline">
+        <div>
+          <p className="eyebrow">VICE FM · {fm.round.modeLabel.toUpperCase()}</p>
+          <strong>PISTE {fm.roundIndex + 1}/{fm.totalRounds}</strong>
+        </div>
+        <div
+          className={`tv-timer ${fm.status === 'reveal' ? 'timer-reveal' : ''}`}
+          style={{ '--timer-progress': progress } as CSSProperties}
+        >
+          {fm.status === 'reveal' ? <Volume2 aria-hidden="true" /> : Math.ceil(remainingMs / 1000)}
+        </div>
+      </div>
+
+      <div className="fm-deck">
+        <div className="fm-disc"><Disc3 aria-hidden="true" /></div>
+        <div className="fm-waveform" aria-hidden="true">
+          {Array.from({ length: 28 }).map((_, index) => (
+            <i
+              key={index}
+              style={{ '--wave-height': `${28 + ((index * 37) % 68)}%` } as CSSProperties}
+            />
+          ))}
+        </div>
+        {fm.round.multiplier === 2 && <span className="fm-double-badge">POINTS ×2</span>}
+      </div>
+
+      {activeAudioUrl && (
+        <audio
+          autoPlay
+          className="fm-audio"
+          controls
+          key={activeAudioUrl}
+          preload="auto"
+          src={activeAudioUrl}
+        />
+      )}
+
+      {fm.status === 'reveal' ? (
+        <div className="fm-reveal-block">
+          <span>MAINTENANT À L’ANTENNE</span>
+          <h1>{fm.revealedTitle}</h1>
+          <h2>{fm.revealedArtist}</h2>
+          <div className="emoji-team-gains">
+            <div className="gain-vice"><span>VICE</span><strong>+{viceGain}</strong></div>
+            <div className="gain-city"><span>CITY</span><strong>+{cityGain}</strong></div>
+          </div>
+          <CorrectPlayers players={state.players} results={correctResults} />
+        </div>
+      ) : (
+        <div className="fm-clue-block">
+          <span>{fm.round.modeLabel}</span>
+          {fm.round.clueText ? <h1>« {fm.round.clueText} »</h1> : <h1>{fm.round.prompt}</h1>}
+          <p>Tape ta réponse sur ton téléphone.</p>
+        </div>
+      )}
+
+      <div className="answer-meter">
+        <span>RÉPONSES</span>
+        <div><i style={{ width: `${state.players.length ? (fm.answerCount / state.players.length) * 100 : 0}%` }} /></div>
+        <strong>{fm.answerCount}/{state.players.length}</strong>
+      </div>
+      <TeamScoresBar players={state.players} />
+    </motion.section>
+  )
+}
+
+function ViceFmScoreboard({ state }: { state: RoomState }) {
+  const pink = state.players.filter((player) => player.team === 'pink')
+  const cyan = state.players.filter((player) => player.team === 'cyan')
+  return (
+    <motion.section
+      className="screen-content teams-screen fm-scoreboard-screen"
+      initial={{ opacity: 0, scale: 0.94 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <div className="leaderboard-heading">
+        <p className="eyebrow">VICE FM TERMINÉ</p>
+        <h1>Scores finaux</h1>
+        <p>Le gagnant sera révélé dans un instant.</p>
+      </div>
+      <div className="teams-grid">
+        <TeamCard name="ÉQUIPE VICE" players={pink} team="pink" />
+        <div className="versus-mark">VS</div>
+        <TeamCard name="ÉQUIPE CITY" players={cyan} team="cyan" />
+      </div>
+    </motion.section>
+  )
+}
+
+function ViceFmWinnerScreen({ state }: { state: RoomState }) {
+  const fm = state.viceFm
+  const viceScore = state.players
+    .filter((player) => player.team === 'pink')
+    .reduce((total, player) => total + player.teamScore, 0)
+  const cityScore = state.players
+    .filter((player) => player.team === 'cyan')
+    .reduce((total, player) => total + player.teamScore, 0)
+  const tie = fm.winnerTeam === 'tie'
+  const winnerName = fm.winnerTeam === 'pink' ? 'VICE' : 'CITY'
+  const winners = tie
+    ? state.players
+    : state.players.filter((player) => player.team === fm.winnerTeam)
+
+  return (
+    <motion.section
+      className={`screen-content fm-winner-screen winner-${fm.winnerTeam ?? 'none'}`}
+      initial={{ opacity: 0, scale: 1.12 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: 1 }}
+    >
+      <div className="winner-rays" aria-hidden="true" />
+      <Trophy aria-hidden="true" />
+      <p className="eyebrow">GAME NIGHT · VICE CITY BABY</p>
+      <h1>{tie ? 'ÉGALITÉ' : `ÉQUIPE ${winnerName}`}</h1>
+      <h2>{tie ? 'TOUT LE MONDE GAGNE' : 'GAGNE LA VILLE'}</h2>
+      <div className="fm-final-score">
+        <span>VICE <strong>{viceScore}</strong></span>
+        <i>—</i>
+        <span><strong>{cityScore}</strong> CITY</span>
+      </div>
+      <div className="fm-winner-players">
+        {winners.map((player) => (
+          <div key={player.id}>
+            <PlayerAvatar avatar={player.avatar} size="medium" />
+            <span>{player.nickname}</span>
+          </div>
+        ))}
+      </div>
     </motion.section>
   )
 }

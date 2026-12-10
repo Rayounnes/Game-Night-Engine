@@ -21,6 +21,8 @@ import {
   type RoomState,
   type StreetAnswerResult,
   type StreetScrambleRound,
+  type ViceFmAnswerResult,
+  type PublicViceFmRound,
   type VicePriceGuessResult,
 } from '../src/types.ts'
 import { emojiGangTopics, type EmojiGangClue } from './emojiGangTopics.ts'
@@ -29,6 +31,10 @@ import {
   type MostWantedRoundDefinition,
 } from './mostWantedRounds.ts'
 import { theHeistWords } from './theHeistWords.ts'
+import {
+  viceFmRounds,
+  type ViceFmRoundDefinition,
+} from './viceFmRounds.ts'
 import { quizQuestions } from './quizQuestions.ts'
 import {
   streetScrambleRounds,
@@ -60,6 +66,8 @@ const theHeistDurationMs = 60_000
 const theHeistTransitionMs = 4_000
 const theHeistTurns = 4
 const theHeistWordsPerTurn = 10
+const viceFmDurationMs = 60_000
+const viceFmTransitionMs = 5_000
 const firstEmojiTopic = emojiGangTopics.films!
 const placesEmojiTopic = emojiGangTopics.places!
 const peopleEmojiTopic = emojiGangTopics.people!
@@ -90,6 +98,7 @@ const state: RoomState = {
   vicePrice: createEmptyVicePriceState(),
   mostWanted: createEmptyMostWantedState(),
   theHeist: createEmptyTheHeistState(),
+  viceFm: createEmptyViceFmState(),
   updatedAt: Date.now(),
   serverNow: Date.now(),
 }
@@ -125,11 +134,17 @@ type StoredMostWantedAnswer = {
   responseMs: number
 }
 
+type StoredViceFmAnswer = {
+  answer: string
+  responseMs: number
+}
+
 const currentAnswers = new Map<string, StoredAnswer>()
 const currentEmojiAnswers = new Map<string, StoredEmojiAnswer>()
 const currentStreetAnswers = new Map<string, StoredStreetAnswer>()
 const currentVicePriceGuesses = new Map<string, StoredVicePriceGuess>()
 const currentMostWantedAnswers = new Map<string, StoredMostWantedAnswer>()
+const currentViceFmAnswers = new Map<string, StoredViceFmAnswer>()
 const playerQuizStats = new Map<string, PlayerQuizStats>()
 const resumeTokens = new Map<string, string>()
 const playerSocketIds = new Map<string, Set<string>>()
@@ -139,6 +154,7 @@ let streetScrambleTimer: ReturnType<typeof setTimeout> | undefined
 let vicePriceTimer: ReturnType<typeof setTimeout> | undefined
 let mostWantedTimer: ReturnType<typeof setTimeout> | undefined
 let theHeistTimer: ReturnType<typeof setTimeout> | undefined
+let viceFmTimer: ReturnType<typeof setTimeout> | undefined
 
 const hostApp = express()
 const guestApp = express()
@@ -196,6 +212,7 @@ hostApp.get('/{*path}', (_request, response) => {
 
 guestApp.use('/assets', express.static(join(distDirectory, 'assets')))
 guestApp.use('/most-wanted', express.static(join(distDirectory, 'most-wanted')))
+guestApp.use('/vice-fm', express.static(join(distDirectory, 'vice-fm')))
 guestApp.get('/', (_request, response) => response.redirect('/play'))
 guestApp.get('/play', (_request, response) => {
   response.sendFile(join(distDirectory, 'index.html'))
@@ -216,7 +233,8 @@ hostIo.on('connection', (socket) => {
       state.streetScramble.status !== 'idle' ||
       state.vicePrice.status !== 'idle' ||
       state.mostWanted.status !== 'idle' ||
-      state.theHeist.status !== 'idle'
+      state.theHeist.status !== 'idle' ||
+      state.viceFm.status !== 'idle'
     ) return
     updateState({ roomOpen })
   })
@@ -229,7 +247,8 @@ hostIo.on('connection', (socket) => {
       state.streetScramble.status !== 'idle' ||
       state.vicePrice.status !== 'idle' ||
       state.mostWanted.status !== 'idle' ||
-      state.theHeist.status !== 'idle'
+      state.theHeist.status !== 'idle' ||
+      state.viceFm.status !== 'idle'
     ) return
     const player = state.players.find((candidate) => candidate.id === playerId)
     if (!player) return
@@ -239,6 +258,7 @@ hostIo.on('connection', (socket) => {
     currentStreetAnswers.delete(playerId)
     currentVicePriceGuesses.delete(playerId)
     currentMostWantedAnswers.delete(playerId)
+    currentViceFmAnswers.delete(playerId)
     playerQuizStats.delete(playerId)
     resumeTokens.delete(playerId)
     playerSocketIds.delete(playerId)
@@ -278,6 +298,11 @@ hostIo.on('connection', (socket) => {
   socket.on('host:heist-end-turn', endTheHeistTurn)
   socket.on('host:heist-next', nextTheHeistTurn)
   socket.on('host:heist-finish', finishTheHeist)
+  socket.on('host:fm-start', startViceFm)
+  socket.on('host:fm-reveal', revealViceFm)
+  socket.on('host:fm-next', nextViceFmRound)
+  socket.on('host:fm-scoreboard', showViceFmScoreboard)
+  socket.on('host:fm-winner', showViceFmWinner)
 })
 
 function registerPlayerSocket(io: Server) {
@@ -338,6 +363,7 @@ function registerPlayerSocket(io: Server) {
           currentVicePriceGuess: getCurrentVicePriceGuess(joinedPlayerId),
           currentMostWantedAnswer: getCurrentMostWantedAnswer(joinedPlayerId),
           currentHeistSecret: getCurrentHeistSecret(joinedPlayerId),
+          currentViceFmAnswer: getCurrentViceFmAnswer(joinedPlayerId),
           state: publicState(),
         })
       },
@@ -380,6 +406,14 @@ function registerPlayerSocket(io: Server) {
       (answer: unknown, acknowledge: (result: MostWantedAnswerResult) => void) => {
         if (typeof acknowledge !== 'function') return
         acknowledge(recordMostWantedAnswer(joinedPlayerId, answer))
+      },
+    )
+
+    socket.on(
+      'player:fm-answer',
+      (answer: unknown, acknowledge: (result: ViceFmAnswerResult) => void) => {
+        if (typeof acknowledge !== 'function') return
+        acknowledge(recordViceFmAnswer(joinedPlayerId, answer))
       },
     )
 
@@ -543,6 +577,7 @@ function formTeams() {
   state.vicePrice = createEmptyVicePriceState()
   state.mostWanted = createEmptyMostWantedState()
   state.theHeist = createEmptyTheHeistState()
+  state.viceFm = createEmptyViceFmState()
   updateState()
 }
 
@@ -553,11 +588,13 @@ function resetQuiz() {
   clearVicePriceTimer()
   clearMostWantedTimer()
   clearTheHeistTimer()
+  clearViceFmTimer()
   currentAnswers.clear()
   currentEmojiAnswers.clear()
   currentStreetAnswers.clear()
   currentVicePriceGuesses.clear()
   currentMostWantedAnswers.clear()
+  currentViceFmAnswers.clear()
   playerQuizStats.clear()
   for (const player of state.players) {
     player.quizScore = 0
@@ -584,6 +621,7 @@ function resetQuiz() {
   state.vicePrice = createEmptyVicePriceState()
   state.mostWanted = createEmptyMostWantedState()
   state.theHeist = createEmptyTheHeistState()
+  state.viceFm = createEmptyViceFmState()
   updateState()
 }
 
@@ -1781,6 +1819,229 @@ function clearTheHeistTimer() {
   theHeistTimer = undefined
 }
 
+function createEmptyViceFmState(completed = false): RoomState['viceFm'] {
+  return {
+    status: 'idle',
+    runId: null,
+    completed,
+    roundIndex: 0,
+    totalRounds: viceFmRounds.length,
+    round: null,
+    startedAt: null,
+    durationMs: viceFmDurationMs,
+    answerCount: 0,
+    revealedTitle: null,
+    revealedArtist: null,
+    revealAudioUrl: null,
+    results: [],
+    winnerTeam: null,
+  }
+}
+
+function startViceFm() {
+  const teamsReady =
+    state.players.length === 8 &&
+    state.players.every((player) => player.team && player.connected)
+  if (
+    state.quiz.status !== 'teams' ||
+    state.emojiGang.status !== 'idle' ||
+    !state.emojiGang.playedTopics.includes('memes') ||
+    state.viceFm.status !== 'idle' ||
+    state.viceFm.completed ||
+    !teamsReady
+  ) return
+
+  clearViceFmTimer()
+  currentViceFmAnswers.clear()
+  state.showView = 'game'
+  state.viceFm = {
+    ...createEmptyViceFmState(),
+    status: 'transition',
+    runId: randomUUID(),
+    startedAt: Date.now(),
+    durationMs: viceFmTransitionMs,
+  }
+  updateState()
+  viceFmTimer = setTimeout(() => openViceFmRound(0), viceFmTransitionMs)
+}
+
+function openViceFmRound(index: number) {
+  const round = viceFmRounds[index]
+  if (!round) return
+
+  clearViceFmTimer()
+  currentViceFmAnswers.clear()
+  state.viceFm = {
+    ...state.viceFm,
+    status: 'round',
+    roundIndex: index,
+    round: toPublicViceFmRound(round),
+    startedAt: Date.now(),
+    durationMs: viceFmDurationMs,
+    answerCount: 0,
+    revealedTitle: null,
+    revealedArtist: null,
+    revealAudioUrl: null,
+    results: [],
+    winnerTeam: null,
+  }
+  updateState()
+  viceFmTimer = setTimeout(revealViceFm, viceFmDurationMs)
+}
+
+function recordViceFmAnswer(
+  playerId: string | undefined,
+  rawAnswer: unknown,
+): ViceFmAnswerResult {
+  const player = playerId
+    ? state.players.find((candidate) => candidate.id === playerId)
+    : undefined
+  if (!player || !player.team) return { ok: false, error: 'Joueur inconnu.' }
+  if (typeof rawAnswer !== 'string') return { ok: false, error: 'Réponse invalide.' }
+
+  const answer = rawAnswer.trim()
+  if (answer.length < 1 || answer.length > 80) {
+    return { ok: false, error: 'Entre une réponse de 1 à 80 caractères.' }
+  }
+  if (!normalizeAnswer(answer)) {
+    return { ok: false, error: 'Entre au moins une lettre ou un chiffre.' }
+  }
+
+  const existingAnswer = currentViceFmAnswers.get(player.id)
+  if (state.viceFm.round && existingAnswer) {
+    return { ok: true, answer: existingAnswer.answer }
+  }
+  if (
+    state.viceFm.status !== 'round' ||
+    !state.viceFm.round ||
+    !state.viceFm.startedAt
+  ) {
+    return { ok: false, error: 'Aucune chanson active.' }
+  }
+
+  const responseMs = Date.now() - state.viceFm.startedAt
+  if (responseMs > state.viceFm.durationMs) {
+    return { ok: false, error: 'Le temps est écoulé.' }
+  }
+
+  currentViceFmAnswers.set(player.id, {
+    answer,
+    responseMs: Math.max(0, responseMs),
+  })
+  state.viceFm.answerCount = currentViceFmAnswers.size
+  updateState()
+  maybeRevealViceFmWhenEveryoneAnswered()
+  return { ok: true, answer }
+}
+
+function revealViceFm() {
+  if (state.viceFm.status !== 'round') return
+  const round = viceFmRounds[state.viceFm.roundIndex]
+  if (!round) return
+
+  clearViceFmTimer()
+  const acceptedAnswers = new Set(round.acceptedAnswers.map(normalizeAnswer))
+  const results = state.players.map((player) => {
+    const submitted = currentViceFmAnswers.get(player.id)
+    if (!submitted || !acceptedAnswers.has(normalizeAnswer(submitted.answer))) {
+      return { playerId: player.id, points: 0 }
+    }
+
+    const remainingRatio = Math.max(
+      0,
+      1 - submitted.responseMs / state.viceFm.durationMs,
+    )
+    const points = (100 + Math.round(50 * remainingRatio)) * round.multiplier
+    player.teamScore += points
+    return { playerId: player.id, points }
+  })
+
+  state.viceFm.status = 'reveal'
+  state.viceFm.startedAt = null
+  state.viceFm.answerCount = currentViceFmAnswers.size
+  state.viceFm.revealedTitle = round.title
+  state.viceFm.revealedArtist = round.artist
+  state.viceFm.revealAudioUrl = round.revealAudioUrl
+  state.viceFm.results = results
+  updateState()
+}
+
+function nextViceFmRound() {
+  if (state.viceFm.status !== 'reveal') return
+  const nextIndex = state.viceFm.roundIndex + 1
+  if (nextIndex >= state.viceFm.totalRounds) {
+    showViceFmScoreboard()
+    return
+  }
+  openViceFmRound(nextIndex)
+}
+
+function showViceFmScoreboard() {
+  if (
+    state.viceFm.status !== 'reveal' ||
+    state.viceFm.roundIndex !== state.viceFm.totalRounds - 1
+  ) return
+  state.viceFm.status = 'scoreboard'
+  state.viceFm.round = null
+  state.viceFm.startedAt = null
+  state.viceFm.revealAudioUrl = null
+  updateState()
+}
+
+function showViceFmWinner() {
+  if (state.viceFm.status !== 'scoreboard') return
+  const viceScore = getTeamScoreById('pink')
+  const cityScore = getTeamScoreById('cyan')
+  state.viceFm.status = 'winner'
+  state.viceFm.completed = true
+  state.viceFm.winnerTeam = viceScore === cityScore
+    ? 'tie'
+    : viceScore > cityScore ? 'pink' : 'cyan'
+  updateState()
+}
+
+function maybeRevealViceFmWhenEveryoneAnswered() {
+  if (state.viceFm.status !== 'round') return
+  if (
+    state.players.length === 8 &&
+    state.players.every((player) => currentViceFmAnswers.has(player.id))
+  ) {
+    revealViceFm()
+  }
+}
+
+function getCurrentViceFmAnswer(playerId: string) {
+  if (!state.viceFm.round) return null
+  const answer = currentViceFmAnswers.get(playerId)
+  if (!answer) return null
+  return {
+    roundId: state.viceFm.round.id,
+    answer: answer.answer,
+  }
+}
+
+function toPublicViceFmRound(round: ViceFmRoundDefinition): PublicViceFmRound {
+  return {
+    id: round.publicId,
+    modeLabel: round.modeLabel,
+    prompt: round.prompt,
+    clueText: round.clueText,
+    audioUrl: round.audioUrl,
+    multiplier: round.multiplier,
+  }
+}
+
+function getTeamScoreById(team: 'pink' | 'cyan'): number {
+  return state.players
+    .filter((player) => player.team === team)
+    .reduce((total, player) => total + player.teamScore, 0)
+}
+
+function clearViceFmTimer() {
+  if (viceFmTimer) clearTimeout(viceFmTimer)
+  viceFmTimer = undefined
+}
+
 function maybeRevealWhenEveryoneAnswered() {
   if (state.quiz.status !== 'question') return
   if (
@@ -1960,6 +2221,11 @@ function publicState(): RoomState {
       ...state.theHeist,
       secretWord: null,
       wordOutcomes: [...state.theHeist.wordOutcomes],
+    },
+    viceFm: {
+      ...state.viceFm,
+      round: state.viceFm.round ? { ...state.viceFm.round } : null,
+      results: state.viceFm.results.map((result) => ({ ...result })),
     },
   }
 }

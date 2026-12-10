@@ -10,6 +10,7 @@ export function HostPage() {
   const vicePrice = state.vicePrice
   const mostWanted = state.mostWanted
   const theHeist = state.theHeist
+  const viceFm = state.viceFm
   const remainingMs = useCountdown(
     quiz.startedAt,
     quiz.durationMs,
@@ -52,12 +53,20 @@ export function HostPage() {
     state.serverNow,
   )
   const heistSeconds = Math.ceil(heistRemainingMs / 1000)
+  const fmRemainingMs = useCountdown(
+    viceFm.startedAt,
+    viceFm.durationMs,
+    viceFm.status === 'transition' || viceFm.status === 'round',
+    state.serverNow,
+  )
+  const fmSeconds = Math.ceil(fmRemainingMs / 1000)
   const finalQuestion = quiz.questionIndex === quiz.totalQuestions - 1
   const finalEmojiClue = emojiGang.clueIndex === emojiGang.totalClues - 1
   const finalStreetRound = streetScramble.roundIndex === streetScramble.totalRounds - 1
   const finalPriceRound = vicePrice.roundIndex === vicePrice.totalRounds - 1
   const finalWantedRound = mostWanted.roundIndex === mostWanted.totalRounds - 1
   const finalHeistTurn = theHeist.turnIndex === theHeist.totalTurns - 1
+  const finalFmRound = viceFm.roundIndex === viceFm.totalRounds - 1
   const connectedPlayers = state.players.filter((player) => player.connected).length
   const canStart = state.players.length === 8 && connectedPlayers === 8
   const heistClueGiver = state.players.find(
@@ -97,7 +106,8 @@ export function HostPage() {
                 streetScramble.status !== 'idle' ||
                 vicePrice.status !== 'idle' ||
                 mostWanted.status !== 'idle' ||
-                theHeist.status !== 'idle'
+                theHeist.status !== 'idle' ||
+                viceFm.status !== 'idle'
               }
               onClick={() => socket.emit('host:set-room-open', !state.roomOpen)}
               type="button"
@@ -108,7 +118,7 @@ export function HostPage() {
           <dl className="room-details">
             <div><dt>Adresse joueurs</dt><dd>{state.guestUrl || 'Chargement…'}</dd></div>
             <div><dt>Joueurs</dt><dd>{state.players.length}/8</dd></div>
-            <div><dt>Étape</dt><dd>{showLabel(quiz.status, emojiGang.status, streetScramble.status, vicePrice.status, mostWanted.status, theHeist.status)}</dd></div>
+            <div><dt>Étape</dt><dd>{showLabel(quiz.status, emojiGang.status, streetScramble.status, vicePrice.status, mostWanted.status, theHeist.status, viceFm.status)}</dd></div>
           </dl>
           <a className="secondary-button" href="/screen" target="_blank">Ouvrir le grand écran</a>
         </article>
@@ -136,7 +146,8 @@ export function HostPage() {
                   streetScramble.status === 'idle' &&
                   vicePrice.status === 'idle' &&
                   mostWanted.status === 'idle' &&
-                  theHeist.status === 'idle' && (
+                  theHeist.status === 'idle' &&
+                  viceFm.status === 'idle' && (
                   <button
                     aria-label={`Retirer ${player.nickname}`}
                     onClick={() => socket.emit('host:remove-player', player.id)}
@@ -586,6 +597,81 @@ export function HostPage() {
             <p className="host-note">The Heist terminé. Les scores sont conservés.</p>
           )}
         </article>
+        <article className="host-panel fm-control-panel">
+          <div className="panel-title-row">
+            <h2>Vice FM</h2>
+            <span>
+              {viceFm.status === 'transition' || viceFm.status === 'round'
+                ? `${fmSeconds}s`
+                : viceFmLabel(viceFm.status)}
+            </span>
+          </div>
+
+          {quiz.status === 'teams' &&
+            emojiGang.playedTopics.includes('memes') &&
+            viceFm.status === 'idle' &&
+            !viceFm.completed && (
+            <>
+              <p className="host-note">Dix pistes. Soixante secondes. La finale vaut double.</p>
+              <button
+                className="primary-button host-main-action"
+                disabled={connectedPlayers !== 8}
+                onClick={() => socket.emit('host:fm-start')}
+                type="button"
+              >
+                Démarrer Vice FM
+              </button>
+            </>
+          )}
+
+          {viceFm.status === 'transition' && (
+            <p className="host-note">La station démarre dans {fmSeconds}s.</p>
+          )}
+
+          {(viceFm.status === 'round' || viceFm.status === 'reveal') && viceFm.round && (
+            <>
+              <div className="host-question-summary">
+                <span>PISTE {viceFm.roundIndex + 1}/{viceFm.totalRounds} · {viceFm.round.modeLabel.toUpperCase()}</span>
+                <strong>
+                  {viceFm.status === 'reveal'
+                    ? `${viceFm.revealedTitle} · ${viceFm.revealedArtist}`
+                    : viceFm.round.prompt}
+                </strong>
+                <small>{viceFm.answerCount}/{state.players.length} réponses</small>
+              </div>
+              {viceFm.status === 'round' ? (
+                <button className="danger-button host-main-action" onClick={() => socket.emit('host:fm-reveal')} type="button">
+                  Révéler la chanson
+                </button>
+              ) : finalFmRound ? (
+                <button className="primary-button host-main-action" onClick={() => socket.emit('host:fm-scoreboard')} type="button">
+                  Afficher les scores finaux
+                </button>
+              ) : (
+                <button className="primary-button host-main-action" onClick={() => socket.emit('host:fm-next')} type="button">
+                  Piste suivante
+                </button>
+              )}
+            </>
+          )}
+
+          {viceFm.status === 'scoreboard' && (
+            <>
+              <p className="host-note">Les scores finaux sont affichés.</p>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:fm-winner')} type="button">
+                Révéler l'équipe gagnante
+              </button>
+            </>
+          )}
+
+          {viceFm.status === 'winner' && (
+            <p className="host-note">
+              {viceFm.winnerTeam === 'tie'
+                ? 'Égalité finale.'
+                : `Équipe ${viceFm.winnerTeam === 'pink' ? 'Vice' : 'City'} gagne la soirée.`}
+            </p>
+          )}
+        </article>
       </section>
     </main>
   )
@@ -598,12 +684,26 @@ function showLabel(
   priceStatus: string,
   wantedStatus: string,
   heistStatus: string,
+  fmStatus: string,
 ): string {
+  if (fmStatus !== 'idle') return `Vice FM · ${viceFmLabel(fmStatus)}`
   if (heistStatus !== 'idle') return `The Heist · ${theHeistLabel(heistStatus)}`
   if (wantedStatus !== 'idle') return `Most Wanted · ${mostWantedLabel(wantedStatus)}`
   if (priceStatus !== 'idle') return `Vice Price · ${vicePriceLabel(priceStatus)}`
   if (streetStatus !== 'idle') return `Street Scramble · ${streetScrambleLabel(streetStatus)}`
   return emojiStatus === 'idle' ? quizLabel(quizStatus) : `Emoji Gang · ${emojiGangLabel(emojiStatus)}`
+}
+
+function viceFmLabel(status: string): string {
+  switch (status) {
+    case 'idle': return 'Prêt'
+    case 'transition': return 'Jingle'
+    case 'round': return 'Piste active'
+    case 'reveal': return 'Réponse affichée'
+    case 'scoreboard': return 'Scores finaux'
+    case 'winner': return 'Gagnants'
+    default: return status
+  }
 }
 
 function theHeistLabel(status: string): string {
