@@ -77,13 +77,16 @@ export type ViceFmStatus =
   | 'reveal'
   | 'scoreboard'
   | 'winner'
-export type VicePriceIconId =
-  | 'coffee'
-  | 'headphones'
-  | 'gamepad'
-  | 'watch'
-  | 'ship-wheel'
-  | 'car'
+export const VICE_PRICE_ICONS = [
+  'coffee',
+  'headphones',
+  'gamepad',
+  'watch',
+  'ship-wheel',
+  'car',
+] as const
+
+export type VicePriceIconId = (typeof VICE_PRICE_ICONS)[number]
 
 export type Player = {
   id: string

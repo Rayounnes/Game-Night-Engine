@@ -11,7 +11,7 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { EMOJI_GANG_ICONS } from '../src/types.ts'
+import { EMOJI_GANG_ICONS, VICE_PRICE_ICONS } from '../src/types.ts'
 import { emojiGangTopics } from './emojiGangTopics.ts'
 import { mostWantedRounds } from './mostWantedRounds.ts'
 import { quizQuestions } from './quizQuestions.ts'
@@ -222,6 +222,18 @@ export function getPublicShowSettings(): PublicShowSettings {
   }
 }
 
+export type LocalMediaLibrary = {
+  mostWanted: string[]
+  viceFm: string[]
+}
+
+export function listLocalMedia(): LocalMediaLibrary {
+  return {
+    mostWanted: listMediaDirectory('most-wanted', /\.(?:jpe?g|png|webp|gif)$/i),
+    viceFm: listMediaDirectory('vice-fm', /\.(?:mp3|m4a|wav|aac)$/i),
+  }
+}
+
 export function getDefaultShowConfig(): ShowConfig {
   return structuredClone(defaultShowConfig)
 }
@@ -362,6 +374,9 @@ export function validateShowConfig(value: unknown): string[] {
     validateText(round.publicId, `${path}.publicId`, 1, 100, list)
     validateText(round.name, `${path}.name`, 1, 160, list)
     validateText(round.detail, `${path}.detail`, 1, 300, list)
+    if (!VICE_PRICE_ICONS.some((allowed) => allowed === round.icon)) {
+      list.push(`${path}.icon contient une icône inconnue.`)
+    }
     validateInteger(round.priceCents, `${path}.priceCents`, 1, 1_000_000_000, list)
   })
 
@@ -467,6 +482,15 @@ function listBackups(): string[] {
 
 function backupTimestamp(filename: string): number {
   return Number(filename.match(/^show-\d+-(\d+)-/)?.[1] ?? 0)
+}
+
+function listMediaDirectory(directory: string, pattern: RegExp): string[] {
+  const mediaDirectory = join(__dirname, '..', 'public', directory)
+  if (!existsSync(mediaDirectory)) return []
+  return readdirSync(mediaDirectory)
+    .filter((filename) => pattern.test(filename))
+    .sort((left, right) => left.localeCompare(right, 'fr'))
+    .map((filename) => `/${directory}/${filename}`)
 }
 
 function ensureDirectories() {

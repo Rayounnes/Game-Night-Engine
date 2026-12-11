@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, Check, Copy, Plus, RotateCcw, Save, Settings2, Trash2, X } from 'lucide-react'
 import { io, type Socket } from 'socket.io-client'
-import { EMOJI_GANG_ICONS } from '../types'
+import { EMOJI_GANG_ICONS, VICE_PRICE_ICONS } from '../types'
 
 const segmentLabels: Record<string, string> = {
   quiz: 'Vice Quiz',
@@ -58,6 +58,15 @@ const emojiIconLabels: Record<string, string> = {
   users: 'Couple',
 }
 
+const priceIconLabels: Record<string, string> = {
+  coffee: 'Café',
+  headphones: 'Casque audio',
+  gamepad: 'Console',
+  watch: 'Montre',
+  'ship-wheel': 'Jet-ski',
+  car: 'Voiture',
+}
+
 const scoreLabels: Record<string, string> = {
   base: 'Points de base',
   speedBonus: 'Bonus de vitesse',
@@ -71,6 +80,8 @@ type AdminConfig = Record<string, any>
 type AdminResult =
   | { ok: true; config: AdminConfig }
   | { ok: false; errors: string[] }
+type AdminMedia = { mostWanted: string[]; viceFm: string[] }
+type AdminMediaResult = { ok: true; media: AdminMedia } | { ok: false; errors: string[] }
 
 export function AdminPage() {
   const socket = useMemo<Socket>(
@@ -84,6 +95,7 @@ export function AdminPage() {
   const [errors, setErrors] = useState<string[]>([])
   const [notice, setNotice] = useState('')
   const [saving, setSaving] = useState(false)
+  const [media, setMedia] = useState<AdminMedia>({ mostWanted: [], viceFm: [] })
 
   useEffect(() => {
     const onConnect = () => {
@@ -91,6 +103,9 @@ export function AdminPage() {
       socket.emit('admin:get-config', (result: AdminResult) => {
         if (result.ok) loadConfig(result.config)
         else setErrors(result.errors)
+      })
+      socket.emit('admin:get-media', (result: AdminMediaResult) => {
+        if (result.ok) setMedia(result.media)
       })
     }
     const onDisconnect = () => setConnected(false)
@@ -309,6 +324,96 @@ export function AdminPage() {
   function updateStreetRound(index: number, field: string, value: unknown) {
     updateConfig((draft) => {
       draft.games.street.rounds[index][field] = value
+    })
+  }
+
+  function addPriceRound() {
+    updateConfig((draft) => {
+      const id = crypto.randomUUID()
+      draft.games.price.rounds.push({
+        id: `price-${id}`,
+        publicId: `price-public-${id}`,
+        name: 'Nouveau produit',
+        detail: 'Description du produit',
+        icon: 'coffee',
+        priceCents: 1000,
+      })
+    })
+  }
+
+  function duplicatePriceRound(index: number) {
+    updateConfig((draft) => {
+      const rounds = draft.games.price.rounds
+      const copy = structuredClone(rounds[index])
+      const id = crypto.randomUUID()
+      copy.id = `price-${id}`
+      copy.publicId = `price-public-${id}`
+      rounds.splice(index + 1, 0, copy)
+    })
+  }
+
+  function removePriceRound(index: number) {
+    updateConfig((draft) => {
+      if (draft.games.price.rounds.length > 1) draft.games.price.rounds.splice(index, 1)
+    })
+  }
+
+  function movePriceRound(index: number, offset: -1 | 1) {
+    updateConfig((draft) => moveItem(draft.games.price.rounds, index, offset))
+  }
+
+  function updatePriceRound(index: number, field: string, value: unknown) {
+    updateConfig((draft) => {
+      draft.games.price.rounds[index][field] = value
+    })
+  }
+
+  function addWantedRound() {
+    const alteredImage = media.mostWanted.find((path) => path.includes('-altered'))
+      ?? media.mostWanted[0]
+    const originalImage = media.mostWanted.find((path) => path.includes('-original'))
+      ?? media.mostWanted[0]
+    if (!alteredImage || !originalImage) {
+      setErrors(['Ajoute d’abord des images locales dans public/most-wanted.'])
+      return
+    }
+    updateConfig((draft) => {
+      const id = crypto.randomUUID()
+      draft.games.wanted.rounds.push({
+        id: `wanted-${id}`,
+        publicId: `wanted-public-${id}`,
+        alteredImage,
+        originalImage,
+        answer: 'Nouvelle personne',
+        acceptedAnswers: ['nouvelle personne'],
+      })
+    })
+  }
+
+  function duplicateWantedRound(index: number) {
+    updateConfig((draft) => {
+      const rounds = draft.games.wanted.rounds
+      const copy = structuredClone(rounds[index])
+      const id = crypto.randomUUID()
+      copy.id = `wanted-${id}`
+      copy.publicId = `wanted-public-${id}`
+      rounds.splice(index + 1, 0, copy)
+    })
+  }
+
+  function removeWantedRound(index: number) {
+    updateConfig((draft) => {
+      if (draft.games.wanted.rounds.length > 1) draft.games.wanted.rounds.splice(index, 1)
+    })
+  }
+
+  function moveWantedRound(index: number, offset: -1 | 1) {
+    updateConfig((draft) => moveItem(draft.games.wanted.rounds, index, offset))
+  }
+
+  function updateWantedRound(index: number, field: string, value: unknown) {
+    updateConfig((draft) => {
+      draft.games.wanted.rounds[index][field] = value
     })
   }
 
@@ -595,9 +700,69 @@ export function AdminPage() {
         </div>
       </section>
 
+      <section className="admin-section">
+        <div className="admin-section-heading">
+          <div><span>07</span><h2>Produits Vice Price</h2></div>
+          <button className="primary-button admin-add-question" onClick={addPriceRound} type="button"><Plus size={17} /> Ajouter un produit</button>
+        </div>
+        <div className="admin-price-list">
+          {config.games.price.rounds.map((round: AdminConfig, roundIndex: number) => (
+            <article className="admin-price-card" key={round.id}>
+              <div className="admin-question-toolbar">
+                <strong>Produit {roundIndex + 1}</strong>
+                <div>
+                  <button aria-label="Monter" disabled={roundIndex === 0} onClick={() => movePriceRound(roundIndex, -1)} type="button"><ArrowUp /></button>
+                  <button aria-label="Descendre" disabled={roundIndex === config.games.price.rounds.length - 1} onClick={() => movePriceRound(roundIndex, 1)} type="button"><ArrowDown /></button>
+                  <button aria-label="Dupliquer" onClick={() => duplicatePriceRound(roundIndex)} type="button"><Copy /></button>
+                  <button aria-label="Supprimer" disabled={config.games.price.rounds.length <= 1} onClick={() => removePriceRound(roundIndex)} type="button"><Trash2 /></button>
+                </div>
+              </div>
+              <div className="admin-price-fields">
+                <label><span>Produit</span><input maxLength={160} value={round.name} onChange={(event) => updatePriceRound(roundIndex, 'name', event.target.value)} /></label>
+                <label><span>Prix réel</span><div className="admin-price-input"><input min="0.01" max="10000000" step="0.01" type="number" value={round.priceCents / 100} onChange={(event) => updatePriceRound(roundIndex, 'priceCents', Math.round(Number(event.target.value) * 100))} /><em>€</em></div></label>
+                <label className="admin-wide-field"><span>Description</span><input maxLength={300} value={round.detail} onChange={(event) => updatePriceRound(roundIndex, 'detail', event.target.value)} /></label>
+                <label className="admin-wide-field"><span>Icône</span><select value={round.icon} onChange={(event) => updatePriceRound(roundIndex, 'icon', event.target.value)}>{VICE_PRICE_ICONS.map((icon) => <option key={icon} value={icon}>{priceIconLabels[icon] ?? icon}</option>)}</select></label>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="admin-section">
+        <div className="admin-section-heading">
+          <div><span>08</span><h2>Photos Most Wanted</h2></div>
+          <button className="primary-button admin-add-question" disabled={media.mostWanted.length === 0} onClick={addWantedRound} type="button"><Plus size={17} /> Ajouter une personne</button>
+        </div>
+        <div className="admin-wanted-list">
+          {config.games.wanted.rounds.map((round: AdminConfig, roundIndex: number) => (
+            <article className="admin-wanted-card" key={round.id}>
+              <div className="admin-question-toolbar">
+                <strong>Personne {roundIndex + 1}</strong>
+                <div>
+                  <button aria-label="Monter" disabled={roundIndex === 0} onClick={() => moveWantedRound(roundIndex, -1)} type="button"><ArrowUp /></button>
+                  <button aria-label="Descendre" disabled={roundIndex === config.games.wanted.rounds.length - 1} onClick={() => moveWantedRound(roundIndex, 1)} type="button"><ArrowDown /></button>
+                  <button aria-label="Dupliquer" onClick={() => duplicateWantedRound(roundIndex)} type="button"><Copy /></button>
+                  <button aria-label="Supprimer" disabled={config.games.wanted.rounds.length <= 1} onClick={() => removeWantedRound(roundIndex)} type="button"><Trash2 /></button>
+                </div>
+              </div>
+              <div className="admin-wanted-preview">
+                <figure><img alt="Photo modifiée" src={round.alteredImage} /><figcaption>MODIFIÉE</figcaption></figure>
+                <figure><img alt="Photo originale" src={round.originalImage} /><figcaption>ORIGINALE</figcaption></figure>
+              </div>
+              <div className="admin-wanted-fields">
+                <label><span>Photo modifiée</span><select value={round.alteredImage} onChange={(event) => updateWantedRound(roundIndex, 'alteredImage', event.target.value)}>{media.mostWanted.map((path) => <option key={path} value={path}>{mediaLabel(path)}</option>)}</select></label>
+                <label><span>Photo originale</span><select value={round.originalImage} onChange={(event) => updateWantedRound(roundIndex, 'originalImage', event.target.value)}>{media.mostWanted.map((path) => <option key={path} value={path}>{mediaLabel(path)}</option>)}</select></label>
+                <label><span>Réponse affichée</span><input maxLength={200} value={round.answer} onChange={(event) => updateWantedRound(roundIndex, 'answer', event.target.value)} /></label>
+                <label><span>Réponses acceptées</span><textarea defaultValue={round.acceptedAnswers.join('\n')} onBlur={(event) => updateWantedRound(roundIndex, 'acceptedAnswers', parseAnswerLines(event.target.value))} /></label>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
       <section className="admin-section admin-advanced-section">
         <div className="admin-section-heading">
-          <div><span>07</span><h2>Contenu avancé</h2></div>
+          <div><span>09</span><h2>Contenu avancé</h2></div>
           <p>Questions, réponses, manches, mots, images et pistes audio.</p>
         </div>
         <details>
@@ -616,6 +781,10 @@ export function AdminPage() {
       </footer>
     </main>
   )
+}
+
+function mediaLabel(path: string): string {
+  return path.split('/').at(-1) ?? path
 }
 
 function moveItem(items: unknown[], index: number, offset: -1 | 1) {

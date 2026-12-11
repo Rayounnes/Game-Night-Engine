@@ -2056,6 +2056,33 @@
 .admin-street-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
 .admin-street-fields label:last-child { grid-column: 1 / -1; }
 
+.admin-price-list,
+.admin-wanted-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.admin-price-card,
+.admin-wanted-card { min-width: 0; padding: 16px; border-radius: 16px; background: rgba(255,255,255,.04); }
+.admin-price-fields,
+.admin-wanted-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+.admin-price-fields label,
+.admin-wanted-fields label { display: grid; gap: 6px; }
+.admin-price-fields span,
+.admin-wanted-fields span { color: #aab7cf; font-size: .7rem; font-weight: 900; letter-spacing: .05em; }
+.admin-price-fields input,
+.admin-price-fields select,
+.admin-wanted-fields input,
+.admin-wanted-fields select,
+.admin-wanted-fields textarea { width: 100%; min-height: 43px; border: 1px solid rgba(255,255,255,.13); border-radius: 10px; padding: 9px 11px; color: #fff; background: rgba(8,20,43,.5); font: inherit; }
+.admin-price-fields select,
+.admin-wanted-fields select { color-scheme: dark; }
+.admin-wanted-fields textarea { min-height: 78px; resize: vertical; }
+.admin-wide-field { grid-column: 1 / -1; }
+.admin-price-input { position: relative; }
+.admin-price-input input { padding-right: 38px; }
+.admin-price-input em { position: absolute; top: 50%; right: 13px; transform: translateY(-50%); color: var(--gold); font-style: normal; font-weight: 1000; }
+.admin-wanted-preview { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-bottom: 12px; }
+.admin-wanted-preview figure { height: 220px; position: relative; margin: 0; border-radius: 13px; background: rgba(8,20,43,.65); overflow: hidden; }
+.admin-wanted-preview img { width: 100%; height: 100%; display: block; object-fit: contain; }
+.admin-wanted-preview figcaption { position: absolute; left: 7px; bottom: 7px; padding: 5px 7px; border-radius: 999px; color: #fff; background: rgba(8,20,43,.78); font-size: .58rem; font-weight: 1000; letter-spacing: .1em; }
+
 .admin-advanced-section details { border-radius: 16px; background: rgba(4,10,28,.42); overflow: hidden; }
 .admin-advanced-section summary { display: flex; align-items: center; gap: 9px; padding: 16px; cursor: pointer; font-weight: 900; }
 .admin-advanced-section details > p { margin: 0; padding: 0 16px 12px; color: #95a3bd; }
@@ -2086,7 +2113,9 @@
   .admin-fields-grid,
   .admin-rules-grid { grid-template-columns: 1fr 1fr; }
   .admin-clue-list,
-  .admin-street-list { grid-template-columns: 1fr; }
+  .admin-street-list,
+  .admin-price-list,
+  .admin-wanted-list { grid-template-columns: 1fr; }
   .admin-section-heading { align-items: flex-start; flex-direction: column; }
 }
 
@@ -2103,8 +2132,12 @@
   .admin-fields-grid,
   .admin-rules-grid,
   .admin-topic-fields,
-  .admin-street-fields { grid-template-columns: 1fr; }
-  .admin-street-fields label:last-child { grid-column: auto; }
+  .admin-street-fields,
+  .admin-price-fields,
+  .admin-wanted-fields { grid-template-columns: 1fr; }
+  .admin-street-fields label:last-child,
+  .admin-wide-field { grid-column: auto; }
+  .admin-wanted-preview figure { height: 170px; }
   .admin-page { padding-inline: 14px; }
   .admin-toolbar { flex-wrap: wrap; }
   .admin-toolbar > strong { width: 100%; }

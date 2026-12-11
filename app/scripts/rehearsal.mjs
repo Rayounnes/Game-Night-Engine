@@ -82,6 +82,10 @@ try {
   await waitFor(() => admin.connected, 'admin connect')
   const loadedConfig = await acknowledgeOnly(admin, 'admin:get-config')
   if (!loadedConfig.ok) throw new Error('Admin config load failed')
+  const mediaResult = await acknowledgeOnly(admin, 'admin:get-media')
+  if (!mediaResult.ok || mediaResult.media.mostWanted.length < 16 || mediaResult.media.viceFm.length < 17) {
+    throw new Error('Admin media library failed')
+  }
   const editedConfig = structuredClone(loadedConfig.config)
   editedConfig.teams.pink.name = 'TEST VICE'
   editedConfig.games.quiz.name = 'BRAIN BATTLE'
@@ -107,6 +111,22 @@ try {
     answer: 'Test',
     acceptedAnswers: ['test'],
   })
+  editedConfig.games.price.rounds.push({
+    id: 'rehearsal-price-round',
+    publicId: 'rehearsal-price-public',
+    name: 'Produit test',
+    detail: 'Produit ajouté pendant la répétition',
+    icon: 'coffee',
+    priceCents: 1234,
+  })
+  editedConfig.games.wanted.rounds.push({
+    id: 'rehearsal-wanted-round',
+    publicId: 'rehearsal-wanted-public',
+    alteredImage: mediaResult.media.mostWanted.find((path) => path.includes('-altered')),
+    originalImage: mediaResult.media.mostWanted.find((path) => path.includes('-original')),
+    answer: 'Test',
+    acceptedAnswers: ['test'],
+  })
   const streetIndex = editedConfig.sequence.indexOf('street')
   const priceIndex = editedConfig.sequence.indexOf('price')
   ;[editedConfig.sequence[streetIndex], editedConfig.sequence[priceIndex]] = [
@@ -125,7 +145,9 @@ try {
       state.quiz.durationMs === 21_000 &&
       state.quiz.totalQuestions === 13 &&
       state.emojiGang.totalClues === 3 &&
-      state.streetScramble.totalRounds === 11,
+      state.streetScramble.totalRounds === 11 &&
+      state.vicePrice.totalRounds === 7 &&
+      state.mostWanted.totalRounds === 9,
     'admin config applied',
   )
   if (state.settings.sequence.indexOf('price') > state.settings.sequence.indexOf('street')) {
@@ -144,7 +166,9 @@ try {
       state.quiz.durationMs === 20_000 &&
       state.quiz.totalQuestions === 12 &&
       state.emojiGang.totalClues === 2 &&
-      state.streetScramble.totalRounds === 10,
+      state.streetScramble.totalRounds === 10 &&
+      state.vicePrice.totalRounds === 6 &&
+      state.mostWanted.totalRounds === 8,
     'admin config reset applied',
   )
   passed('admin save, validation, order, and reset')

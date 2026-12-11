@@ -30,6 +30,7 @@ import type { MostWantedRoundDefinition } from './mostWantedRounds.ts'
 import {
   getPublicShowSettings,
   getShowConfig,
+  listLocalMedia,
   resetShowConfig,
   saveShowConfig,
   type SegmentId,
@@ -233,6 +234,10 @@ hostIo.on('connection', (socket) => {
     socket.on('admin:get-config', (acknowledge: unknown) => {
       if (typeof acknowledge !== 'function' || !isTrustedAdminSocket(socket)) return
       acknowledge({ ok: true, config: structuredClone(showConfig) })
+    })
+    socket.on('admin:get-media', (acknowledge: unknown) => {
+      if (typeof acknowledge !== 'function' || !isTrustedAdminSocket(socket)) return
+      acknowledge({ ok: true, media: listLocalMedia() })
     })
     socket.on('admin:save-config', (request: unknown, acknowledge: unknown) => {
       if (typeof acknowledge !== 'function' || !isTrustedAdminSocket(socket)) return
