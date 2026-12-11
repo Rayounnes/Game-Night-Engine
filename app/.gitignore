@@ -13,6 +13,7 @@ dist-ssr
 data/show.json
 data/show.json.tmp
 data/backups/
+data/media/
 *.local
 
 # Editor directories and files

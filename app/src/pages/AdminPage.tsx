@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, Copy, Plus, RotateCcw, Save, Settings2, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, Copy, History, Image as ImageIcon, Music, Plus, RotateCcw, Save, Settings2, Trash2, Upload, X } from 'lucide-react'
 import { io, type Socket } from 'socket.io-client'
 import { EMOJI_GANG_ICONS, VICE_PRICE_ICONS } from '../types'
 
@@ -80,8 +80,13 @@ type AdminConfig = Record<string, any>
 type AdminResult =
   | { ok: true; config: AdminConfig }
   | { ok: false; errors: string[] }
-type AdminMedia = { mostWanted: string[]; viceFm: string[] }
+type AdminMedia = { mostWanted: string[]; viceFm: string[]; uploaded: string[] }
 type AdminMediaResult = { ok: true; media: AdminMedia } | { ok: false; errors: string[] }
+type AdminBackup = { id: string; revision: number; savedAt: number }
+type AdminHistoryResult = { ok: true; backups: AdminBackup[] } | { ok: false; errors: string[] }
+type AdminRestoreResult =
+  | { ok: true; config: AdminConfig; backups: AdminBackup[] }
+  | { ok: false; errors: string[] }
 
 export function AdminPage() {
   const socket = useMemo<Socket>(
@@ -95,7 +100,9 @@ export function AdminPage() {
   const [errors, setErrors] = useState<string[]>([])
   const [notice, setNotice] = useState('')
   const [saving, setSaving] = useState(false)
-  const [media, setMedia] = useState<AdminMedia>({ mostWanted: [], viceFm: [] })
+  const [media, setMedia] = useState<AdminMedia>({ mostWanted: [], viceFm: [], uploaded: [] })
+  const [backups, setBackups] = useState<AdminBackup[]>([])
+  const [uploading, setUploading] = useState(false)
 
   useEffect(() => {
     const onConnect = () => {
@@ -106,6 +113,9 @@ export function AdminPage() {
       })
       socket.emit('admin:get-media', (result: AdminMediaResult) => {
         if (result.ok) setMedia(result.media)
+      })
+      socket.emit('admin:get-history', (result: AdminHistoryResult) => {
+        if (result.ok) setBackups(result.backups)
       })
     }
     const onDisconnect = () => setConnected(false)
@@ -491,6 +501,77 @@ export function AdminPage() {
     })
   }
 
+  async function uploadFiles(kind: 'most-wanted' | 'vice-fm', files: File[]) {
+    if (files.length === 0 || uploading) return
+    setUploading(true)
+    setErrors([])
+    try {
+      for (const file of files) {
+        const maximum = kind === 'most-wanted' ? 10 * 1024 * 1024 : 25 * 1024 * 1024
+        if (file.size > maximum) {
+          throw new Error(`${file.name} dépasse ${kind === 'most-wanted' ? '10' : '25'} Mo.`)
+        }
+        const base64 = await fileToBase64(file)
+        const result = await new Promise<AdminMediaResult>((resolve, reject) => {
+          socket.timeout(60_000).emit(
+            'admin:upload-media',
+            { kind, filename: file.name, base64 },
+            (timeoutError: Error | null, response?: AdminMediaResult) => {
+              if (timeoutError || !response) reject(timeoutError ?? new Error('Aucune réponse.'))
+              else resolve(response)
+            },
+          )
+        })
+        if (!result.ok) throw new Error(result.errors.join(' '))
+        setMedia(result.media)
+      }
+      setNotice(`${files.length} fichier${files.length === 1 ? '' : 's'} importé${files.length === 1 ? '' : 's'} localement.`)
+    } catch (error) {
+      setErrors([String(error)])
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  function deleteMedia(path: string) {
+    if (config && configUsesMedia(config, path)) {
+      setErrors(['Ce fichier est encore utilisé par une manche du brouillon.'])
+      return
+    }
+    if (!window.confirm(`Supprimer définitivement ${mediaLabel(path)} ?`)) return
+    socket.emit('admin:delete-media', path, (result: AdminMediaResult) => {
+      if (!result.ok) {
+        setErrors(result.errors)
+        return
+      }
+      setMedia(result.media)
+      setNotice('Fichier local supprimé.')
+    })
+  }
+
+  function refreshHistory() {
+    socket.emit('admin:get-history', (result: AdminHistoryResult) => {
+      if (result.ok) setBackups(result.backups)
+    })
+  }
+
+  function restoreBackup(backup: AdminBackup) {
+    if (!savedConfig || !window.confirm(`Restaurer la révision ${backup.revision} ?`)) return
+    socket.emit(
+      'admin:restore-config',
+      { backupId: backup.id, expectedRevision: savedConfig.revision },
+      (result: AdminRestoreResult) => {
+        if (!result.ok) {
+          setErrors(result.errors)
+          return
+        }
+        loadConfig(result.config)
+        setBackups(result.backups)
+        setNotice(`Révision ${backup.revision} restaurée comme nouvelle version.`)
+      },
+    )
+  }
+
   function applyJson() {
     try {
       const parsed = JSON.parse(jsonText) as AdminConfig
@@ -516,6 +597,7 @@ export function AdminPage() {
           return
         }
         loadConfig(result.config)
+        refreshHistory()
         setNotice('Configuration enregistrée localement.')
       },
     )
@@ -537,6 +619,7 @@ export function AdminPage() {
     socket.emit('admin:reset-config', savedConfig.revision, (result: AdminResult) => {
       if (result.ok) {
         loadConfig(result.config)
+        refreshHistory()
         setNotice('Configuration d’origine restaurée.')
       } else {
         setErrors(result.errors)
@@ -899,9 +982,78 @@ export function AdminPage() {
         </div>
       </section>
 
+      <section className="admin-section">
+        <div className="admin-section-heading">
+          <div><span>11</span><h2>Bibliothèque locale</h2></div>
+          <p>Les fichiers restent sur ce Mac.</p>
+        </div>
+        <div className="admin-media-uploaders">
+          <label className={`admin-upload-box ${uploading ? 'is-busy' : ''}`}>
+            <ImageIcon aria-hidden="true" />
+            <strong>Importer des images</strong>
+            <span>JPG, PNG, WebP ou GIF · 10 Mo maximum</span>
+            <input accept="image/jpeg,image/png,image/webp,image/gif" disabled={uploading} multiple onChange={(event) => { void uploadFiles('most-wanted', [...(event.target.files ?? [])]); event.target.value = '' }} type="file" />
+            <b><Upload size={16} /> Choisir les fichiers</b>
+          </label>
+          <label className={`admin-upload-box ${uploading ? 'is-busy' : ''}`}>
+            <Music aria-hidden="true" />
+            <strong>Importer des sons</strong>
+            <span>MP3, M4A, WAV ou AAC · 25 Mo maximum</span>
+            <input accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,audio/aac" disabled={uploading} multiple onChange={(event) => { void uploadFiles('vice-fm', [...(event.target.files ?? [])]); event.target.value = '' }} type="file" />
+            <b><Upload size={16} /> Choisir les fichiers</b>
+          </label>
+        </div>
+        {uploading && <p className="admin-upload-status">Import local en cours…</p>}
+        <div className="admin-media-library">
+          <details open>
+            <summary>Images <span>{media.mostWanted.length}</span></summary>
+            <div className="admin-media-images">
+              {media.mostWanted.map((path) => (
+                <article key={path}>
+                  <img alt={mediaLabel(path)} src={path} />
+                  <span title={mediaLabel(path)}>{mediaLabel(path)}</span>
+                  {media.uploaded.includes(path) && <button aria-label="Supprimer" onClick={() => deleteMedia(path)} type="button"><Trash2 /></button>}
+                </article>
+              ))}
+            </div>
+          </details>
+          <details>
+            <summary>Sons <span>{media.viceFm.length}</span></summary>
+            <div className="admin-media-audio">
+              {media.viceFm.map((path) => (
+                <article key={path}>
+                  <span title={mediaLabel(path)}>{mediaLabel(path)}</span>
+                  <audio controls preload="none" src={path} />
+                  {media.uploaded.includes(path) && <button aria-label="Supprimer" onClick={() => deleteMedia(path)} type="button"><Trash2 /></button>}
+                </article>
+              ))}
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section className="admin-section">
+        <div className="admin-section-heading">
+          <div><span>12</span><h2>Versions sauvegardées</h2></div>
+          <button className="secondary-button admin-history-refresh" onClick={refreshHistory} type="button"><History size={17} /> Actualiser</button>
+        </div>
+        {backups.length === 0 ? (
+          <p className="admin-empty-history">Une version apparaîtra après la première sauvegarde.</p>
+        ) : (
+          <div className="admin-history-list">
+            {backups.slice(0, 20).map((backup) => (
+              <article key={backup.id}>
+                <div><strong>Révision {backup.revision}</strong><span>{formatBackupDate(backup.savedAt)}</span></div>
+                <button className="secondary-button" onClick={() => restoreBackup(backup)} type="button">Restaurer</button>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
       <section className="admin-section admin-advanced-section">
         <div className="admin-section-heading">
-          <div><span>11</span><h2>Contenu avancé</h2></div>
+          <div><span>13</span><h2>Contenu avancé</h2></div>
           <p>Questions, réponses, manches, mots, images et pistes audio.</p>
         </div>
         <details>
@@ -919,6 +1071,31 @@ export function AdminPage() {
         <p>Chaque sauvegarde crée une copie locale automatique.</p>
       </footer>
     </main>
+  )
+}
+
+async function fileToBase64(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const chunks: string[] = []
+  const chunkSize = 0x8000
+  for (let index = 0; index < bytes.length; index += chunkSize) {
+    chunks.push(String.fromCharCode(...bytes.subarray(index, index + chunkSize)))
+  }
+  return btoa(chunks.join(''))
+}
+
+function formatBackupDate(timestamp: number): string {
+  return new Intl.DateTimeFormat('fr-FR', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(timestamp))
+}
+
+function configUsesMedia(config: AdminConfig, path: string): boolean {
+  return config.games.wanted.rounds.some(
+    (round: AdminConfig) => round.alteredImage === path || round.originalImage === path,
+  ) || config.games.fm.rounds.some(
+    (round: AdminConfig) => round.audioUrl === path || round.revealAudioUrl === path,
   )
 }
 

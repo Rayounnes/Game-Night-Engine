@@ -120,6 +120,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const defaultDataDirectory = join(__dirname, '..', 'data')
 const dataDirectory = process.env.SHOW_CONFIG_DATA_DIR ?? defaultDataDirectory
 const backupDirectory = join(dataDirectory, 'backups')
+const uploadedMediaDirectory = join(dataDirectory, 'media')
 const configPath = join(dataDirectory, 'show.json')
 const tempPath = join(dataDirectory, 'show.json.tmp')
 const maxBackups = 50
@@ -225,12 +226,145 @@ export function getPublicShowSettings(): PublicShowSettings {
 export type LocalMediaLibrary = {
   mostWanted: string[]
   viceFm: string[]
+  uploaded: string[]
+}
+
+export type ConfigBackup = {
+  id: string
+  revision: number
+  savedAt: number
 }
 
 export function listLocalMedia(): LocalMediaLibrary {
+  const bundledImages = listMediaDirectory(
+    join(__dirname, '..', 'public'),
+    'most-wanted',
+    /\.(?:jpe?g|png|webp|gif)$/i,
+  )
+  const bundledAudio = listMediaDirectory(
+    join(__dirname, '..', 'public'),
+    'vice-fm',
+    /\.(?:mp3|m4a|wav|aac)$/i,
+  )
+  const uploadedImages = listMediaDirectory(
+    uploadedMediaDirectory,
+    'most-wanted',
+    /\.(?:jpe?g|png|webp|gif)$/i,
+  )
+  const uploadedAudio = listMediaDirectory(
+    uploadedMediaDirectory,
+    'vice-fm',
+    /\.(?:mp3|m4a|wav|aac)$/i,
+  )
   return {
-    mostWanted: listMediaDirectory('most-wanted', /\.(?:jpe?g|png|webp|gif)$/i),
-    viceFm: listMediaDirectory('vice-fm', /\.(?:mp3|m4a|wav|aac)$/i),
+    mostWanted: [...bundledImages, ...uploadedImages],
+    viceFm: [...bundledAudio, ...uploadedAudio],
+    uploaded: [...uploadedImages, ...uploadedAudio],
+  }
+}
+
+export function getUploadedMediaDirectory(kind: 'most-wanted' | 'vice-fm'): string {
+  return join(uploadedMediaDirectory, kind)
+}
+
+export function uploadLocalMedia(request: unknown):
+  | { ok: true; path: string; media: LocalMediaLibrary }
+  | { ok: false; errors: string[] } {
+  if (!isRecord(request)) return { ok: false, errors: ['Fichier invalide.'] }
+  const kind = request.kind
+  const filename = request.filename
+  const base64 = request.base64
+  if (kind !== 'most-wanted' && kind !== 'vice-fm') {
+    return { ok: false, errors: ['Type de média invalide.'] }
+  }
+  if (typeof filename !== 'string' || filename.length < 1 || filename.length > 180) {
+    return { ok: false, errors: ['Nom de fichier invalide.'] }
+  }
+  if (typeof base64 !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(base64)) {
+    return { ok: false, errors: ['Contenu du fichier invalide.'] }
+  }
+
+  const maxBytes = kind === 'most-wanted' ? 10 * 1024 * 1024 : 25 * 1024 * 1024
+  if (base64.length > Math.ceil(maxBytes * 4 / 3) + 4) {
+    return { ok: false, errors: [`Le fichier dépasse ${kind === 'most-wanted' ? '10' : '25'} Mo.`] }
+  }
+  const bytes = Buffer.from(base64, 'base64')
+  if (bytes.length < 8 || bytes.length > maxBytes) {
+    return { ok: false, errors: ['Taille de fichier invalide.'] }
+  }
+
+  const extension = kind === 'most-wanted'
+    ? detectImageExtension(bytes)
+    : detectAudioExtension(bytes)
+  if (!extension) {
+    return { ok: false, errors: [kind === 'most-wanted'
+      ? 'Format image refusé. Utilise JPG, PNG, WebP ou GIF.'
+      : 'Format audio refusé. Utilise MP3, M4A, WAV ou AAC.'] }
+  }
+
+  const baseName = filename
+    .replace(/\.[^.]+$/, '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60) || 'media'
+  const storedFilename = `${baseName}-${randomUUID().slice(0, 8)}.${extension}`
+  const directory = getUploadedMediaDirectory(kind)
+  mkdirSync(directory, { recursive: true, mode: 0o700 })
+  writeFileSync(join(directory, storedFilename), bytes, { mode: 0o600 })
+  const path = `/${kind}/${storedFilename}`
+  return { ok: true, path, media: listLocalMedia() }
+}
+
+export function deleteLocalMedia(path: unknown):
+  | { ok: true; media: LocalMediaLibrary }
+  | { ok: false; errors: string[] } {
+  if (typeof path !== 'string' || !/^\/(most-wanted|vice-fm)\/[\w.-]+$/.test(path)) {
+    return { ok: false, errors: ['Chemin média invalide.'] }
+  }
+  if (!listLocalMedia().uploaded.includes(path)) {
+    return { ok: false, errors: ['Seuls les fichiers importés peuvent être supprimés.'] }
+  }
+  if (isMediaReferenced(path)) {
+    return { ok: false, errors: ['Ce fichier est encore utilisé par une manche.'] }
+  }
+  const [, kind, filename] = path.split('/')
+  const filePath = join(getUploadedMediaDirectory(kind as 'most-wanted' | 'vice-fm'), filename)
+  if (!existsSync(filePath)) return { ok: false, errors: ['Fichier introuvable.'] }
+  unlinkSync(filePath)
+  return { ok: true, media: listLocalMedia() }
+}
+
+export function listShowConfigBackups(): ConfigBackup[] {
+  return listBackups()
+    .map((id) => {
+      const match = id.match(/^show-(\d+)-(\d+)-/)
+      return {
+        id,
+        revision: Number(match?.[1] ?? 0),
+        savedAt: Number(match?.[2] ?? 0),
+      }
+    })
+    .reverse()
+}
+
+export function restoreShowConfigBackup(
+  backupId: unknown,
+  expectedRevision: number,
+): { ok: true; config: ShowConfig } | { ok: false; errors: string[] } {
+  if (typeof backupId !== 'string' || !/^show-\d+-\d+-[a-f0-9]+\.json$/.test(backupId)) {
+    return { ok: false, errors: ['Version sauvegardée invalide.'] }
+  }
+  const backupPath = join(backupDirectory, backupId)
+  if (!existsSync(backupPath)) return { ok: false, errors: ['Version sauvegardée introuvable.'] }
+  try {
+    const candidate = JSON.parse(readFileSync(backupPath, 'utf8')) as ShowConfig
+    candidate.revision = expectedRevision
+    return saveShowConfig(candidate, expectedRevision)
+  } catch (error) {
+    return { ok: false, errors: [`Impossible de restaurer cette version : ${String(error)}`] }
   }
 }
 
@@ -471,9 +605,16 @@ function writeJsonAtomically(config: ShowConfig) {
 }
 
 function backupCurrentConfig() {
-  if (!existsSync(configPath)) return
   const filename = `show-${currentConfig.revision}-${Date.now()}-${randomUUID().slice(0, 8)}.json`
-  copyFileSync(configPath, join(backupDirectory, filename))
+  const backupPath = join(backupDirectory, filename)
+  if (existsSync(configPath)) {
+    copyFileSync(configPath, backupPath)
+  } else {
+    writeFileSync(backupPath, `${JSON.stringify(currentConfig, null, 2)}\n`, {
+      encoding: 'utf8',
+      mode: 0o600,
+    })
+  }
 }
 
 function pruneBackups() {
@@ -493,8 +634,8 @@ function backupTimestamp(filename: string): number {
   return Number(filename.match(/^show-\d+-(\d+)-/)?.[1] ?? 0)
 }
 
-function listMediaDirectory(directory: string, pattern: RegExp): string[] {
-  const mediaDirectory = join(__dirname, '..', 'public', directory)
+function listMediaDirectory(root: string, directory: string, pattern: RegExp): string[] {
+  const mediaDirectory = join(root, directory)
   if (!existsSync(mediaDirectory)) return []
   return readdirSync(mediaDirectory)
     .filter((filename) => pattern.test(filename))
@@ -502,8 +643,37 @@ function listMediaDirectory(directory: string, pattern: RegExp): string[] {
     .map((filename) => `/${directory}/${filename}`)
 }
 
+function detectImageExtension(bytes: Buffer): 'jpg' | 'png' | 'webp' | 'gif' | null {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg'
+  if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png'
+  const header = bytes.subarray(0, 12).toString('ascii')
+  if (header.startsWith('GIF87a') || header.startsWith('GIF89a')) return 'gif'
+  if (header.startsWith('RIFF') && header.slice(8, 12) === 'WEBP') return 'webp'
+  return null
+}
+
+function detectAudioExtension(bytes: Buffer): 'mp3' | 'm4a' | 'wav' | 'aac' | null {
+  const header = bytes.subarray(0, 12).toString('ascii')
+  if (header.startsWith('ID3')) return 'mp3'
+  if (bytes[0] === 0xff && (bytes[1]! & 0xf6) === 0xf0) return 'aac'
+  if (bytes[0] === 0xff && (bytes[1]! & 0xe0) === 0xe0) return 'mp3'
+  if (header.startsWith('RIFF') && header.slice(8, 12) === 'WAVE') return 'wav'
+  if (header.slice(4, 8) === 'ftyp') return 'm4a'
+  return null
+}
+
+function isMediaReferenced(path: string): boolean {
+  return currentConfig.games.wanted.rounds.some(
+    (round) => round.alteredImage === path || round.originalImage === path,
+  ) || currentConfig.games.fm.rounds.some(
+    (round) => round.audioUrl === path || round.revealAudioUrl === path,
+  )
+}
+
 function ensureDirectories() {
   mkdirSync(backupDirectory, { recursive: true, mode: 0o700 })
+  mkdirSync(getUploadedMediaDirectory('most-wanted'), { recursive: true, mode: 0o700 })
+  mkdirSync(getUploadedMediaDirectory('vice-fm'), { recursive: true, mode: 0o700 })
 }
 
 function validateTimedGame(
@@ -570,8 +740,12 @@ function validateMediaPath(value: unknown, path: string, directory: string, erro
     errors.push(`${path} doit pointer vers /${directory}/.`)
     return
   }
-  const mediaFile = join(__dirname, '..', 'public', value.slice(1))
-  if (!existsSync(mediaFile)) errors.push(`${path} pointe vers un fichier introuvable.`)
+  const relativePath = value.slice(1)
+  const bundledFile = join(__dirname, '..', 'public', relativePath)
+  const uploadedFile = join(uploadedMediaDirectory, relativePath)
+  if (!existsSync(bundledFile) && !existsSync(uploadedFile)) {
+    errors.push(`${path} pointe vers un fichier introuvable.`)
+  }
 }
 
 function validateUniqueIds(value: unknown, path: string, errors: string[]) {

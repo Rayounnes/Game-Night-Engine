@@ -28,11 +28,16 @@ import {
 import type { EmojiGangClue } from './emojiGangTopics.ts'
 import type { MostWantedRoundDefinition } from './mostWantedRounds.ts'
 import {
+  deleteLocalMedia,
   getPublicShowSettings,
   getShowConfig,
+  getUploadedMediaDirectory,
   listLocalMedia,
+  listShowConfigBackups,
   resetShowConfig,
+  restoreShowConfigBackup,
   saveShowConfig,
+  uploadLocalMedia,
   type SegmentId,
   type ShowConfig,
 } from './showConfig.ts'
@@ -188,6 +193,7 @@ const allowListedOrigin = (allowedOrigins: Set<string>) =>
 
 const hostIo = new Server(hostServer, {
   ...socketOptions,
+  maxHttpBufferSize: 36 * 1024 * 1024,
   allowRequest: allowListedOrigin(allowedHostOrigins),
 })
 const playerSocketOptions = {
@@ -209,12 +215,16 @@ guestApp.get('/health', (_request, response) => {
   response.type('text').send('VICE CITY BABY: connexion locale OK')
 })
 
+hostApp.use('/most-wanted', express.static(getUploadedMediaDirectory('most-wanted')))
+hostApp.use('/vice-fm', express.static(getUploadedMediaDirectory('vice-fm')))
 hostApp.use(express.static(distDirectory, { index: false }))
 hostApp.get('/{*path}', (_request, response) => {
   response.sendFile(join(distDirectory, 'index.html'))
 })
 
 guestApp.use('/assets', express.static(join(distDirectory, 'assets')))
+guestApp.use('/most-wanted', express.static(getUploadedMediaDirectory('most-wanted')))
+guestApp.use('/vice-fm', express.static(getUploadedMediaDirectory('vice-fm')))
 guestApp.use('/most-wanted', express.static(join(distDirectory, 'most-wanted')))
 guestApp.use('/vice-fm', express.static(join(distDirectory, 'vice-fm')))
 guestApp.get('/', (_request, response) => response.redirect('/play'))
@@ -238,6 +248,46 @@ hostIo.on('connection', (socket) => {
     socket.on('admin:get-media', (acknowledge: unknown) => {
       if (typeof acknowledge !== 'function' || !isTrustedAdminSocket(socket)) return
       acknowledge({ ok: true, media: listLocalMedia() })
+    })
+    socket.on('admin:upload-media', (request: unknown, acknowledge: unknown) => {
+      if (typeof acknowledge !== 'function' || !isTrustedAdminSocket(socket)) return
+      acknowledge(uploadLocalMedia(request))
+    })
+    socket.on('admin:delete-media', (path: unknown, acknowledge: unknown) => {
+      if (typeof acknowledge !== 'function' || !isTrustedAdminSocket(socket)) return
+      acknowledge(deleteLocalMedia(path))
+    })
+    socket.on('admin:get-history', (acknowledge: unknown) => {
+      if (typeof acknowledge !== 'function' || !isTrustedAdminSocket(socket)) return
+      acknowledge({ ok: true, backups: listShowConfigBackups() })
+    })
+    socket.on('admin:restore-config', (request: unknown, acknowledge: unknown) => {
+      if (typeof acknowledge !== 'function' || !isTrustedAdminSocket(socket)) return
+      if (!canEditShowConfiguration()) {
+        acknowledge({ ok: false, errors: ['Réinitialise la soirée avant de restaurer une version.'] })
+        return
+      }
+      if (!request || typeof request !== 'object') {
+        acknowledge({ ok: false, errors: ['Demande invalide.'] })
+        return
+      }
+      const payload = request as { backupId?: unknown; expectedRevision?: unknown }
+      if (!Number.isInteger(payload.expectedRevision)) {
+        acknowledge({ ok: false, errors: ['Révision invalide.'] })
+        return
+      }
+      const result = restoreShowConfigBackup(payload.backupId, Number(payload.expectedRevision))
+      if (!result.ok) {
+        acknowledge(result)
+        return
+      }
+      applyShowConfig(result.config)
+      updateState()
+      acknowledge({
+        ok: true,
+        config: structuredClone(showConfig),
+        backups: listShowConfigBackups(),
+      })
     })
     socket.on('admin:save-config', (request: unknown, acknowledge: unknown) => {
       if (typeof acknowledge !== 'function' || !isTrustedAdminSocket(socket)) return

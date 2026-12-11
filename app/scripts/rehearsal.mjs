@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -86,6 +86,25 @@ try {
   if (!mediaResult.ok || mediaResult.media.mostWanted.length < 16 || mediaResult.media.viceFm.length < 17) {
     throw new Error('Admin media library failed')
   }
+  const uploadedImage = await acknowledge(admin, 'admin:upload-media', {
+    kind: 'most-wanted',
+    filename: 'rehearsal-image.jpg',
+    base64: readFileSync(resolve(cwd, 'public/most-wanted/1-altered.jpg')).toString('base64'),
+  })
+  if (!uploadedImage.ok || !uploadedImage.media.uploaded.includes(uploadedImage.path)) {
+    throw new Error('Admin image import failed')
+  }
+  const uploadedAudio = await acknowledge(admin, 'admin:upload-media', {
+    kind: 'vice-fm',
+    filename: 'rehearsal-audio.mp3',
+    base64: readFileSync(resolve(cwd, 'public/vice-fm/track-06-clue.mp3')).toString('base64'),
+  })
+  if (!uploadedAudio.ok || !uploadedAudio.media.uploaded.includes(uploadedAudio.path)) {
+    throw new Error('Admin audio import failed')
+  }
+  const imageResponse = await fetch(`${hostUrl}${uploadedImage.path}`)
+  const audioResponse = await fetch(`${hostUrl}${uploadedAudio.path}`)
+  if (!imageResponse.ok || !audioResponse.ok) throw new Error('Imported media serving failed')
   const editedConfig = structuredClone(loadedConfig.config)
   editedConfig.teams.pink.name = 'TEST VICE'
   editedConfig.games.quiz.name = 'BRAIN BATTLE'
@@ -122,7 +141,7 @@ try {
   editedConfig.games.wanted.rounds.push({
     id: 'rehearsal-wanted-round',
     publicId: 'rehearsal-wanted-public',
-    alteredImage: mediaResult.media.mostWanted.find((path) => path.includes('-altered')),
+    alteredImage: uploadedImage.path,
     originalImage: mediaResult.media.mostWanted.find((path) => path.includes('-original')),
     answer: 'Test',
     acceptedAnswers: ['test'],
@@ -134,7 +153,7 @@ try {
     modeLabel: 'Test',
     prompt: 'Trouve le test.',
     clueText: 'Indice de répétition',
-    audioUrl: null,
+    audioUrl: uploadedAudio.path,
     revealAudioUrl: null,
     title: 'Test',
     artist: 'Répétition',
@@ -171,12 +190,29 @@ try {
   if (state.settings.sequence.indexOf('price') > state.settings.sequence.indexOf('street')) {
     throw new Error('Admin sequence reorder failed')
   }
-  const resetConfig = await acknowledge(
+  const blockedImageDelete = await acknowledge(
     admin,
-    'admin:reset-config',
-    savedConfig.config.revision,
+    'admin:delete-media',
+    uploadedImage.path,
   )
-  if (!resetConfig.ok) throw new Error('Admin config reset failed')
+  const blockedAudioDelete = await acknowledge(
+    admin,
+    'admin:delete-media',
+    uploadedAudio.path,
+  )
+  if (blockedImageDelete.ok || blockedAudioDelete.ok) {
+    throw new Error('Referenced media deletion was not blocked')
+  }
+  const history = await acknowledgeOnly(admin, 'admin:get-history')
+  if (!history.ok || !history.backups.some((backup) => backup.revision === 1)) {
+    throw new Error('Admin configuration history failed')
+  }
+  const originalBackup = history.backups.find((backup) => backup.revision === 1)
+  const restoredConfig = await acknowledge(admin, 'admin:restore-config', {
+    backupId: originalBackup.id,
+    expectedRevision: savedConfig.config.revision,
+  })
+  if (!restoredConfig.ok) throw new Error('Admin config restore failed')
   await waitFor(
     () => state.settings.teams.pink.name === 'VICE' &&
       state.settings.gameNames.quiz === 'Vice Quiz' &&
@@ -190,7 +226,10 @@ try {
       state.viceFm.totalRounds === 10,
     'admin config reset applied',
   )
-  passed('admin save, validation, order, and reset')
+  const deletedImage = await acknowledge(admin, 'admin:delete-media', uploadedImage.path)
+  const deletedAudio = await acknowledge(admin, 'admin:delete-media', uploadedAudio.path)
+  if (!deletedImage.ok || !deletedAudio.ok) throw new Error('Imported media cleanup failed')
+  passed('admin save, media, history, order, and restore')
 
   const players = []
   const playerIds = []
