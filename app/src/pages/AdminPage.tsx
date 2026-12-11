@@ -84,7 +84,12 @@ type AdminConfig = Record<string, any>
 type AdminResult =
   | { ok: true; config: AdminConfig }
   | { ok: false; errors: string[] }
-type AdminMedia = { mostWanted: string[]; viceFm: string[]; uploaded: string[] }
+type AdminMedia = {
+  mostWanted: string[]
+  vicePrice: string[]
+  viceFm: string[]
+  uploaded: string[]
+}
 type AdminMediaResult = { ok: true; media: AdminMedia } | { ok: false; errors: string[] }
 type AdminBackup = { id: string; revision: number; savedAt: number }
 type AdminHistoryResult = { ok: true; backups: AdminBackup[] } | { ok: false; errors: string[] }
@@ -104,7 +109,12 @@ export function AdminPage() {
   const [errors, setErrors] = useState<string[]>([])
   const [notice, setNotice] = useState('')
   const [saving, setSaving] = useState(false)
-  const [media, setMedia] = useState<AdminMedia>({ mostWanted: [], viceFm: [], uploaded: [] })
+  const [media, setMedia] = useState<AdminMedia>({
+    mostWanted: [],
+    vicePrice: [],
+    viceFm: [],
+    uploaded: [],
+  })
   const [backups, setBackups] = useState<AdminBackup[]>([])
   const [uploading, setUploading] = useState(false)
 
@@ -349,6 +359,7 @@ export function AdminPage() {
         publicId: `price-public-${id}`,
         name: 'Nouveau produit',
         detail: 'Description du produit',
+        image: null,
         icon: 'coffee',
         priceCents: 1000,
       })
@@ -590,15 +601,19 @@ export function AdminPage() {
     })
   }
 
-  async function uploadFiles(kind: 'most-wanted' | 'vice-fm', files: File[]) {
+  async function uploadFiles(
+    kind: 'most-wanted' | 'vice-price' | 'vice-fm',
+    files: File[],
+  ) {
     if (files.length === 0 || uploading) return
     setUploading(true)
     setErrors([])
     try {
       for (const file of files) {
-        const maximum = kind === 'most-wanted' ? 10 * 1024 * 1024 : 25 * 1024 * 1024
+        const imageKind = kind === 'most-wanted' || kind === 'vice-price'
+        const maximum = imageKind ? 10 * 1024 * 1024 : 25 * 1024 * 1024
         if (file.size > maximum) {
-          throw new Error(`${file.name} dépasse ${kind === 'most-wanted' ? '10' : '25'} Mo.`)
+          throw new Error(`${file.name} dépasse ${imageKind ? '10' : '25'} Mo.`)
         }
         const base64 = await fileToBase64(file)
         const result = await new Promise<AdminMediaResult>((resolve, reject) => {
@@ -971,11 +986,17 @@ export function AdminPage() {
                   <button aria-label="Supprimer" disabled={config.games.price.rounds.length <= 1} onClick={() => removePriceRound(roundIndex)} type="button"><Trash2 /></button>
                 </div>
               </div>
+              {round.image && (
+                <div className="admin-price-preview">
+                  <img alt={round.name} src={round.image} />
+                </div>
+              )}
               <div className="admin-price-fields">
                 <label><span>Produit</span><input maxLength={160} value={round.name} onChange={(event) => updatePriceRound(roundIndex, 'name', event.target.value)} /></label>
                 <label><span>Prix réel</span><div className="admin-price-input"><input min="0.01" max="10000000" step="0.01" type="number" value={round.priceCents / 100} onChange={(event) => updatePriceRound(roundIndex, 'priceCents', Math.round(Number(event.target.value) * 100))} /><em>€</em></div></label>
                 <label className="admin-wide-field"><span>Description</span><input maxLength={300} value={round.detail} onChange={(event) => updatePriceRound(roundIndex, 'detail', event.target.value)} /></label>
-                <label className="admin-wide-field"><span>Icône</span><select value={round.icon} onChange={(event) => updatePriceRound(roundIndex, 'icon', event.target.value)}>{VICE_PRICE_ICONS.map((icon) => <option key={icon} value={icon}>{priceIconLabels[icon] ?? icon}</option>)}</select></label>
+                <label className="admin-wide-field"><span>Photo du produit</span><select value={round.image ?? ''} onChange={(event) => updatePriceRound(roundIndex, 'image', event.target.value || null)}><option value="">Aucune photo · utiliser l’icône</option>{media.vicePrice.map((path) => <option key={path} value={path}>{mediaLabel(path)}</option>)}</select></label>
+                <label className="admin-wide-field"><span>Icône de secours</span><select value={round.icon} onChange={(event) => updatePriceRound(roundIndex, 'icon', event.target.value)}>{VICE_PRICE_ICONS.map((icon) => <option key={icon} value={icon}>{priceIconLabels[icon] ?? icon}</option>)}</select></label>
               </div>
             </article>
           ))}
@@ -1143,9 +1164,16 @@ export function AdminPage() {
         <div className="admin-media-uploaders">
           <label className={`admin-upload-box ${uploading ? 'is-busy' : ''}`}>
             <ImageIcon aria-hidden="true" />
-            <strong>Importer des images</strong>
-            <span>JPG, PNG, WebP ou GIF · 10 Mo maximum</span>
+            <strong>Importer des portraits</strong>
+            <span>Most Wanted et Vice Focus · 10 Mo maximum</span>
             <input accept="image/jpeg,image/png,image/webp,image/gif" disabled={uploading} multiple onChange={(event) => { void uploadFiles('most-wanted', [...(event.target.files ?? [])]); event.target.value = '' }} type="file" />
+            <b><Upload size={16} /> Choisir les fichiers</b>
+          </label>
+          <label className={`admin-upload-box ${uploading ? 'is-busy' : ''}`}>
+            <ImageIcon aria-hidden="true" />
+            <strong>Importer des produits</strong>
+            <span>Photos Vice Price · 10 Mo maximum</span>
+            <input accept="image/jpeg,image/png,image/webp,image/gif" disabled={uploading} multiple onChange={(event) => { void uploadFiles('vice-price', [...(event.target.files ?? [])]); event.target.value = '' }} type="file" />
             <b><Upload size={16} /> Choisir les fichiers</b>
           </label>
           <label className={`admin-upload-box ${uploading ? 'is-busy' : ''}`}>
@@ -1162,6 +1190,18 @@ export function AdminPage() {
             <summary>Images <span>{media.mostWanted.length}</span></summary>
             <div className="admin-media-images">
               {media.mostWanted.map((path) => (
+                <article key={path}>
+                  <img alt={mediaLabel(path)} src={path} />
+                  <span title={mediaLabel(path)}>{mediaLabel(path)}</span>
+                  {media.uploaded.includes(path) && <button aria-label="Supprimer" onClick={() => deleteMedia(path)} type="button"><Trash2 /></button>}
+                </article>
+              ))}
+            </div>
+          </details>
+          <details open>
+            <summary>Produits Vice Price <span>{media.vicePrice.length}</span></summary>
+            <div className="admin-media-images">
+              {media.vicePrice.map((path) => (
                 <article key={path}>
                   <img alt={mediaLabel(path)} src={path} />
                   <span title={mediaLabel(path)}>{mediaLabel(path)}</span>
@@ -1245,7 +1285,9 @@ function formatBackupDate(timestamp: number): string {
 }
 
 function configUsesMedia(config: AdminConfig, path: string): boolean {
-  return config.games.wanted.rounds.some(
+  return config.games.price.rounds.some(
+    (round: AdminConfig) => round.image === path,
+  ) || config.games.wanted.rounds.some(
     (round: AdminConfig) => round.alteredImage === path || round.originalImage === path,
   ) || config.games.focus.rounds.some(
     (round: AdminConfig) => round.image === path,

@@ -182,6 +182,7 @@ export type PublicVicePriceRound = {
   id: string
   name: string
   detail: string
+  image: string | null
   icon: VicePriceIconId
 }
 

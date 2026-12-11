@@ -239,6 +239,7 @@ guestApp.get('/health', (_request, response) => {
 })
 
 hostApp.use('/most-wanted', express.static(getUploadedMediaDirectory('most-wanted')))
+hostApp.use('/vice-price', express.static(getUploadedMediaDirectory('vice-price')))
 hostApp.use('/vice-fm', express.static(getUploadedMediaDirectory('vice-fm')))
 hostApp.use(express.static(distDirectory, { index: false }))
 hostApp.get('/{*path}', (_request, response) => {
@@ -247,8 +248,10 @@ hostApp.get('/{*path}', (_request, response) => {
 
 guestApp.use('/assets', express.static(join(distDirectory, 'assets')))
 guestApp.use('/most-wanted', express.static(getUploadedMediaDirectory('most-wanted')))
+guestApp.use('/vice-price', express.static(getUploadedMediaDirectory('vice-price')))
 guestApp.use('/vice-fm', express.static(getUploadedMediaDirectory('vice-fm')))
 guestApp.use('/most-wanted', express.static(join(distDirectory, 'most-wanted')))
+guestApp.use('/vice-price', express.static(join(distDirectory, 'vice-price')))
 guestApp.use('/vice-fm', express.static(join(distDirectory, 'vice-fm')))
 guestApp.get('/', (_request, response) => response.redirect('/play'))
 guestApp.get('/play', (_request, response) => {
@@ -1582,6 +1585,7 @@ function toPublicVicePriceRound(
     id: round.publicId,
     name: round.name,
     detail: round.detail,
+    image: round.image,
     icon: round.icon,
   }
 }

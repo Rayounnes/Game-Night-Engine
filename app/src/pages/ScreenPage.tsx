@@ -1007,7 +1007,11 @@ function VicePriceScreen({ state }: { state: RoomState }) {
       </div>
 
       <div className="vice-price-product">
-        <VicePriceIcon icon={price.round.icon} />
+        {price.round.image ? (
+          <img className="vice-price-product-image" src={price.round.image} alt={price.round.name} />
+        ) : (
+          <VicePriceIcon icon={price.round.icon} />
+        )}
         <div>
           <h1>{price.round.name}</h1>
           <p>{price.round.detail}</p>

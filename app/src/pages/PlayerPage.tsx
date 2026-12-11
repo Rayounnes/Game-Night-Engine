@@ -1857,7 +1857,11 @@ function VicePricePhone({
         >
           {price.status === 'reveal' ? <Check aria-hidden="true" /> : Math.ceil(remainingMs / 1000)}
         </div>
-        {price.round && <VicePriceIcon icon={price.round.icon} />}
+        {price.round && (price.round.image ? (
+          <img className="vice-price-phone-image" src={price.round.image} alt={price.round.name} />
+        ) : (
+          <VicePriceIcon icon={price.round.icon} />
+        ))}
         <p className="eyebrow">{state.settings.gameNames.price.toUpperCase()}</p>
         <h1 className="vice-price-phone-title">{price.round?.name}</h1>
         <p className="vice-price-phone-detail">{price.round?.detail}</p>

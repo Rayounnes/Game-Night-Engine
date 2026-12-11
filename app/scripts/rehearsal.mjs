@@ -94,6 +94,15 @@ try {
   if (!uploadedImage.ok || !uploadedImage.media.uploaded.includes(uploadedImage.path)) {
     throw new Error('Admin image import failed')
   }
+  const uploadedProductImage = await acknowledge(admin, 'admin:upload-media', {
+    kind: 'vice-price',
+    filename: 'rehearsal-product.jpg',
+    base64: readFileSync(resolve(cwd, 'public/most-wanted/1-original.jpg')).toString('base64'),
+  })
+  if (!uploadedProductImage.ok ||
+    !uploadedProductImage.media.vicePrice.includes(uploadedProductImage.path)) {
+    throw new Error('Admin product image import failed')
+  }
   const uploadedAudio = await acknowledge(admin, 'admin:upload-media', {
     kind: 'vice-fm',
     filename: 'rehearsal-audio.mp3',
@@ -103,8 +112,11 @@ try {
     throw new Error('Admin audio import failed')
   }
   const imageResponse = await fetch(`${hostUrl}${uploadedImage.path}`)
+  const productImageResponse = await fetch(`${hostUrl}${uploadedProductImage.path}`)
   const audioResponse = await fetch(`${hostUrl}${uploadedAudio.path}`)
-  if (!imageResponse.ok || !audioResponse.ok) throw new Error('Imported media serving failed')
+  if (!imageResponse.ok || !productImageResponse.ok || !audioResponse.ok) {
+    throw new Error('Imported media serving failed')
+  }
   const editedConfig = structuredClone(loadedConfig.config)
   editedConfig.teams.pink.name = 'TEST VICE'
   editedConfig.games.quiz.name = 'BRAIN BATTLE'
@@ -135,6 +147,7 @@ try {
     publicId: 'rehearsal-price-public',
     name: 'Produit test',
     detail: 'Produit ajouté pendant la répétition',
+    image: uploadedProductImage.path,
     icon: 'coffee',
     priceCents: 1234,
   })
@@ -211,12 +224,17 @@ try {
     'admin:delete-media',
     uploadedImage.path,
   )
+  const blockedProductImageDelete = await acknowledge(
+    admin,
+    'admin:delete-media',
+    uploadedProductImage.path,
+  )
   const blockedAudioDelete = await acknowledge(
     admin,
     'admin:delete-media',
     uploadedAudio.path,
   )
-  if (blockedImageDelete.ok || blockedAudioDelete.ok) {
+  if (blockedImageDelete.ok || blockedProductImageDelete.ok || blockedAudioDelete.ok) {
     throw new Error('Referenced media deletion was not blocked')
   }
   const history = await acknowledgeOnly(admin, 'admin:get-history')
@@ -245,8 +263,15 @@ try {
     'admin config reset applied',
   )
   const deletedImage = await acknowledge(admin, 'admin:delete-media', uploadedImage.path)
+  const deletedProductImage = await acknowledge(
+    admin,
+    'admin:delete-media',
+    uploadedProductImage.path,
+  )
   const deletedAudio = await acknowledge(admin, 'admin:delete-media', uploadedAudio.path)
-  if (!deletedImage.ok || !deletedAudio.ok) throw new Error('Imported media cleanup failed')
+  if (!deletedImage.ok || !deletedProductImage.ok || !deletedAudio.ok) {
+    throw new Error('Imported media cleanup failed')
+  }
   passed('admin save, media, history, order, and restore')
 
   const players = []

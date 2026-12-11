@@ -263,6 +263,7 @@ export function getPublicShowSettings(): PublicShowSettings {
 
 export type LocalMediaLibrary = {
   mostWanted: string[]
+  vicePrice: string[]
   viceFm: string[]
   uploaded: string[]
 }
@@ -279,6 +280,11 @@ export function listLocalMedia(): LocalMediaLibrary {
     'most-wanted',
     /\.(?:jpe?g|png|webp|gif)$/i,
   )
+  const bundledProductImages = listMediaDirectory(
+    join(__dirname, '..', 'public'),
+    'vice-price',
+    /\.(?:jpe?g|png|webp|gif)$/i,
+  )
   const bundledAudio = listMediaDirectory(
     join(__dirname, '..', 'public'),
     'vice-fm',
@@ -289,6 +295,11 @@ export function listLocalMedia(): LocalMediaLibrary {
     'most-wanted',
     /\.(?:jpe?g|png|webp|gif)$/i,
   )
+  const uploadedProductImages = listMediaDirectory(
+    uploadedMediaDirectory,
+    'vice-price',
+    /\.(?:jpe?g|png|webp|gif)$/i,
+  )
   const uploadedAudio = listMediaDirectory(
     uploadedMediaDirectory,
     'vice-fm',
@@ -296,12 +307,13 @@ export function listLocalMedia(): LocalMediaLibrary {
   )
   return {
     mostWanted: [...bundledImages, ...uploadedImages],
+    vicePrice: [...bundledProductImages, ...uploadedProductImages],
     viceFm: [...bundledAudio, ...uploadedAudio],
-    uploaded: [...uploadedImages, ...uploadedAudio],
+    uploaded: [...uploadedImages, ...uploadedProductImages, ...uploadedAudio],
   }
 }
 
-export function getUploadedMediaDirectory(kind: 'most-wanted' | 'vice-fm'): string {
+export function getUploadedMediaDirectory(kind: 'most-wanted' | 'vice-price' | 'vice-fm'): string {
   return join(uploadedMediaDirectory, kind)
 }
 
@@ -312,7 +324,7 @@ export function uploadLocalMedia(request: unknown):
   const kind = request.kind
   const filename = request.filename
   const base64 = request.base64
-  if (kind !== 'most-wanted' && kind !== 'vice-fm') {
+  if (kind !== 'most-wanted' && kind !== 'vice-price' && kind !== 'vice-fm') {
     return { ok: false, errors: ['Type de média invalide.'] }
   }
   if (typeof filename !== 'string' || filename.length < 1 || filename.length > 180) {
@@ -322,20 +334,21 @@ export function uploadLocalMedia(request: unknown):
     return { ok: false, errors: ['Contenu du fichier invalide.'] }
   }
 
-  const maxBytes = kind === 'most-wanted' ? 10 * 1024 * 1024 : 25 * 1024 * 1024
+  const imageKind = kind === 'most-wanted' || kind === 'vice-price'
+  const maxBytes = imageKind ? 10 * 1024 * 1024 : 25 * 1024 * 1024
   if (base64.length > Math.ceil(maxBytes * 4 / 3) + 4) {
-    return { ok: false, errors: [`Le fichier dépasse ${kind === 'most-wanted' ? '10' : '25'} Mo.`] }
+    return { ok: false, errors: [`Le fichier dépasse ${imageKind ? '10' : '25'} Mo.`] }
   }
   const bytes = Buffer.from(base64, 'base64')
   if (bytes.length < 8 || bytes.length > maxBytes) {
     return { ok: false, errors: ['Taille de fichier invalide.'] }
   }
 
-  const extension = kind === 'most-wanted'
+  const extension = imageKind
     ? detectImageExtension(bytes)
     : detectAudioExtension(bytes)
   if (!extension) {
-    return { ok: false, errors: [kind === 'most-wanted'
+    return { ok: false, errors: [imageKind
       ? 'Format image refusé. Utilise JPG, PNG, WebP ou GIF.'
       : 'Format audio refusé. Utilise MP3, M4A, WAV ou AAC.'] }
   }
@@ -359,7 +372,7 @@ export function uploadLocalMedia(request: unknown):
 export function deleteLocalMedia(path: unknown):
   | { ok: true; media: LocalMediaLibrary }
   | { ok: false; errors: string[] } {
-  if (typeof path !== 'string' || !/^\/(most-wanted|vice-fm)\/[\w.-]+$/.test(path)) {
+  if (typeof path !== 'string' || !/^\/(most-wanted|vice-price|vice-fm)\/[\w.-]+$/.test(path)) {
     return { ok: false, errors: ['Chemin média invalide.'] }
   }
   if (!listLocalMedia().uploaded.includes(path)) {
@@ -369,7 +382,10 @@ export function deleteLocalMedia(path: unknown):
     return { ok: false, errors: ['Ce fichier est encore utilisé par une manche.'] }
   }
   const [, kind, filename] = path.split('/')
-  const filePath = join(getUploadedMediaDirectory(kind as 'most-wanted' | 'vice-fm'), filename)
+  const filePath = join(
+    getUploadedMediaDirectory(kind as 'most-wanted' | 'vice-price' | 'vice-fm'),
+    filename,
+  )
   if (!existsSync(filePath)) return { ok: false, errors: ['Fichier introuvable.'] }
   unlinkSync(filePath)
   return { ok: true, media: listLocalMedia() }
@@ -548,6 +564,9 @@ export function validateShowConfig(value: unknown): string[] {
     validateText(round.publicId, `${path}.publicId`, 1, 100, list)
     validateText(round.name, `${path}.name`, 1, 160, list)
     validateText(round.detail, `${path}.detail`, 1, 300, list)
+    if (round.image !== null) {
+      validateMediaPath(round.image, `${path}.image`, 'vice-price', list)
+    }
     if (!VICE_PRICE_ICONS.some((allowed) => allowed === round.icon)) {
       list.push(`${path}.icon contient une icône inconnue.`)
     }
@@ -647,6 +666,11 @@ function migrateShowConfig(value: unknown): unknown {
   const migrated = structuredClone(value)
   if (!isRecord(migrated.games.bar)) migrated.games.bar = structuredClone(defaultShowConfig.games.bar)
   if (!isRecord(migrated.games.focus)) migrated.games.focus = structuredClone(defaultShowConfig.games.focus)
+  if (isRecord(migrated.games.price) && Array.isArray(migrated.games.price.rounds)) {
+    for (const round of migrated.games.price.rounds) {
+      if (isRecord(round) && !('image' in round)) round.image = null
+    }
+  }
   if (Array.isArray(migrated.sequence)) {
     if (!migrated.sequence.includes('bar')) {
       const priceIndex = migrated.sequence.indexOf('price')
@@ -748,7 +772,9 @@ function detectAudioExtension(bytes: Buffer): 'mp3' | 'm4a' | 'wav' | 'aac' | nu
 }
 
 function isMediaReferenced(path: string): boolean {
-  return currentConfig.games.wanted.rounds.some(
+  return currentConfig.games.price.rounds.some(
+    (round) => round.image === path,
+  ) || currentConfig.games.wanted.rounds.some(
     (round) => round.alteredImage === path || round.originalImage === path,
   ) || currentConfig.games.focus.rounds.some(
     (round) => round.image === path,
@@ -760,6 +786,7 @@ function isMediaReferenced(path: string): boolean {
 function ensureDirectories() {
   mkdirSync(backupDirectory, { recursive: true, mode: 0o700 })
   mkdirSync(getUploadedMediaDirectory('most-wanted'), { recursive: true, mode: 0o700 })
+  mkdirSync(getUploadedMediaDirectory('vice-price'), { recursive: true, mode: 0o700 })
   mkdirSync(getUploadedMediaDirectory('vice-fm'), { recursive: true, mode: 0o700 })
 }
 
