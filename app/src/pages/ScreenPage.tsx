@@ -95,7 +95,39 @@ export function ScreenPage() {
           <LobbyScreen key="lobby" state={state} />
         )}
       </AnimatePresence>
+      <AnimatePresence>
+        {state.buzzer.status !== 'idle' && <BuzzerScreenOverlay state={state} />}
+      </AnimatePresence>
     </main>
+  )
+}
+
+function BuzzerScreenOverlay({ state }: { state: RoomState }) {
+  const buzzer = state.buzzer
+  const buzzedPlayer = state.players.find((player) => player.id === buzzer.buzzedPlayerId)
+  const winner = state.players.find((player) => player.id === buzzer.winnerPlayerId)
+  const activePlayer = winner ?? buzzedPlayer
+
+  return (
+    <motion.section className={`buzzer-screen-overlay buzzer-${buzzer.status}`} initial={{ opacity: 0, scale: 1.08 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: .94 }}>
+      <div className="buzzer-screen-pulse" aria-hidden="true" />
+      {buzzer.status === 'open' ? (
+        <>
+          <BellRing aria-hidden="true" />
+          <p className="eyebrow">BUZZERS ACTIVÉS</p>
+          <h1>À vos téléphones.</h1>
+          <p>Le premier joueur garde la main.</p>
+        </>
+      ) : (
+        <>
+          {winner ? <Trophy aria-hidden="true" /> : <BellRing aria-hidden="true" />}
+          <p className="eyebrow">{winner ? 'BONNE RÉPONSE' : 'PREMIER BUZZ'}</p>
+          {activePlayer && <PlayerAvatar avatar={activePlayer.avatar} size="large" />}
+          <h1>{activePlayer?.nickname}</h1>
+          {winner ? <strong>+{buzzer.pointsAwarded} POINTS</strong> : <p>Donne ta réponse.</p>}
+        </>
+      )}
+    </motion.section>
   )
 }
 

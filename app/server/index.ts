@@ -10,6 +10,7 @@ import {
   type AnswerResult,
   type BarChoice,
   type BarVoteResult,
+  type BuzzerBuzzResult,
   type EmojiAnswerResult,
   type FocusBuzzResult,
   type EmojiGangTopicId,
@@ -102,6 +103,7 @@ const state: RoomState = {
     currentSegment: showConfig.sequence[0]!,
   },
   players: [],
+  buzzer: createEmptyBuzzerState(),
   quiz: {
     status: 'idle',
     runId: null,
@@ -363,6 +365,7 @@ hostIo.on('connection', (socket) => {
   socket.on('host:set-room-open', (roomOpen: unknown) => {
     if (
       typeof roomOpen !== 'boolean' ||
+      state.buzzer.status !== 'idle' ||
       state.quiz.status !== 'idle' ||
       state.emojiGang.status !== 'idle' ||
       state.streetScramble.status !== 'idle' ||
@@ -379,6 +382,7 @@ hostIo.on('connection', (socket) => {
   socket.on('host:remove-player', (playerId: unknown) => {
     if (
       typeof playerId !== 'string' ||
+      state.buzzer.status !== 'idle' ||
       state.quiz.status !== 'idle' ||
       state.emojiGang.status !== 'idle' ||
       state.streetScramble.status !== 'idle' ||
@@ -405,6 +409,10 @@ hostIo.on('connection', (socket) => {
     updateState()
   })
 
+  socket.on('host:buzzer-open', openBuzzer)
+  socket.on('host:buzzer-wrong', resolveBuzzerWrong)
+  socket.on('host:buzzer-correct', resolveBuzzerCorrect)
+  socket.on('host:buzzer-close', closeBuzzer)
   socket.on('host:quiz-start', startQuiz)
   socket.on('host:quiz-reveal', revealQuiz)
   socket.on('host:quiz-next', nextQuizQuestion)
@@ -523,6 +531,14 @@ function registerPlayerSocket(io: Server) {
     )
 
     socket.on(
+      'player:buzzer-buzz',
+      (acknowledge: (result: BuzzerBuzzResult) => void) => {
+        if (typeof acknowledge !== 'function') return
+        acknowledge(recordBuzzer(joinedPlayerId))
+      },
+    )
+
+    socket.on(
       'player:quiz-answer',
       (optionIndex: unknown, acknowledge: (result: AnswerResult) => void) => {
         if (typeof acknowledge !== 'function') return
@@ -596,6 +612,93 @@ function registerPlayerSocket(io: Server) {
 
 registerPlayerSocket(guestIo)
 registerPlayerSocket(simulatorIo)
+
+function createEmptyBuzzerState(): RoomState['buzzer'] {
+  return {
+    status: 'idle',
+    runId: null,
+    buzzedPlayerId: null,
+    winnerPlayerId: null,
+    lockedPlayerIds: [],
+    points: showConfig.buzzer.points,
+    pointsAwarded: 0,
+  }
+}
+
+function canOpenBuzzer(): boolean {
+  return state.quiz.status !== 'question' &&
+    state.quiz.status !== 'reveal' &&
+    state.emojiGang.status === 'idle' &&
+    state.streetScramble.status === 'idle' &&
+    state.vicePrice.status === 'idle' &&
+    state.barOuPasBar.status === 'idle' &&
+    state.mostWanted.status === 'idle' &&
+    state.focus.status === 'idle' &&
+    state.theHeist.status === 'idle' &&
+    state.viceFm.status === 'idle'
+}
+
+function openBuzzer() {
+  if (!canOpenBuzzer() || !state.players.some((player) => player.connected)) return
+  state.buzzer = {
+    ...createEmptyBuzzerState(),
+    status: 'open',
+    runId: randomUUID(),
+  }
+  updateState()
+}
+
+function recordBuzzer(playerId: string | undefined): BuzzerBuzzResult {
+  const player = playerId
+    ? state.players.find((candidate) => candidate.id === playerId)
+    : undefined
+  if (!player?.connected) return { ok: false, error: 'Joueur inconnu.' }
+  if (state.buzzer.status !== 'open') {
+    return { ok: false, error: 'Le buzzer est fermé.' }
+  }
+  if (state.buzzer.lockedPlayerIds.includes(player.id)) {
+    return { ok: false, error: 'Tu as déjà tenté cette question.' }
+  }
+  state.buzzer.status = 'buzzed'
+  state.buzzer.buzzedPlayerId = player.id
+  updateState()
+  return { ok: true }
+}
+
+function resolveBuzzerWrong() {
+  if (state.buzzer.status !== 'buzzed' || !state.buzzer.buzzedPlayerId) return
+  const playerId = state.buzzer.buzzedPlayerId
+  if (!state.buzzer.lockedPlayerIds.includes(playerId)) {
+    state.buzzer.lockedPlayerIds = [...state.buzzer.lockedPlayerIds, playerId]
+  }
+  state.buzzer.buzzedPlayerId = null
+  const eligiblePlayers = state.players.filter(
+    (player) => player.connected && !state.buzzer.lockedPlayerIds.includes(player.id),
+  )
+  state.buzzer.status = eligiblePlayers.length > 0 ? 'open' : 'idle'
+  if (eligiblePlayers.length === 0) state.buzzer.runId = null
+  updateState()
+}
+
+function resolveBuzzerCorrect() {
+  if (state.buzzer.status !== 'buzzed' || !state.buzzer.buzzedPlayerId) return
+  const player = state.players.find(
+    (candidate) => candidate.id === state.buzzer.buzzedPlayerId,
+  )
+  if (!player) return
+  const points = showConfig.buzzer.points
+  if (player.team) player.teamScore += points
+  else player.quizScore += points
+  state.buzzer.status = 'correct'
+  state.buzzer.winnerPlayerId = player.id
+  state.buzzer.pointsAwarded = points
+  updateState()
+}
+
+function closeBuzzer() {
+  state.buzzer = createEmptyBuzzerState()
+  updateState()
+}
 
 function startQuiz() {
   const eightPlayersReady =
@@ -747,6 +850,7 @@ function formTeams() {
   state.quiz.correctIndex = null
   state.quiz.answerCount = 0
   state.quiz.optionCounts = [0, 0, 0, 0]
+  state.buzzer = createEmptyBuzzerState()
   state.emojiGang = createEmptyEmojiGangState()
   state.streetScramble = createEmptyStreetScrambleState()
   state.vicePrice = createEmptyVicePriceState()
@@ -801,6 +905,7 @@ function resetQuiz() {
     optionCounts: [0, 0, 0, 0],
     ranking: [],
   }
+  state.buzzer = createEmptyBuzzerState()
   state.emojiGang = createEmptyEmojiGangState()
   state.streetScramble = createEmptyStreetScrambleState()
   state.vicePrice = createEmptyVicePriceState()
@@ -1072,7 +1177,7 @@ function acceptedAnswerSet(answers: string[], ...canonicalAnswers: string[]): Se
 }
 
 function canStartSegment(segmentId: SegmentId): boolean {
-  return state.showFlow.currentSegment === segmentId
+  return state.buzzer.status === 'idle' && state.showFlow.currentSegment === segmentId
 }
 
 function advanceShowFlow(completedSegment: SegmentId) {
@@ -2790,7 +2895,8 @@ function isTrustedAdminSocket(socket: Socket): boolean {
 }
 
 function canEditShowConfiguration(): boolean {
-  return state.showFlow.currentIndex === 0 &&
+  return state.buzzer.status === 'idle' &&
+    state.showFlow.currentIndex === 0 &&
     state.quiz.status === 'idle' &&
     state.emojiGang.status === 'idle' &&
     state.streetScramble.status === 'idle' &&
@@ -2854,6 +2960,7 @@ function applyShowConfig(nextConfig: ShowConfig) {
     optionCounts: [0, 0, 0, 0],
     ranking: [],
   }
+  state.buzzer = createEmptyBuzzerState()
   state.emojiGang = createEmptyEmojiGangState()
   state.streetScramble = createEmptyStreetScrambleState()
   state.vicePrice = createEmptyVicePriceState()
@@ -2878,6 +2985,10 @@ function hostState(includeHostSecrets: boolean): RoomState {
   return {
     ...state,
     serverNow: Date.now(),
+    buzzer: {
+      ...state.buzzer,
+      lockedPlayerIds: [...state.buzzer.lockedPlayerIds],
+    },
     focus: {
       ...state.focus,
       expectedAnswer: includeHostSecrets ? state.focus.expectedAnswer : null,
@@ -2896,6 +3007,10 @@ function publicState(): RoomState {
     ...state,
     serverNow: Date.now(),
     players: state.players.map((player) => ({ ...player })),
+    buzzer: {
+      ...state.buzzer,
+      lockedPlayerIds: [...state.buzzer.lockedPlayerIds],
+    },
     quiz: {
       ...state.quiz,
       question: state.quiz.question

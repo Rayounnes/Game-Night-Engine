@@ -18,6 +18,7 @@ const emptyState: RoomState = {
       pink: { name: 'VICE' },
       cyan: { name: 'CITY' },
     },
+    buzzer: { points: 100 },
     sequence: [
       'quiz',
       'emoji-films',
@@ -57,6 +58,15 @@ const emptyState: RoomState = {
     currentSegment: 'quiz',
   },
   players: [],
+  buzzer: {
+    status: 'idle',
+    runId: null,
+    buzzedPlayerId: null,
+    winnerPlayerId: null,
+    lockedPlayerIds: [],
+    points: 100,
+    pointsAwarded: 0,
+  },
   quiz: {
     status: 'idle',
     runId: null,

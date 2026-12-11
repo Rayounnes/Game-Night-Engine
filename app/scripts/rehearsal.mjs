@@ -119,6 +119,7 @@ try {
   }
   const editedConfig = structuredClone(loadedConfig.config)
   editedConfig.teams.pink.name = 'TEST VICE'
+  editedConfig.buzzer.points = 125
   editedConfig.games.quiz.name = 'BRAIN BATTLE'
   editedConfig.games.quiz.durationMs = 21_000
   editedConfig.games.quiz.questions.push({
@@ -203,6 +204,7 @@ try {
   }
   await waitFor(
     () => state.settings.teams.pink.name === 'TEST VICE' &&
+      state.settings.buzzer.points === 125 &&
       state.settings.gameNames.quiz === 'BRAIN BATTLE' &&
       state.settings.gameNames.emoji === 'PICTO PARTY' &&
       state.quiz.durationMs === 21_000 &&
@@ -249,6 +251,7 @@ try {
   if (!restoredConfig.ok) throw new Error('Admin config restore failed')
   await waitFor(
     () => state.settings.teams.pink.name === 'VICE' &&
+      state.settings.buzzer.points === 100 &&
       state.settings.gameNames.quiz === 'Vice Quiz' &&
       state.settings.gameNames.emoji === 'Emoji Gang' &&
       state.quiz.durationMs === 20_000 &&
@@ -313,6 +316,40 @@ try {
   host.emit('host:quiz-form-teams')
   await waitFor(() => state.quiz.status === 'teams', 'teams')
   passed('Vice Quiz and team split')
+
+  host.emit('host:buzzer-open')
+  await waitFor(() => state.buzzer.status === 'open', 'buzzer open')
+  const firstBuzz = await acknowledgeOnly(players[0], 'player:buzzer-buzz')
+  if (!firstBuzz.ok) throw new Error('First buzzer press failed')
+  await waitFor(
+    () => state.buzzer.status === 'buzzed' && state.buzzer.buzzedPlayerId === playerIds[0],
+    'first buzzer lock',
+  )
+  const lateBuzz = await acknowledgeOnly(players[1], 'player:buzzer-buzz')
+  if (lateBuzz.ok) throw new Error('Buzzer accepted a late player')
+  host.emit('host:buzzer-wrong')
+  await waitFor(
+    () => state.buzzer.status === 'open' && state.buzzer.lockedPlayerIds.includes(playerIds[0]),
+    'wrong buzzer answer reopens',
+  )
+  const lockedBuzz = await acknowledgeOnly(players[0], 'player:buzzer-buzz')
+  if (lockedBuzz.ok) throw new Error('Buzzer accepted a locked player')
+  const secondBuzz = await acknowledgeOnly(players[1], 'player:buzzer-buzz')
+  if (!secondBuzz.ok) throw new Error('Second buzzer press failed')
+  await waitFor(() => state.buzzer.buzzedPlayerId === playerIds[1], 'second buzzer lock')
+  const winningPlayer = state.players.find((player) => player.id === playerIds[1])
+  const scoreBeforeBuzzer = winningPlayer?.teamScore ?? 0
+  host.emit('host:buzzer-correct')
+  await waitFor(
+    () => state.buzzer.status === 'correct' &&
+      state.buzzer.winnerPlayerId === playerIds[1] &&
+      state.players.find((player) => player.id === playerIds[1])?.teamScore === scoreBeforeBuzzer + 100 &&
+      screenState?.buzzer.winnerPlayerId === playerIds[1],
+    'buzzer correct result, scoring, and TV sync',
+  )
+  host.emit('host:buzzer-close')
+  await waitFor(() => state.buzzer.status === 'idle', 'buzzer close')
+  passed('host-activated buzzer lock, retry, scoring, and TV sync')
 
   async function playEmoji(topic, answers) {
     host.emit('host:emoji-start', topic)

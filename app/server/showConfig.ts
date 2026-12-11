@@ -52,6 +52,9 @@ export type ShowConfig = {
     pink: { name: string }
     cyan: { name: string }
   }
+  buzzer: {
+    points: number
+  }
   sequence: SegmentId[]
   games: {
     quiz: {
@@ -122,7 +125,7 @@ export type ShowConfig = {
   }
 }
 
-export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'sequence' | 'revision'> & {
+export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' | 'sequence' | 'revision'> & {
   gameNames: {
     quiz: string
     emoji: string
@@ -157,6 +160,9 @@ export const defaultShowConfig: ShowConfig = {
   teams: {
     pink: { name: 'VICE' },
     cyan: { name: 'CITY' },
+  },
+  buzzer: {
+    points: 100,
   },
   sequence: [...SEGMENT_IDS],
   games: {
@@ -239,6 +245,7 @@ export function getPublicShowSettings(): PublicShowSettings {
     revision: currentConfig.revision,
     event: structuredClone(currentConfig.event),
     teams: structuredClone(currentConfig.teams),
+    buzzer: structuredClone(currentConfig.buzzer),
     sequence: [...currentConfig.sequence],
     gameNames: {
       quiz: currentConfig.games.quiz.name,
@@ -482,6 +489,13 @@ export function validateShowConfig(value: unknown): string[] {
     validateText(entry?.name, `teams.${team}.name`, 1, 24, errors)
   }
 
+  const buzzer = isRecord(value.buzzer) ? value.buzzer : null
+  if (!buzzer) {
+    errors.push('buzzer est obligatoire.')
+  } else {
+    validateInteger(buzzer.points, 'buzzer.points', 0, 10_000, errors)
+  }
+
   if (!Array.isArray(value.sequence)) {
     errors.push('sequence doit être une liste.')
   } else {
@@ -664,6 +678,7 @@ export function validateShowConfig(value: unknown): string[] {
 function migrateShowConfig(value: unknown): unknown {
   if (!isRecord(value) || !isRecord(value.games)) return value
   const migrated = structuredClone(value)
+  if (!isRecord(migrated.buzzer)) migrated.buzzer = structuredClone(defaultShowConfig.buzzer)
   if (!isRecord(migrated.games.bar)) migrated.games.bar = structuredClone(defaultShowConfig.games.bar)
   if (!isRecord(migrated.games.focus)) migrated.games.focus = structuredClone(defaultShowConfig.games.focus)
   if (isRecord(migrated.games.price) && Array.isArray(migrated.games.price.rounds)) {

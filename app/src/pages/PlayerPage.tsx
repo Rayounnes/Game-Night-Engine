@@ -13,6 +13,7 @@ import {
   type AvatarId,
   type BarChoice,
   type BarVoteResult,
+  type BuzzerBuzzResult,
   type EmojiAnswerResult,
   type FocusBuzzResult,
   type JoinResult,
@@ -117,8 +118,9 @@ export function PlayerPage() {
   const currentFocusBuzzKey = focusRoundId
     ? focusBuzzKey(state.focus.runId, focusRoundId)
     : ''
+  const currentBuzzerKey = state.buzzer.runId ? `buzzer-${state.buzzer.runId}` : ''
   const currentAnswerKey =
-    currentFmAnswerKey || currentFocusBuzzKey || currentWantedAnswerKey || currentBarVoteKey || currentPriceGuessKey || currentStreetAnswerKey || currentEmojiAnswerKey || quizAnswerKey
+    currentBuzzerKey || currentFmAnswerKey || currentFocusBuzzKey || currentWantedAnswerKey || currentBarVoteKey || currentPriceGuessKey || currentStreetAnswerKey || currentEmojiAnswerKey || quizAnswerKey
   const currentAnswerError = answerError?.key === currentAnswerKey ? answerError.message : ''
 
   useEffect(() => {
@@ -387,6 +389,24 @@ export function PlayerPage() {
     )
   }
 
+  function buzz() {
+    const key = currentBuzzerKey
+    if (!key || answerPendingKey === key) return
+    setAnswerError(null)
+    setAnswerPendingKey(key)
+    socket.timeout(3_000).emit(
+      'player:buzzer-buzz',
+      (timeoutError: Error | null, result?: BuzzerBuzzResult) => {
+        setAnswerPendingKey((pendingKey) => pendingKey === key ? '' : pendingKey)
+        if (timeoutError || !result) {
+          setAnswerError({ key, message: 'Connexion perdue. Réessaie.' })
+          return
+        }
+        if (!result.ok) setAnswerError({ key, message: result.error })
+      },
+    )
+  }
+
   function buzzFocus(roundId: string) {
     const key = focusBuzzKey(state.focus.runId, roundId)
     if (answerPendingKey === key) return
@@ -495,6 +515,7 @@ export function PlayerPage() {
         heistSecret={heistSecret}
         onAnswer={answer}
         onBarVote={voteBar}
+        onBuzzerBuzz={buzz}
         onEmojiAnswer={answerEmoji}
         onFocusBuzz={buzzFocus}
         onEmojiDraftChange={updateEmojiDraft}
@@ -597,6 +618,7 @@ function PlayerExperience({
   heistSecret,
   onAnswer,
   onBarVote,
+  onBuzzerBuzz,
   onEmojiAnswer,
   onEmojiDraftChange,
   onFmAnswer,
@@ -629,6 +651,7 @@ function PlayerExperience({
   heistSecret: string | null
   onAnswer: (questionId: string, optionIndex: number) => void
   onBarVote: (roundId: string, choice: BarChoice) => void
+  onBuzzerBuzz: () => void
   onEmojiAnswer: (clueId: string, answer: string) => void
   onEmojiDraftChange: (key: string, draft: string) => void
   onFmAnswer: (roundId: string, answer: string) => void
@@ -659,6 +682,19 @@ function PlayerExperience({
   const focus = state.focus
   const heist = state.theHeist
   const fm = state.viceFm
+
+  if (state.buzzer.status !== 'idle') {
+    return (
+      <BuzzerPhone
+        answerPending={answerPending}
+        connected={connected}
+        error={error}
+        onBuzz={onBuzzerBuzz}
+        player={player}
+        state={state}
+      />
+    )
+  }
 
   if (fm.status === 'transition') {
     return <ViceFmTransitionPhone connected={connected} player={player} state={state} />
@@ -1178,6 +1214,61 @@ function ViceFmWinnerPhone({
         <p className="waiting-message">
           {fm.winnerTeam === 'tie' ? 'Égalité parfaite.' : winner ? 'La ville est à vous.' : 'À la prochaine partie.'}
         </p>
+      </motion.section>
+    </main>
+  )
+}
+
+function BuzzerPhone({
+  answerPending,
+  connected,
+  error,
+  onBuzz,
+  player,
+  state,
+}: {
+  answerPending: boolean
+  connected: boolean
+  error: string
+  onBuzz: () => void
+  player: Player
+  state: RoomState
+}) {
+  const buzzer = state.buzzer
+  const buzzedPlayer = state.players.find((candidate) => candidate.id === buzzer.buzzedPlayerId)
+  const winner = state.players.find((candidate) => candidate.id === buzzer.winnerPlayerId)
+  const locked = buzzer.lockedPlayerIds.includes(player.id)
+  const isBuzzedPlayer = buzzer.buzzedPlayerId === player.id
+  const isWinner = buzzer.winnerPlayerId === player.id
+
+  return (
+    <main className="phone-page phone-waiting buzzer-phone-page">
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label="BUZZER LIVE" />
+      <motion.section className="waiting-card buzzer-phone-card glass-panel" initial={{ opacity: 0, scale: .9 }} animate={{ opacity: 1, scale: 1 }}>
+        <p className="eyebrow">QUESTION HÔTE</p>
+        {buzzer.status === 'open' ? (
+          <>
+            <button className="buzzer-main-button" disabled={locked || answerPending} onClick={onBuzz} type="button">
+              <BellRing aria-hidden="true" />
+              <strong>{answerPending ? 'BUZZ…' : locked ? 'TENTATIVE UTILISÉE' : 'BUZZER'}</strong>
+            </button>
+            <p className="waiting-message">{locked ? 'Regarde les autres jouer.' : 'Appuie avant les autres.'}</p>
+          </>
+        ) : buzzer.status === 'buzzed' ? (
+          <>
+            <BellRing className="buzzer-status-icon" aria-hidden="true" />
+            <h1>{isBuzzedPlayer ? 'À toi !' : `${buzzedPlayer?.nickname ?? 'Un joueur'} a buzzé`}</h1>
+            <p className="waiting-message">{isBuzzedPlayer ? 'Donne ta réponse à voix haute.' : 'Le buzzer est verrouillé.'}</p>
+          </>
+        ) : (
+          <>
+            {isWinner ? <Trophy className="buzzer-status-icon" aria-hidden="true" /> : <Check className="buzzer-status-icon" aria-hidden="true" />}
+            <h1>{winner?.nickname ?? 'Bonne réponse'}</h1>
+            <p className="waiting-message">{isWinner ? `+${buzzer.pointsAwarded} points` : 'Bonne réponse trouvée.'}</p>
+          </>
+        )}
+        {error && <p className="phone-answer-error" role="alert">{error}</p>}
       </motion.section>
     </main>
   )

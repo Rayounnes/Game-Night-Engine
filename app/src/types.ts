@@ -12,6 +12,7 @@ export const AVATARS = [
 export type AvatarId = (typeof AVATARS)[number]['id']
 export type TeamId = 'pink' | 'cyan' | null
 export type ShowView = 'lobby' | 'teams' | 'game'
+export type BuzzerStatus = 'idle' | 'open' | 'buzzed' | 'correct'
 export type QuizStatus = 'idle' | 'question' | 'reveal' | 'leaderboard' | 'teams'
 export type EmojiGangStatus = 'idle' | 'transition' | 'clue' | 'reveal' | 'scoreboard'
 export type EmojiGangTopicId = 'films' | 'places' | 'people' | 'songs' | 'memes'
@@ -98,6 +99,16 @@ export type Player = {
   team: TeamId
   quizScore: number
   teamScore: number
+}
+
+export type BuzzerState = {
+  status: BuzzerStatus
+  runId: string | null
+  buzzedPlayerId: string | null
+  winnerPlayerId: string | null
+  lockedPlayerIds: string[]
+  points: number
+  pointsAwarded: number
 }
 
 export type PublicQuizQuestion = {
@@ -369,6 +380,7 @@ export type PublicShowSettings = {
     pink: { name: string }
     cyan: { name: string }
   }
+  buzzer: { points: number }
   sequence: SegmentId[]
   gameNames: {
     quiz: string
@@ -403,6 +415,7 @@ export type RoomState = {
   settings: PublicShowSettings
   showFlow: ShowFlowState
   players: Player[]
+  buzzer: BuzzerState
   quiz: QuizState
   emojiGang: EmojiGangState
   streetScramble: StreetScrambleState
@@ -494,6 +507,10 @@ export type VicePriceGuessResult =
 
 export type BarVoteResult =
   | { ok: true; choice: BarChoice }
+  | { ok: false; error: string }
+
+export type BuzzerBuzzResult =
+  | { ok: true }
   | { ok: false; error: string }
 
 export type FocusBuzzResult =

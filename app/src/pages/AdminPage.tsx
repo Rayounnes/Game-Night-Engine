@@ -793,6 +793,7 @@ export function AdminPage() {
           <label><span>Code de salle</span><input maxLength={8} value={config.event.roomCode} onChange={(event) => updateText(['event', 'roomCode'], event.target.value.toUpperCase())} /></label>
           <label><span>Équipe rose</span><input value={config.teams.pink.name} onChange={(event) => updateText(['teams', 'pink', 'name'], event.target.value)} /></label>
           <label><span>Équipe cyan</span><input value={config.teams.cyan.name} onChange={(event) => updateText(['teams', 'cyan', 'name'], event.target.value)} /></label>
+          <label><span>Points du buzzer</span><input min="0" max="10000" type="number" value={config.buzzer.points} onChange={(event) => updateNumber(['buzzer', 'points'], event.target.value)} /></label>
         </div>
       </section>
 
