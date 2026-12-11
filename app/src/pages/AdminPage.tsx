@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, Check, Copy, Plus, RotateCcw, Save, Settings2, Trash2, X } from 'lucide-react'
 import { io, type Socket } from 'socket.io-client'
+import { EMOJI_GANG_ICONS } from '../types'
 
 const segmentLabels: Record<string, string> = {
   quiz: 'Vice Quiz',
@@ -25,6 +26,37 @@ const ruleCards = [
   { key: 'heist', scoreFields: ['pointsPerWord'], transition: true },
   { key: 'fm', scoreFields: ['base', 'speedBonus'], transition: true },
 ] as const
+
+const emojiTopicIds = ['films', 'places', 'people', 'songs', 'memes'] as const
+
+const emojiIconLabels: Record<string, string> = {
+  ship: 'Bateau',
+  snowflake: 'Flocon',
+  heart: 'Cœur',
+  glasses: 'Lunettes',
+  zap: 'Éclair',
+  castle: 'Château',
+  croissant: 'Croissant',
+  landmark: 'Monument',
+  'tree-palm': 'Palmier',
+  waves: 'Vagues',
+  sun: 'Soleil',
+  brain: 'Cerveau',
+  atom: 'Atome',
+  lightbulb: 'Ampoule',
+  music: 'Musique',
+  moon: 'Lune',
+  footprints: 'Pas',
+  'eye-off': 'Yeux fermés',
+  'car-front': 'Voiture',
+  umbrella: 'Parapluie',
+  'cloud-rain': 'Pluie',
+  coffee: 'Café',
+  dog: 'Chien',
+  flame: 'Feu',
+  eye: 'Regard',
+  users: 'Couple',
+}
 
 const scoreLabels: Record<string, string> = {
   base: 'Points de base',
@@ -174,6 +206,109 @@ export function AdminPage() {
   function updateQuizOption(questionIndex: number, optionIndex: number, value: string) {
     updateConfig((draft) => {
       draft.games.quiz.questions[questionIndex].options[optionIndex] = value
+    })
+  }
+
+  function addEmojiClue(topicId: string) {
+    updateConfig((draft) => {
+      const id = crypto.randomUUID()
+      draft.games.emoji.topics[topicId].clues.push({
+        id: `emoji-${id}`,
+        publicId: `clue-${id}`,
+        icons: ['heart'],
+        answer: 'Nouvelle réponse',
+        acceptedAnswers: ['nouvelle réponse'],
+      })
+    })
+  }
+
+  function duplicateEmojiClue(topicId: string, index: number) {
+    updateConfig((draft) => {
+      const clues = draft.games.emoji.topics[topicId].clues
+      const copy = structuredClone(clues[index])
+      const id = crypto.randomUUID()
+      copy.id = `emoji-${id}`
+      copy.publicId = `clue-${id}`
+      clues.splice(index + 1, 0, copy)
+    })
+  }
+
+  function removeEmojiClue(topicId: string, index: number) {
+    updateConfig((draft) => {
+      const clues = draft.games.emoji.topics[topicId].clues
+      if (clues.length > 1) clues.splice(index, 1)
+    })
+  }
+
+  function moveEmojiClue(topicId: string, index: number, offset: -1 | 1) {
+    updateConfig((draft) => moveItem(
+      draft.games.emoji.topics[topicId].clues,
+      index,
+      offset,
+    ))
+  }
+
+  function updateEmojiTopic(topicId: string, field: string, value: string) {
+    updateConfig((draft) => {
+      draft.games.emoji.topics[topicId][field] = value
+    })
+  }
+
+  function updateEmojiClue(topicId: string, index: number, field: string, value: unknown) {
+    updateConfig((draft) => {
+      draft.games.emoji.topics[topicId].clues[index][field] = value
+    })
+  }
+
+  function toggleEmojiIcon(topicId: string, clueIndex: number, iconId: string) {
+    updateConfig((draft) => {
+      const icons = draft.games.emoji.topics[topicId].clues[clueIndex].icons
+      const index = icons.indexOf(iconId)
+      if (index >= 0) {
+        if (icons.length > 1) icons.splice(index, 1)
+      } else {
+        icons.push(iconId)
+      }
+    })
+  }
+
+  function addStreetRound() {
+    updateConfig((draft) => {
+      const id = crypto.randomUUID()
+      draft.games.street.rounds.push({
+        id: `street-${id}`,
+        publicId: `street-public-${id}`,
+        scrambled: 'MOT',
+        answer: 'Mot',
+        acceptedAnswers: ['mot'],
+      })
+    })
+  }
+
+  function duplicateStreetRound(index: number) {
+    updateConfig((draft) => {
+      const rounds = draft.games.street.rounds
+      const copy = structuredClone(rounds[index])
+      const id = crypto.randomUUID()
+      copy.id = `street-${id}`
+      copy.publicId = `street-public-${id}`
+      rounds.splice(index + 1, 0, copy)
+    })
+  }
+
+  function removeStreetRound(index: number) {
+    updateConfig((draft) => {
+      if (draft.games.street.rounds.length > 1) draft.games.street.rounds.splice(index, 1)
+    })
+  }
+
+  function moveStreetRound(index: number, offset: -1 | 1) {
+    updateConfig((draft) => moveItem(draft.games.street.rounds, index, offset))
+  }
+
+  function updateStreetRound(index: number, field: string, value: unknown) {
+    updateConfig((draft) => {
+      draft.games.street.rounds[index][field] = value
     })
   }
 
@@ -381,9 +516,88 @@ export function AdminPage() {
         </div>
       </section>
 
+      <section className="admin-section">
+        <div className="admin-section-heading">
+          <div><span>05</span><h2>Indices Emoji Gang</h2></div>
+          <p>Modifie chaque thème, ses icônes et ses réponses.</p>
+        </div>
+        <div className="admin-topic-list">
+          {emojiTopicIds.map((topicId, topicIndex) => {
+            const topic = config.games.emoji.topics[topicId]
+            return (
+              <details className="admin-topic-editor" key={topicId} open={topicIndex === 0 ? true : undefined}>
+                <summary>{topic.label}<span>{topic.clues.length} indice{topic.clues.length === 1 ? '' : 's'}</span></summary>
+                <div className="admin-topic-fields">
+                  <label><span>Nom du thème</span><input maxLength={60} value={topic.label} onChange={(event) => updateEmojiTopic(topicId, 'label', event.target.value)} /></label>
+                  <label><span>Question</span><input maxLength={200} value={topic.prompt} onChange={(event) => updateEmojiTopic(topicId, 'prompt', event.target.value)} /></label>
+                  <label><span>Texte du champ</span><input maxLength={100} value={topic.placeholder} onChange={(event) => updateEmojiTopic(topicId, 'placeholder', event.target.value)} /></label>
+                  <label><span>Règle téléphone</span><input maxLength={240} value={topic.instruction} onChange={(event) => updateEmojiTopic(topicId, 'instruction', event.target.value)} /></label>
+                  <label><span>Règle télévision</span><input maxLength={240} value={topic.tvPrompt} onChange={(event) => updateEmojiTopic(topicId, 'tvPrompt', event.target.value)} /></label>
+                </div>
+                <div className="admin-clue-list">
+                  {topic.clues.map((clue: AdminConfig, clueIndex: number) => (
+                    <article className="admin-clue-card" key={clue.id}>
+                      <div className="admin-question-toolbar">
+                        <strong>Indice {clueIndex + 1}</strong>
+                        <div>
+                          <button aria-label="Monter" disabled={clueIndex === 0} onClick={() => moveEmojiClue(topicId, clueIndex, -1)} type="button"><ArrowUp /></button>
+                          <button aria-label="Descendre" disabled={clueIndex === topic.clues.length - 1} onClick={() => moveEmojiClue(topicId, clueIndex, 1)} type="button"><ArrowDown /></button>
+                          <button aria-label="Dupliquer" onClick={() => duplicateEmojiClue(topicId, clueIndex)} type="button"><Copy /></button>
+                          <button aria-label="Supprimer" disabled={topic.clues.length <= 1} onClick={() => removeEmojiClue(topicId, clueIndex)} type="button"><Trash2 /></button>
+                        </div>
+                      </div>
+                      <label className="admin-answer-field"><span>Réponse affichée</span><input maxLength={200} value={clue.answer} onChange={(event) => updateEmojiClue(topicId, clueIndex, 'answer', event.target.value)} /></label>
+                      <label className="admin-answer-field"><span>Réponses acceptées, une par ligne</span><textarea defaultValue={clue.acceptedAnswers.join('\n')} onBlur={(event) => updateEmojiClue(topicId, clueIndex, 'acceptedAnswers', parseAnswerLines(event.target.value))} /></label>
+                      <fieldset className="admin-icon-picker">
+                        <legend>Icônes affichées</legend>
+                        <div>
+                          {EMOJI_GANG_ICONS.map((iconId) => (
+                            <button className={clue.icons.includes(iconId) ? 'selected' : ''} key={iconId} onClick={() => toggleEmojiIcon(topicId, clueIndex, iconId)} type="button">
+                              {emojiIconLabels[iconId] ?? iconId}
+                            </button>
+                          ))}
+                        </div>
+                      </fieldset>
+                    </article>
+                  ))}
+                </div>
+                <button className="secondary-button admin-add-round" onClick={() => addEmojiClue(topicId)} type="button"><Plus size={17} /> Ajouter un indice</button>
+              </details>
+            )
+          })}
+        </div>
+      </section>
+
+      <section className="admin-section">
+        <div className="admin-section-heading">
+          <div><span>06</span><h2>Manches Street Scramble</h2></div>
+          <button className="primary-button admin-add-question" onClick={addStreetRound} type="button"><Plus size={17} /> Ajouter un mot</button>
+        </div>
+        <div className="admin-street-list">
+          {config.games.street.rounds.map((round: AdminConfig, roundIndex: number) => (
+            <article className="admin-street-card" key={round.id}>
+              <div className="admin-question-toolbar">
+                <strong>Mot {roundIndex + 1}</strong>
+                <div>
+                  <button aria-label="Monter" disabled={roundIndex === 0} onClick={() => moveStreetRound(roundIndex, -1)} type="button"><ArrowUp /></button>
+                  <button aria-label="Descendre" disabled={roundIndex === config.games.street.rounds.length - 1} onClick={() => moveStreetRound(roundIndex, 1)} type="button"><ArrowDown /></button>
+                  <button aria-label="Dupliquer" onClick={() => duplicateStreetRound(roundIndex)} type="button"><Copy /></button>
+                  <button aria-label="Supprimer" disabled={config.games.street.rounds.length <= 1} onClick={() => removeStreetRound(roundIndex)} type="button"><Trash2 /></button>
+                </div>
+              </div>
+              <div className="admin-street-fields">
+                <label><span>Lettres mélangées</span><input maxLength={60} value={round.scrambled} onChange={(event) => updateStreetRound(roundIndex, 'scrambled', event.target.value.toUpperCase())} /></label>
+                <label><span>Réponse affichée</span><input maxLength={100} value={round.answer} onChange={(event) => updateStreetRound(roundIndex, 'answer', event.target.value)} /></label>
+                <label><span>Réponses acceptées</span><textarea defaultValue={round.acceptedAnswers.join('\n')} onBlur={(event) => updateStreetRound(roundIndex, 'acceptedAnswers', parseAnswerLines(event.target.value))} /></label>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
       <section className="admin-section admin-advanced-section">
         <div className="admin-section-heading">
-          <div><span>05</span><h2>Contenu avancé</h2></div>
+          <div><span>07</span><h2>Contenu avancé</h2></div>
           <p>Questions, réponses, manches, mots, images et pistes audio.</p>
         </div>
         <details>
@@ -402,6 +616,20 @@ export function AdminPage() {
       </footer>
     </main>
   )
+}
+
+function moveItem(items: unknown[], index: number, offset: -1 | 1) {
+  const target = index + offset
+  if (target < 0 || target >= items.length) return
+  const [item] = items.splice(index, 1)
+  items.splice(target, 0, item)
+}
+
+function parseAnswerLines(value: string): string[] {
+  return value
+    .split(/\n|,/)
+    .map((answer) => answer.trim())
+    .filter(Boolean)
 }
 
 function segmentDisplayName(config: AdminConfig, segment: string): string {

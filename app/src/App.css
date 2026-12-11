@@ -2022,6 +2022,40 @@
 .admin-options-editor input:not([type]) { width: 100%; min-height: 42px; border: 1px solid rgba(255,255,255,.12); border-radius: 10px; padding: 0 11px; color: #fff; background: rgba(8,20,43,.5); font: inherit; }
 .admin-options-editor svg { width: 19px; color: var(--cyan); }
 
+.admin-topic-list { display: grid; gap: 12px; }
+.admin-topic-editor { border: 1px solid rgba(255,255,255,.11); border-radius: 18px; background: rgba(255,255,255,.035); overflow: hidden; }
+.admin-topic-editor > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; cursor: pointer; font-weight: 1000; }
+.admin-topic-editor > summary span { color: #99a9c5; font-size: .75rem; font-weight: 800; }
+.admin-topic-editor[open] > summary { color: var(--cyan); border-bottom: 1px solid rgba(255,255,255,.09); }
+.admin-topic-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 16px; }
+.admin-topic-fields label,
+.admin-answer-field,
+.admin-street-fields label { display: grid; gap: 6px; }
+.admin-topic-fields span,
+.admin-answer-field > span,
+.admin-street-fields span,
+.admin-icon-picker legend { color: #aab7cf; font-size: .7rem; font-weight: 900; letter-spacing: .05em; }
+.admin-topic-fields input,
+.admin-answer-field input,
+.admin-answer-field textarea,
+.admin-street-fields input,
+.admin-street-fields textarea { width: 100%; min-height: 43px; border: 1px solid rgba(255,255,255,.13); border-radius: 10px; padding: 9px 11px; color: #fff; background: rgba(8,20,43,.5); font: inherit; }
+.admin-answer-field textarea,
+.admin-street-fields textarea { min-height: 76px; resize: vertical; }
+.admin-clue-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 0 16px 16px; }
+.admin-clue-card { min-width: 0; padding: 15px; border-radius: 15px; background: rgba(8,20,43,.46); }
+.admin-clue-card .admin-answer-field { margin-bottom: 11px; }
+.admin-icon-picker { margin: 0; padding: 0; border: 0; }
+.admin-icon-picker legend { margin-bottom: 7px; }
+.admin-icon-picker > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.admin-icon-picker button { border: 1px solid rgba(255,255,255,.12); border-radius: 999px; padding: 6px 9px; color: #9eacc5; background: rgba(255,255,255,.04); font-size: .68rem; cursor: pointer; }
+.admin-icon-picker button.selected { color: #06182b; border-color: var(--cyan); background: var(--cyan); font-weight: 1000; }
+.admin-add-round { display: flex; align-items: center; gap: 7px; margin: 0 16px 16px; }
+.admin-street-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.admin-street-card { padding: 16px; border-radius: 16px; background: rgba(255,255,255,.04); }
+.admin-street-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+.admin-street-fields label:last-child { grid-column: 1 / -1; }
+
 .admin-advanced-section details { border-radius: 16px; background: rgba(4,10,28,.42); overflow: hidden; }
 .admin-advanced-section summary { display: flex; align-items: center; gap: 9px; padding: 16px; cursor: pointer; font-weight: 900; }
 .admin-advanced-section details > p { margin: 0; padding: 0 16px 12px; color: #95a3bd; }
@@ -2051,6 +2085,8 @@
   .admin-header { align-items: flex-start; flex-direction: column; }
   .admin-fields-grid,
   .admin-rules-grid { grid-template-columns: 1fr 1fr; }
+  .admin-clue-list,
+  .admin-street-list { grid-template-columns: 1fr; }
   .admin-section-heading { align-items: flex-start; flex-direction: column; }
 }
 
@@ -2065,7 +2101,10 @@
   .room-details div { grid-template-columns: 1fr; gap: 2px; }
   .host-page-links,
   .admin-fields-grid,
-  .admin-rules-grid { grid-template-columns: 1fr; }
+  .admin-rules-grid,
+  .admin-topic-fields,
+  .admin-street-fields { grid-template-columns: 1fr; }
+  .admin-street-fields label:last-child { grid-column: auto; }
   .admin-page { padding-inline: 14px; }
   .admin-toolbar { flex-wrap: wrap; }
   .admin-toolbar > strong { width: 100%; }

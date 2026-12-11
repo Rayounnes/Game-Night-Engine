@@ -843,7 +843,7 @@ function revealEmojiGang() {
   if (!clue) return
 
   clearEmojiGangTimer()
-  const acceptedAnswers = new Set(clue.acceptedAnswers.map(normalizeAnswer))
+  const acceptedAnswers = acceptedAnswerSet(clue.acceptedAnswers, clue.answer)
   const results = state.players.map((player) => {
     const submitted = currentEmojiAnswers.get(player.id)
     if (!submitted || !acceptedAnswers.has(normalizeAnswer(submitted.answer))) {
@@ -943,6 +943,10 @@ function normalizeAnswer(answer: string): string {
     .replace(/^(?:le|la|les|the)\s+/, '')
     .replace(/^l['’]\s*/, '')
     .replace(/[^a-z0-9]/g, '')
+}
+
+function acceptedAnswerSet(answers: string[], ...canonicalAnswers: string[]): Set<string> {
+  return new Set([...answers, ...canonicalAnswers].map(normalizeAnswer))
 }
 
 function canStartSegment(segmentId: SegmentId): boolean {
@@ -1136,7 +1140,7 @@ function revealStreetScramble() {
   if (!round) return
 
   clearStreetScrambleTimer()
-  const acceptedAnswers = new Set(round.acceptedAnswers.map(normalizeAnswer))
+  const acceptedAnswers = acceptedAnswerSet(round.acceptedAnswers, round.answer)
   const results = state.players.map((player) => {
     const submitted = currentStreetAnswers.get(player.id)
     if (!submitted || !acceptedAnswers.has(normalizeAnswer(submitted.answer))) {
@@ -1618,7 +1622,7 @@ function revealMostWanted() {
   if (!round) return
 
   clearMostWantedTimer()
-  const acceptedAnswers = new Set(round.acceptedAnswers.map(normalizeAnswer))
+  const acceptedAnswers = acceptedAnswerSet(round.acceptedAnswers, round.answer)
   const results = state.players.map((player) => {
     const submitted = currentMostWantedAnswers.get(player.id)
     if (!submitted || !acceptedAnswers.has(normalizeAnswer(submitted.answer))) {
@@ -2037,7 +2041,11 @@ function revealViceFm() {
   if (!round) return
 
   clearViceFmTimer()
-  const acceptedAnswers = new Set(round.acceptedAnswers.map(normalizeAnswer))
+  const acceptedAnswers = acceptedAnswerSet(
+    round.acceptedAnswers,
+    round.title,
+    round.artist,
+  )
   const results = state.players.map((player) => {
     const submitted = currentViceFmAnswers.get(player.id)
     if (!submitted || !acceptedAnswers.has(normalizeAnswer(submitted.answer))) {

@@ -92,6 +92,21 @@ try {
     options: ['A', 'B', 'C', 'D'],
     correctIndex: 0,
   })
+  editedConfig.games.emoji.name = 'PICTO PARTY'
+  editedConfig.games.emoji.topics.films.clues.push({
+    id: 'rehearsal-emoji-clue',
+    publicId: 'rehearsal-emoji-public',
+    icons: ['heart'],
+    answer: 'Test',
+    acceptedAnswers: ['test'],
+  })
+  editedConfig.games.street.rounds.push({
+    id: 'rehearsal-street-round',
+    publicId: 'rehearsal-street-public',
+    scrambled: 'TSET',
+    answer: 'Test',
+    acceptedAnswers: ['test'],
+  })
   const streetIndex = editedConfig.sequence.indexOf('street')
   const priceIndex = editedConfig.sequence.indexOf('price')
   ;[editedConfig.sequence[streetIndex], editedConfig.sequence[priceIndex]] = [
@@ -106,8 +121,11 @@ try {
   await waitFor(
     () => state.settings.teams.pink.name === 'TEST VICE' &&
       state.settings.gameNames.quiz === 'BRAIN BATTLE' &&
+      state.settings.gameNames.emoji === 'PICTO PARTY' &&
       state.quiz.durationMs === 21_000 &&
-      state.quiz.totalQuestions === 13,
+      state.quiz.totalQuestions === 13 &&
+      state.emojiGang.totalClues === 3 &&
+      state.streetScramble.totalRounds === 11,
     'admin config applied',
   )
   if (state.settings.sequence.indexOf('price') > state.settings.sequence.indexOf('street')) {
@@ -122,8 +140,11 @@ try {
   await waitFor(
     () => state.settings.teams.pink.name === 'VICE' &&
       state.settings.gameNames.quiz === 'Vice Quiz' &&
+      state.settings.gameNames.emoji === 'Emoji Gang' &&
       state.quiz.durationMs === 20_000 &&
-      state.quiz.totalQuestions === 12,
+      state.quiz.totalQuestions === 12 &&
+      state.emojiGang.totalClues === 2 &&
+      state.streetScramble.totalRounds === 10,
     'admin config reset applied',
   )
   passed('admin save, validation, order, and reset')

@@ -11,6 +11,7 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { EMOJI_GANG_ICONS } from '../src/types.ts'
 import { emojiGangTopics } from './emojiGangTopics.ts'
 import { mostWantedRounds } from './mostWantedRounds.ts'
 import { quizQuestions } from './quizQuestions.ts'
@@ -328,7 +329,25 @@ export function validateShowConfig(value: unknown): string[] {
       if (!topic || !Array.isArray(topic.clues) || topic.clues.length < 1) {
         errors.push(`games.emoji.topics.${topicId}.clues doit contenir au moins un indice.`)
       } else {
-        topic.clues.forEach((clue, index) => validateAnswerItem(clue, `games.emoji.topics.${topicId}.clues[${index}]`, errors))
+        validateText(topic.label, `games.emoji.topics.${topicId}.label`, 1, 60, errors)
+        validateText(topic.prompt, `games.emoji.topics.${topicId}.prompt`, 1, 200, errors)
+        validateText(topic.placeholder, `games.emoji.topics.${topicId}.placeholder`, 1, 100, errors)
+        validateText(topic.instruction, `games.emoji.topics.${topicId}.instruction`, 1, 240, errors)
+        validateText(topic.tvPrompt, `games.emoji.topics.${topicId}.tvPrompt`, 1, 240, errors)
+        topic.clues.forEach((clue, index) => {
+          const cluePath = `games.emoji.topics.${topicId}.clues[${index}]`
+          validateAnswerItem(clue, cluePath, errors)
+          if (!isRecord(clue) || !Array.isArray(clue.icons) || clue.icons.length < 1) {
+            errors.push(`${cluePath}.icons doit contenir au moins une icône.`)
+          } else {
+            const invalidIcons = clue.icons.filter(
+              (icon) => !EMOJI_GANG_ICONS.some((allowed) => allowed === icon),
+            )
+            if (invalidIcons.length > 0) errors.push(`${cluePath}.icons contient une icône inconnue.`)
+          }
+        })
+        validateUniqueIds(topic.clues, `games.emoji.topics.${topicId}.clues`, errors)
+        validateUniquePublicIds(topic.clues, `games.emoji.topics.${topicId}.clues`, errors)
       }
     }
   }
@@ -340,6 +359,7 @@ export function validateShowConfig(value: unknown): string[] {
   validateRoundList(games.price, 'rounds', 'games.price.rounds', errors, (round, path, list) => {
     if (!isRecord(round)) return list.push(`${path} doit être un objet.`)
     validateText(round.id, `${path}.id`, 1, 80, list)
+    validateText(round.publicId, `${path}.publicId`, 1, 100, list)
     validateText(round.name, `${path}.name`, 1, 160, list)
     validateText(round.detail, `${path}.detail`, 1, 300, list)
     validateInteger(round.priceCents, `${path}.priceCents`, 1, 1_000_000_000, list)
@@ -388,9 +408,13 @@ export function validateShowConfig(value: unknown): string[] {
 
   validateUniqueIds(quizQuestionsValue, 'games.quiz.questions', errors)
   validateUniqueIds(isRecord(games.street) ? games.street.rounds : null, 'games.street.rounds', errors)
+  validateUniquePublicIds(isRecord(games.street) ? games.street.rounds : null, 'games.street.rounds', errors)
   validateUniqueIds(isRecord(games.price) ? games.price.rounds : null, 'games.price.rounds', errors)
+  validateUniquePublicIds(isRecord(games.price) ? games.price.rounds : null, 'games.price.rounds', errors)
   validateUniqueIds(isRecord(games.wanted) ? games.wanted.rounds : null, 'games.wanted.rounds', errors)
+  validateUniquePublicIds(isRecord(games.wanted) ? games.wanted.rounds : null, 'games.wanted.rounds', errors)
   validateUniqueIds(isRecord(games.fm) ? games.fm.rounds : null, 'games.fm.rounds', errors)
+  validateUniquePublicIds(isRecord(games.fm) ? games.fm.rounds : null, 'games.fm.rounds', errors)
 
   return errors.slice(0, 100)
 }
@@ -494,6 +518,7 @@ function validateAnswerItem(value: unknown, path: string, errors: string[]) {
     return
   }
   validateText(value.id, `${path}.id`, 1, 80, errors)
+  if ('publicId' in value) validateText(value.publicId, `${path}.publicId`, 1, 100, errors)
   const canonical = typeof value.answer === 'string'
     ? value.answer
     : typeof value.title === 'string' ? value.title : null
@@ -523,6 +548,15 @@ function validateUniqueIds(value: unknown, path: string, errors: string[]) {
     .map((item) => item.id)
     .filter((id): id is string => typeof id === 'string')
   if (new Set(ids).size !== ids.length) errors.push(`${path} contient des identifiants en double.`)
+}
+
+function validateUniquePublicIds(value: unknown, path: string, errors: string[]) {
+  if (!Array.isArray(value)) return
+  const ids = value
+    .filter(isRecord)
+    .map((item) => item.publicId)
+    .filter((id): id is string => typeof id === 'string')
+  if (new Set(ids).size !== ids.length) errors.push(`${path} contient des identifiants publics en double.`)
 }
 
 function validateInteger(

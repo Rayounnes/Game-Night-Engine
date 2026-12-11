@@ -15,33 +15,36 @@ export type ShowView = 'lobby' | 'teams' | 'game'
 export type QuizStatus = 'idle' | 'question' | 'reveal' | 'leaderboard' | 'teams'
 export type EmojiGangStatus = 'idle' | 'transition' | 'clue' | 'reveal' | 'scoreboard'
 export type EmojiGangTopicId = 'films' | 'places' | 'people' | 'songs' | 'memes'
-export type EmojiGangIconId =
-  | 'ship'
-  | 'snowflake'
-  | 'heart'
-  | 'glasses'
-  | 'zap'
-  | 'castle'
-  | 'croissant'
-  | 'landmark'
-  | 'tree-palm'
-  | 'waves'
-  | 'sun'
-  | 'brain'
-  | 'atom'
-  | 'lightbulb'
-  | 'music'
-  | 'moon'
-  | 'footprints'
-  | 'eye-off'
-  | 'car-front'
-  | 'umbrella'
-  | 'cloud-rain'
-  | 'coffee'
-  | 'dog'
-  | 'flame'
-  | 'eye'
-  | 'users'
+export const EMOJI_GANG_ICONS = [
+  'ship',
+  'snowflake',
+  'heart',
+  'glasses',
+  'zap',
+  'castle',
+  'croissant',
+  'landmark',
+  'tree-palm',
+  'waves',
+  'sun',
+  'brain',
+  'atom',
+  'lightbulb',
+  'music',
+  'moon',
+  'footprints',
+  'eye-off',
+  'car-front',
+  'umbrella',
+  'cloud-rain',
+  'coffee',
+  'dog',
+  'flame',
+  'eye',
+  'users',
+] as const
+
+export type EmojiGangIconId = (typeof EMOJI_GANG_ICONS)[number]
 export type StreetScrambleStatus =
   | 'idle'
   | 'transition'
