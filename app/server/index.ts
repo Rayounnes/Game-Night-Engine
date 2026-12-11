@@ -8,14 +8,19 @@ import { Server, type Socket } from 'socket.io'
 import {
   AVATARS,
   type AnswerResult,
+  type BarChoice,
+  type BarVoteResult,
   type EmojiAnswerResult,
+  type FocusBuzzResult,
   type EmojiGangTopicId,
   type JoinRequest,
   type JoinResult,
   type MostWantedAnswerResult,
   type MostWantedRound,
   type Player,
+  type PublicBarRound,
   type PublicEmojiGangClue,
+  type PublicFocusRound,
   type PublicQuizQuestion,
   type PublicVicePriceRound,
   type RoomState,
@@ -25,7 +30,9 @@ import {
   type PublicViceFmRound,
   type VicePriceGuessResult,
 } from '../src/types.ts'
+import type { BarOuPasBarRoundDefinition } from './barOuPasBarRounds.ts'
 import type { EmojiGangClue } from './emojiGangTopics.ts'
+import type { FocusRoundDefinition } from './focusRounds.ts'
 import type { MostWantedRoundDefinition } from './mostWantedRounds.ts'
 import {
   deleteLocalMedia,
@@ -58,7 +65,9 @@ let quizQuestions = showConfig.games.quiz.questions
 let emojiGangTopics = showConfig.games.emoji.topics
 let streetScrambleRounds = showConfig.games.street.rounds
 let vicePriceRounds = showConfig.games.price.rounds
+let barOuPasBarRounds = showConfig.games.bar.rounds
 let mostWantedRounds = showConfig.games.wanted.rounds
+let focusRounds = showConfig.games.focus.rounds
 let theHeistWords = showConfig.games.heist.words
 let viceFmRounds = showConfig.games.fm.rounds
 let quizDurationMs = showConfig.games.quiz.durationMs
@@ -68,8 +77,12 @@ let streetScrambleDurationMs = showConfig.games.street.durationMs
 let streetScrambleTransitionMs = showConfig.games.street.transitionMs
 let vicePriceDurationMs = showConfig.games.price.durationMs
 let vicePriceTransitionMs = showConfig.games.price.transitionMs
+let barOuPasBarDurationMs = showConfig.games.bar.durationMs
+let barOuPasBarTransitionMs = showConfig.games.bar.transitionMs
 let mostWantedDurationMs = showConfig.games.wanted.durationMs
 let mostWantedTransitionMs = showConfig.games.wanted.transitionMs
+let focusDurationMs = showConfig.games.focus.durationMs
+let focusTransitionMs = showConfig.games.focus.transitionMs
 let theHeistDurationMs = showConfig.games.heist.durationMs
 let theHeistTransitionMs = showConfig.games.heist.transitionMs
 let theHeistTurns = showConfig.games.heist.turns
@@ -105,7 +118,9 @@ const state: RoomState = {
   emojiGang: createEmptyEmojiGangState(),
   streetScramble: createEmptyStreetScrambleState(),
   vicePrice: createEmptyVicePriceState(),
+  barOuPasBar: createEmptyBarOuPasBarState(),
   mostWanted: createEmptyMostWantedState(),
+  focus: createEmptyFocusState(),
   theHeist: createEmptyTheHeistState(),
   viceFm: createEmptyViceFmState(),
   updatedAt: Date.now(),
@@ -138,6 +153,11 @@ type StoredVicePriceGuess = {
   responseMs: number
 }
 
+type StoredBarVote = {
+  choice: BarChoice
+  responseMs: number
+}
+
 type StoredMostWantedAnswer = {
   answer: string
   responseMs: number
@@ -152,6 +172,7 @@ const currentAnswers = new Map<string, StoredAnswer>()
 const currentEmojiAnswers = new Map<string, StoredEmojiAnswer>()
 const currentStreetAnswers = new Map<string, StoredStreetAnswer>()
 const currentVicePriceGuesses = new Map<string, StoredVicePriceGuess>()
+const currentBarVotes = new Map<string, StoredBarVote>()
 const currentMostWantedAnswers = new Map<string, StoredMostWantedAnswer>()
 const currentViceFmAnswers = new Map<string, StoredViceFmAnswer>()
 const playerQuizStats = new Map<string, PlayerQuizStats>()
@@ -161,7 +182,9 @@ let quizTimer: ReturnType<typeof setTimeout> | undefined
 let emojiGangTimer: ReturnType<typeof setTimeout> | undefined
 let streetScrambleTimer: ReturnType<typeof setTimeout> | undefined
 let vicePriceTimer: ReturnType<typeof setTimeout> | undefined
+let barOuPasBarTimer: ReturnType<typeof setTimeout> | undefined
 let mostWantedTimer: ReturnType<typeof setTimeout> | undefined
+let focusTimer: ReturnType<typeof setTimeout> | undefined
 let theHeistTimer: ReturnType<typeof setTimeout> | undefined
 let viceFmTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -341,7 +364,9 @@ hostIo.on('connection', (socket) => {
       state.emojiGang.status !== 'idle' ||
       state.streetScramble.status !== 'idle' ||
       state.vicePrice.status !== 'idle' ||
+      state.barOuPasBar.status !== 'idle' ||
       state.mostWanted.status !== 'idle' ||
+      state.focus.status !== 'idle' ||
       state.theHeist.status !== 'idle' ||
       state.viceFm.status !== 'idle'
     ) return
@@ -355,7 +380,9 @@ hostIo.on('connection', (socket) => {
       state.emojiGang.status !== 'idle' ||
       state.streetScramble.status !== 'idle' ||
       state.vicePrice.status !== 'idle' ||
+      state.barOuPasBar.status !== 'idle' ||
       state.mostWanted.status !== 'idle' ||
+      state.focus.status !== 'idle' ||
       state.theHeist.status !== 'idle' ||
       state.viceFm.status !== 'idle'
     ) return
@@ -366,6 +393,7 @@ hostIo.on('connection', (socket) => {
     currentEmojiAnswers.delete(playerId)
     currentStreetAnswers.delete(playerId)
     currentVicePriceGuesses.delete(playerId)
+    currentBarVotes.delete(playerId)
     currentMostWantedAnswers.delete(playerId)
     currentViceFmAnswers.delete(playerId)
     playerQuizStats.delete(playerId)
@@ -395,11 +423,23 @@ hostIo.on('connection', (socket) => {
   socket.on('host:price-next', nextVicePriceRound)
   socket.on('host:price-scoreboard', showVicePriceScoreboard)
   socket.on('host:price-finish', finishVicePrice)
+  socket.on('host:bar-start', startBarOuPasBar)
+  socket.on('host:bar-reveal', revealBarOuPasBar)
+  socket.on('host:bar-next', nextBarOuPasBarRound)
+  socket.on('host:bar-scoreboard', showBarOuPasBarScoreboard)
+  socket.on('host:bar-finish', finishBarOuPasBar)
   socket.on('host:wanted-start', startMostWanted)
   socket.on('host:wanted-reveal', revealMostWanted)
   socket.on('host:wanted-next', nextMostWantedRound)
   socket.on('host:wanted-scoreboard', showMostWantedScoreboard)
   socket.on('host:wanted-finish', finishMostWanted)
+  socket.on('host:focus-start', startFocus)
+  socket.on('host:focus-correct', resolveFocusCorrect)
+  socket.on('host:focus-wrong', resolveFocusWrong)
+  socket.on('host:focus-reveal', revealFocus)
+  socket.on('host:focus-next', nextFocusRound)
+  socket.on('host:focus-scoreboard', showFocusScoreboard)
+  socket.on('host:focus-finish', finishFocus)
   socket.on('host:heist-start', startTheHeist)
   socket.on('host:heist-start-turn', startTheHeistTurn)
   socket.on('host:heist-correct', () => resolveTheHeistWord('correct'))
@@ -470,6 +510,7 @@ function registerPlayerSocket(io: Server) {
           currentEmojiAnswer: getCurrentEmojiAnswer(joinedPlayerId),
           currentStreetAnswer: getCurrentStreetAnswer(joinedPlayerId),
           currentVicePriceGuess: getCurrentVicePriceGuess(joinedPlayerId),
+          currentBarVote: getCurrentBarVote(joinedPlayerId),
           currentMostWantedAnswer: getCurrentMostWantedAnswer(joinedPlayerId),
           currentHeistSecret: getCurrentHeistSecret(joinedPlayerId),
           currentViceFmAnswer: getCurrentViceFmAnswer(joinedPlayerId),
@@ -511,10 +552,26 @@ function registerPlayerSocket(io: Server) {
     )
 
     socket.on(
+      'player:bar-vote',
+      (choice: unknown, acknowledge: (result: BarVoteResult) => void) => {
+        if (typeof acknowledge !== 'function') return
+        acknowledge(recordBarVote(joinedPlayerId, choice))
+      },
+    )
+
+    socket.on(
       'player:wanted-answer',
       (answer: unknown, acknowledge: (result: MostWantedAnswerResult) => void) => {
         if (typeof acknowledge !== 'function') return
         acknowledge(recordMostWantedAnswer(joinedPlayerId, answer))
+      },
+    )
+
+    socket.on(
+      'player:focus-buzz',
+      (acknowledge: (result: FocusBuzzResult) => void) => {
+        if (typeof acknowledge !== 'function') return
+        acknowledge(recordFocusBuzz(joinedPlayerId))
       },
     )
 
@@ -690,7 +747,9 @@ function formTeams() {
   state.emojiGang = createEmptyEmojiGangState()
   state.streetScramble = createEmptyStreetScrambleState()
   state.vicePrice = createEmptyVicePriceState()
+  state.barOuPasBar = createEmptyBarOuPasBarState()
   state.mostWanted = createEmptyMostWantedState()
+  state.focus = createEmptyFocusState()
   state.theHeist = createEmptyTheHeistState()
   state.viceFm = createEmptyViceFmState()
   updateState()
@@ -701,13 +760,16 @@ function resetQuiz() {
   clearEmojiGangTimer()
   clearStreetScrambleTimer()
   clearVicePriceTimer()
+  clearBarOuPasBarTimer()
   clearMostWantedTimer()
+  clearFocusTimer()
   clearTheHeistTimer()
   clearViceFmTimer()
   currentAnswers.clear()
   currentEmojiAnswers.clear()
   currentStreetAnswers.clear()
   currentVicePriceGuesses.clear()
+  currentBarVotes.clear()
   currentMostWantedAnswers.clear()
   currentViceFmAnswers.clear()
   playerQuizStats.clear()
@@ -739,7 +801,9 @@ function resetQuiz() {
   state.emojiGang = createEmptyEmojiGangState()
   state.streetScramble = createEmptyStreetScrambleState()
   state.vicePrice = createEmptyVicePriceState()
+  state.barOuPasBar = createEmptyBarOuPasBarState()
   state.mostWanted = createEmptyMostWantedState()
+  state.focus = createEmptyFocusState()
   state.theHeist = createEmptyTheHeistState()
   state.viceFm = createEmptyViceFmState()
   updateState()
@@ -1050,8 +1114,10 @@ function segmentLabel(segmentId: SegmentId): string {
     case 'street': return showConfig.games.street.name
     case 'emoji-places': return `${showConfig.games.emoji.name} · ${emojiGangTopics.places!.label}`
     case 'price': return showConfig.games.price.name
+    case 'bar': return showConfig.games.bar.name
     case 'emoji-people': return `${showConfig.games.emoji.name} · ${emojiGangTopics.people!.label}`
     case 'wanted': return showConfig.games.wanted.name
+    case 'focus': return showConfig.games.focus.name
     case 'emoji-songs': return `${showConfig.games.emoji.name} · ${emojiGangTopics.songs!.label}`
     case 'heist': return showConfig.games.heist.name
     case 'emoji-memes': return `${showConfig.games.emoji.name} · ${emojiGangTopics.memes!.label}`
@@ -1548,6 +1614,200 @@ function clearVicePriceTimer() {
   vicePriceTimer = undefined
 }
 
+function createEmptyBarOuPasBarState(completed = false): RoomState['barOuPasBar'] {
+  return {
+    status: 'idle',
+    runId: null,
+    completed,
+    nextGame: nextSegmentLabel('bar'),
+    roundIndex: 0,
+    totalRounds: barOuPasBarRounds.length,
+    round: null,
+    startedAt: null,
+    durationMs: barOuPasBarDurationMs,
+    answerCount: 0,
+    choiceCounts: { bar: 0, pasBar: 0 },
+    revealedVerdict: null,
+    revealedSource: null,
+    results: [],
+  }
+}
+
+function startBarOuPasBar() {
+  const teamsReady =
+    state.players.length === 8 &&
+    state.players.every((player) => player.team && player.connected)
+  if (
+    state.quiz.status !== 'teams' ||
+    state.emojiGang.status !== 'idle' ||
+    !canStartSegment('bar') ||
+    state.barOuPasBar.status !== 'idle' ||
+    state.barOuPasBar.completed ||
+    !teamsReady
+  ) return
+
+  clearBarOuPasBarTimer()
+  currentBarVotes.clear()
+  state.showView = 'game'
+  state.barOuPasBar = {
+    ...createEmptyBarOuPasBarState(),
+    status: 'transition',
+    runId: randomUUID(),
+    startedAt: Date.now(),
+    durationMs: barOuPasBarTransitionMs,
+  }
+  updateState()
+  barOuPasBarTimer = setTimeout(
+    () => openBarOuPasBarRound(0),
+    barOuPasBarTransitionMs,
+  )
+}
+
+function openBarOuPasBarRound(index: number) {
+  const round = barOuPasBarRounds[index]
+  if (!round) return
+  clearBarOuPasBarTimer()
+  currentBarVotes.clear()
+  state.barOuPasBar = {
+    ...state.barOuPasBar,
+    status: 'round',
+    roundIndex: index,
+    round: toPublicBarRound(round),
+    startedAt: Date.now(),
+    durationMs: barOuPasBarDurationMs,
+    answerCount: 0,
+    choiceCounts: { bar: 0, pasBar: 0 },
+    revealedVerdict: null,
+    revealedSource: null,
+    results: [],
+  }
+  updateState()
+  barOuPasBarTimer = setTimeout(revealBarOuPasBar, barOuPasBarDurationMs)
+}
+
+function recordBarVote(
+  playerId: string | undefined,
+  choice: unknown,
+): BarVoteResult {
+  const player = playerId
+    ? state.players.find((candidate) => candidate.id === playerId)
+    : undefined
+  if (!player?.team) return { ok: false, error: 'Joueur inconnu.' }
+  if (choice !== 'bar' && choice !== 'pas-bar') {
+    return { ok: false, error: 'Choix invalide.' }
+  }
+  const existing = currentBarVotes.get(player.id)
+  if (state.barOuPasBar.round && existing) return { ok: true, choice: existing.choice }
+  if (
+    state.barOuPasBar.status !== 'round' ||
+    !state.barOuPasBar.round ||
+    !state.barOuPasBar.startedAt
+  ) {
+    return { ok: false, error: 'Aucune punchline active.' }
+  }
+  const responseMs = Date.now() - state.barOuPasBar.startedAt
+  if (responseMs > state.barOuPasBar.durationMs) {
+    return { ok: false, error: 'Le temps est écoulé.' }
+  }
+  currentBarVotes.set(player.id, { choice, responseMs: Math.max(0, responseMs) })
+  state.barOuPasBar.answerCount = currentBarVotes.size
+  updateState()
+  maybeRevealBarOuPasBarWhenEveryoneVoted()
+  return { ok: true, choice }
+}
+
+function revealBarOuPasBar() {
+  if (state.barOuPasBar.status !== 'round') return
+  const round = barOuPasBarRounds[state.barOuPasBar.roundIndex]
+  if (!round) return
+  clearBarOuPasBarTimer()
+  let bar = 0
+  let pasBar = 0
+  const results = state.players.map((player) => {
+    const vote = currentBarVotes.get(player.id)
+    if (vote?.choice === 'bar') bar += 1
+    if (vote?.choice === 'pas-bar') pasBar += 1
+    if (!vote || vote.choice !== round.verdict) {
+      return { playerId: player.id, choice: vote?.choice ?? null, points: 0 }
+    }
+    const remainingRatio = Math.max(
+      0,
+      1 - vote.responseMs / state.barOuPasBar.durationMs,
+    )
+    const points = showConfig.games.bar.scoring.base +
+      Math.round(showConfig.games.bar.scoring.speedBonus * remainingRatio)
+    player.teamScore += points
+    return { playerId: player.id, choice: vote.choice, points }
+  })
+  state.barOuPasBar.status = 'reveal'
+  state.barOuPasBar.startedAt = null
+  state.barOuPasBar.answerCount = currentBarVotes.size
+  state.barOuPasBar.choiceCounts = { bar, pasBar }
+  state.barOuPasBar.revealedVerdict = round.verdict
+  state.barOuPasBar.revealedSource = round.source
+  state.barOuPasBar.results = results
+  updateState()
+}
+
+function nextBarOuPasBarRound() {
+  if (state.barOuPasBar.status !== 'reveal') return
+  const nextIndex = state.barOuPasBar.roundIndex + 1
+  if (nextIndex >= state.barOuPasBar.totalRounds) {
+    showBarOuPasBarScoreboard()
+    return
+  }
+  openBarOuPasBarRound(nextIndex)
+}
+
+function showBarOuPasBarScoreboard() {
+  if (
+    state.barOuPasBar.status !== 'reveal' ||
+    state.barOuPasBar.roundIndex !== state.barOuPasBar.totalRounds - 1
+  ) return
+  state.barOuPasBar.status = 'scoreboard'
+  state.barOuPasBar.round = null
+  state.barOuPasBar.startedAt = null
+  updateState()
+}
+
+function finishBarOuPasBar() {
+  if (state.barOuPasBar.status !== 'scoreboard') return
+  advanceShowFlow('bar')
+  state.barOuPasBar = createEmptyBarOuPasBarState(true)
+  state.showView = 'teams'
+  updateState()
+}
+
+function maybeRevealBarOuPasBarWhenEveryoneVoted() {
+  if (state.barOuPasBar.status !== 'round') return
+  if (
+    state.players.length === 8 &&
+    state.players.every((player) => currentBarVotes.has(player.id))
+  ) revealBarOuPasBar()
+}
+
+function getCurrentBarVote(playerId: string) {
+  if (!state.barOuPasBar.round) return null
+  const vote = currentBarVotes.get(playerId)
+  if (!vote) return null
+  return {
+    roundId: state.barOuPasBar.round.id,
+    choice: vote.choice,
+  }
+}
+
+function toPublicBarRound(round: BarOuPasBarRoundDefinition): PublicBarRound {
+  return {
+    id: round.publicId,
+    line: round.line,
+  }
+}
+
+function clearBarOuPasBarTimer() {
+  if (barOuPasBarTimer) clearTimeout(barOuPasBarTimer)
+  barOuPasBarTimer = undefined
+}
+
 function createEmptyMostWantedState(completed = false): RoomState['mostWanted'] {
   return {
     status: 'idle',
@@ -1765,6 +2025,200 @@ function toPublicMostWantedRound(
 function clearMostWantedTimer() {
   if (mostWantedTimer) clearTimeout(mostWantedTimer)
   mostWantedTimer = undefined
+}
+
+function createEmptyFocusState(completed = false): RoomState['focus'] {
+  return {
+    status: 'idle',
+    runId: null,
+    completed,
+    nextGame: nextSegmentLabel('focus'),
+    roundIndex: 0,
+    totalRounds: focusRounds.length,
+    round: null,
+    startedAt: null,
+    durationMs: focusDurationMs,
+    totalDurationMs: focusDurationMs,
+    remainingMs: focusDurationMs,
+    maxBlurPx: showConfig.games.focus.maxBlurPx,
+    buzzedPlayerId: null,
+    lockedPlayerIds: [],
+    correctPlayerId: null,
+    expectedAnswer: null,
+    revealedAnswer: null,
+    pointsAwarded: 0,
+  }
+}
+
+function startFocus() {
+  const teamsReady =
+    state.players.length === 8 &&
+    state.players.every((player) => player.team && player.connected)
+  if (
+    state.quiz.status !== 'teams' ||
+    state.emojiGang.status !== 'idle' ||
+    !canStartSegment('focus') ||
+    state.focus.status !== 'idle' ||
+    state.focus.completed ||
+    !teamsReady
+  ) return
+
+  clearFocusTimer()
+  state.showView = 'game'
+  state.focus = {
+    ...createEmptyFocusState(),
+    status: 'transition',
+    runId: randomUUID(),
+    startedAt: Date.now(),
+    durationMs: focusTransitionMs,
+    remainingMs: focusTransitionMs,
+  }
+  updateState()
+  focusTimer = setTimeout(() => openFocusRound(0), focusTransitionMs)
+}
+
+function openFocusRound(index: number) {
+  const round = focusRounds[index]
+  if (!round) return
+  clearFocusTimer()
+  state.focus = {
+    ...state.focus,
+    status: 'round',
+    roundIndex: index,
+    round: toPublicFocusRound(round),
+    startedAt: Date.now(),
+    durationMs: focusDurationMs,
+    totalDurationMs: focusDurationMs,
+    remainingMs: focusDurationMs,
+    maxBlurPx: showConfig.games.focus.maxBlurPx,
+    buzzedPlayerId: null,
+    lockedPlayerIds: [],
+    correctPlayerId: null,
+    expectedAnswer: round.answer,
+    revealedAnswer: null,
+    pointsAwarded: 0,
+  }
+  updateState()
+  focusTimer = setTimeout(revealFocus, focusDurationMs)
+}
+
+function recordFocusBuzz(playerId: string | undefined): FocusBuzzResult {
+  const player = playerId
+    ? state.players.find((candidate) => candidate.id === playerId)
+    : undefined
+  if (!player?.team) return { ok: false, error: 'Joueur inconnu.' }
+  if (state.focus.status !== 'round' || !state.focus.startedAt) {
+    return { ok: false, error: 'Le buzzer est fermé.' }
+  }
+  if (state.focus.lockedPlayerIds.includes(player.id)) {
+    return { ok: false, error: 'Tu as déjà tenté cette image.' }
+  }
+  const elapsedMs = Date.now() - state.focus.startedAt
+  const remainingMs = Math.max(0, state.focus.durationMs - elapsedMs)
+  if (remainingMs <= 0) {
+    revealFocus()
+    return { ok: false, error: 'Le temps est écoulé.' }
+  }
+  clearFocusTimer()
+  state.focus.status = 'buzzed'
+  state.focus.startedAt = null
+  state.focus.remainingMs = remainingMs
+  state.focus.buzzedPlayerId = player.id
+  updateState()
+  return { ok: true }
+}
+
+function resolveFocusCorrect() {
+  if (state.focus.status !== 'buzzed' || !state.focus.buzzedPlayerId) return
+  const round = focusRounds[state.focus.roundIndex]
+  const player = state.players.find(
+    (candidate) => candidate.id === state.focus.buzzedPlayerId,
+  )
+  if (!round || !player?.team) return
+  const remainingRatio = state.focus.totalDurationMs
+    ? state.focus.remainingMs / state.focus.totalDurationMs
+    : 0
+  const points = showConfig.games.focus.scoring.base +
+    Math.round(showConfig.games.focus.scoring.speedBonus * remainingRatio)
+  player.teamScore += points
+  state.focus.status = 'reveal'
+  state.focus.startedAt = null
+  state.focus.correctPlayerId = player.id
+  state.focus.revealedAnswer = round.answer
+  state.focus.pointsAwarded = points
+  updateState()
+}
+
+function resolveFocusWrong() {
+  if (state.focus.status !== 'buzzed' || !state.focus.buzzedPlayerId) return
+  const wrongPlayerId = state.focus.buzzedPlayerId
+  if (!state.focus.lockedPlayerIds.includes(wrongPlayerId)) {
+    state.focus.lockedPlayerIds = [...state.focus.lockedPlayerIds, wrongPlayerId]
+  }
+  if (state.players.every((player) => state.focus.lockedPlayerIds.includes(player.id))) {
+    revealFocus()
+    return
+  }
+  state.focus.status = 'round'
+  state.focus.startedAt = Date.now()
+  state.focus.durationMs = state.focus.remainingMs
+  state.focus.buzzedPlayerId = null
+  updateState()
+  focusTimer = setTimeout(revealFocus, state.focus.remainingMs)
+}
+
+function revealFocus() {
+  if (state.focus.status !== 'round' && state.focus.status !== 'buzzed') return
+  const round = focusRounds[state.focus.roundIndex]
+  if (!round) return
+  clearFocusTimer()
+  state.focus.status = 'reveal'
+  state.focus.startedAt = null
+  state.focus.buzzedPlayerId = null
+  state.focus.revealedAnswer = round.answer
+  state.focus.pointsAwarded = 0
+  updateState()
+}
+
+function nextFocusRound() {
+  if (state.focus.status !== 'reveal') return
+  const nextIndex = state.focus.roundIndex + 1
+  if (nextIndex >= state.focus.totalRounds) {
+    showFocusScoreboard()
+    return
+  }
+  openFocusRound(nextIndex)
+}
+
+function showFocusScoreboard() {
+  if (
+    state.focus.status !== 'reveal' ||
+    state.focus.roundIndex !== state.focus.totalRounds - 1
+  ) return
+  state.focus.status = 'scoreboard'
+  state.focus.round = null
+  state.focus.startedAt = null
+  updateState()
+}
+
+function finishFocus() {
+  if (state.focus.status !== 'scoreboard') return
+  advanceShowFlow('focus')
+  state.focus = createEmptyFocusState(true)
+  state.showView = 'teams'
+  updateState()
+}
+
+function toPublicFocusRound(round: FocusRoundDefinition): PublicFocusRound {
+  return {
+    id: round.publicId,
+    image: round.image,
+  }
+}
+
+function clearFocusTimer() {
+  if (focusTimer) clearTimeout(focusTimer)
+  focusTimer = undefined
 }
 
 function createEmptyTheHeistState(completed = false): RoomState['theHeist'] {
@@ -2333,7 +2787,9 @@ function canEditShowConfiguration(): boolean {
     state.emojiGang.status === 'idle' &&
     state.streetScramble.status === 'idle' &&
     state.vicePrice.status === 'idle' &&
+    state.barOuPasBar.status === 'idle' &&
     state.mostWanted.status === 'idle' &&
+    state.focus.status === 'idle' &&
     state.theHeist.status === 'idle' &&
     state.viceFm.status === 'idle'
 }
@@ -2345,7 +2801,9 @@ function applyShowConfig(nextConfig: ShowConfig) {
   emojiGangTopics = showConfig.games.emoji.topics
   streetScrambleRounds = showConfig.games.street.rounds
   vicePriceRounds = showConfig.games.price.rounds
+  barOuPasBarRounds = showConfig.games.bar.rounds
   mostWantedRounds = showConfig.games.wanted.rounds
+  focusRounds = showConfig.games.focus.rounds
   theHeistWords = showConfig.games.heist.words
   viceFmRounds = showConfig.games.fm.rounds
   quizDurationMs = showConfig.games.quiz.durationMs
@@ -2355,8 +2813,12 @@ function applyShowConfig(nextConfig: ShowConfig) {
   streetScrambleTransitionMs = showConfig.games.street.transitionMs
   vicePriceDurationMs = showConfig.games.price.durationMs
   vicePriceTransitionMs = showConfig.games.price.transitionMs
+  barOuPasBarDurationMs = showConfig.games.bar.durationMs
+  barOuPasBarTransitionMs = showConfig.games.bar.transitionMs
   mostWantedDurationMs = showConfig.games.wanted.durationMs
   mostWantedTransitionMs = showConfig.games.wanted.transitionMs
+  focusDurationMs = showConfig.games.focus.durationMs
+  focusTransitionMs = showConfig.games.focus.transitionMs
   theHeistDurationMs = showConfig.games.heist.durationMs
   theHeistTransitionMs = showConfig.games.heist.transitionMs
   theHeistTurns = showConfig.games.heist.turns
@@ -2387,7 +2849,9 @@ function applyShowConfig(nextConfig: ShowConfig) {
   state.emojiGang = createEmptyEmojiGangState()
   state.streetScramble = createEmptyStreetScrambleState()
   state.vicePrice = createEmptyVicePriceState()
+  state.barOuPasBar = createEmptyBarOuPasBarState()
   state.mostWanted = createEmptyMostWantedState()
+  state.focus = createEmptyFocusState()
   state.theHeist = createEmptyTheHeistState()
   state.viceFm = createEmptyViceFmState()
 }
@@ -2402,13 +2866,18 @@ function updateState(patch: Partial<RoomState> = {}) {
   for (const io of playerIos) io.emit('room:state', publicState())
 }
 
-function hostState(includeHeistSecret: boolean): RoomState {
+function hostState(includeHostSecrets: boolean): RoomState {
   return {
     ...state,
     serverNow: Date.now(),
+    focus: {
+      ...state.focus,
+      expectedAnswer: includeHostSecrets ? state.focus.expectedAnswer : null,
+      lockedPlayerIds: [...state.focus.lockedPlayerIds],
+    },
     theHeist: {
       ...state.theHeist,
-      secretWord: includeHeistSecret ? state.theHeist.secretWord : null,
+      secretWord: includeHostSecrets ? state.theHeist.secretWord : null,
       wordOutcomes: [...state.theHeist.wordOutcomes],
     },
   }
@@ -2447,10 +2916,22 @@ function publicState(): RoomState {
       round: state.vicePrice.round ? { ...state.vicePrice.round } : null,
       results: state.vicePrice.results.map((result) => ({ ...result })),
     },
+    barOuPasBar: {
+      ...state.barOuPasBar,
+      round: state.barOuPasBar.round ? { ...state.barOuPasBar.round } : null,
+      choiceCounts: { ...state.barOuPasBar.choiceCounts },
+      results: state.barOuPasBar.results.map((result) => ({ ...result })),
+    },
     mostWanted: {
       ...state.mostWanted,
       round: state.mostWanted.round ? { ...state.mostWanted.round } : null,
       results: state.mostWanted.results.map((result) => ({ ...result })),
+    },
+    focus: {
+      ...state.focus,
+      expectedAnswer: null,
+      round: state.focus.round ? { ...state.focus.round } : null,
+      lockedPlayerIds: [...state.focus.lockedPlayerIds],
     },
     theHeist: {
       ...state.theHeist,

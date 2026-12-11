@@ -77,6 +77,8 @@ export type ViceFmStatus =
   | 'reveal'
   | 'scoreboard'
   | 'winner'
+export type BarOuPasBarStatus = 'idle' | 'transition' | 'round' | 'reveal' | 'scoreboard'
+export type FocusStatus = 'idle' | 'transition' | 'round' | 'buzzed' | 'reveal' | 'scoreboard'
 export const VICE_PRICE_ICONS = [
   'coffee',
   'headphones',
@@ -284,14 +286,72 @@ export type ViceFmState = {
   winnerTeam: Exclude<TeamId, null> | 'tie' | null
 }
 
+export type BarChoice = 'bar' | 'pas-bar'
+
+export type PublicBarRound = {
+  id: string
+  line: string
+}
+
+export type BarResult = {
+  playerId: string
+  choice: BarChoice | null
+  points: number
+}
+
+export type BarOuPasBarState = {
+  status: BarOuPasBarStatus
+  runId: string | null
+  completed: boolean
+  nextGame: string
+  roundIndex: number
+  totalRounds: number
+  round: PublicBarRound | null
+  startedAt: number | null
+  durationMs: number
+  answerCount: number
+  choiceCounts: { bar: number; pasBar: number }
+  revealedVerdict: BarChoice | null
+  revealedSource: string | null
+  results: BarResult[]
+}
+
+export type PublicFocusRound = {
+  id: string
+  image: string
+}
+
+export type FocusState = {
+  status: FocusStatus
+  runId: string | null
+  completed: boolean
+  nextGame: string
+  roundIndex: number
+  totalRounds: number
+  round: PublicFocusRound | null
+  startedAt: number | null
+  durationMs: number
+  totalDurationMs: number
+  remainingMs: number
+  maxBlurPx: number
+  buzzedPlayerId: string | null
+  lockedPlayerIds: string[]
+  correctPlayerId: string | null
+  expectedAnswer: string | null
+  revealedAnswer: string | null
+  pointsAwarded: number
+}
+
 export type SegmentId =
   | 'quiz'
   | 'emoji-films'
   | 'street'
   | 'emoji-places'
   | 'price'
+  | 'bar'
   | 'emoji-people'
   | 'wanted'
+  | 'focus'
   | 'emoji-songs'
   | 'heist'
   | 'emoji-memes'
@@ -314,7 +374,9 @@ export type PublicShowSettings = {
     emoji: string
     street: string
     price: string
+    bar: string
     wanted: string
+    focus: string
     heist: string
     fm: string
   }
@@ -344,7 +406,9 @@ export type RoomState = {
   emojiGang: EmojiGangState
   streetScramble: StreetScrambleState
   vicePrice: VicePriceState
+  barOuPasBar: BarOuPasBarState
   mostWanted: MostWantedState
+  focus: FocusState
   theHeist: TheHeistState
   viceFm: ViceFmState
   updatedAt: number
@@ -384,6 +448,11 @@ export type CurrentMostWantedAnswer = {
   answer: string
 }
 
+export type CurrentBarVote = {
+  roundId: string
+  choice: BarChoice
+}
+
 export type CurrentViceFmAnswer = {
   roundId: string
   answer: string
@@ -398,6 +467,7 @@ export type JoinResult =
       currentEmojiAnswer: CurrentEmojiAnswer | null
       currentStreetAnswer: CurrentStreetAnswer | null
       currentVicePriceGuess: CurrentVicePriceGuess | null
+      currentBarVote: CurrentBarVote | null
       currentMostWantedAnswer: CurrentMostWantedAnswer | null
       currentHeistSecret: string | null
       currentViceFmAnswer: CurrentViceFmAnswer | null
@@ -419,6 +489,14 @@ export type StreetAnswerResult =
 
 export type VicePriceGuessResult =
   | { ok: true; guess: string }
+  | { ok: false; error: string }
+
+export type BarVoteResult =
+  | { ok: true; choice: BarChoice }
+  | { ok: false; error: string }
+
+export type FocusBuzzResult =
+  | { ok: true }
   | { ok: false; error: string }
 
 export type MostWantedAnswerResult =

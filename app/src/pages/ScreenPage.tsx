@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { Check, Disc3, LockKeyhole, Radio, Trophy, Volume2, X } from 'lucide-react'
+import { BellRing, Check, Disc3, Flame, LockKeyhole, Radio, ScanSearch, ThumbsDown, ThumbsUp, Trophy, Volume2, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import type { CSSProperties } from 'react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
@@ -30,6 +30,12 @@ export function ScreenPage() {
           <ViceFmScoreboard key="fm-scoreboard" state={state} />
         ) : state.viceFm.status === 'winner' ? (
           <ViceFmWinnerScreen key="fm-winner" state={state} />
+        ) : state.focus.status === 'transition' ? (
+          <FocusTransitionScreen key="focus-transition" state={state} />
+        ) : state.focus.status === 'round' || state.focus.status === 'buzzed' || state.focus.status === 'reveal' ? (
+          <FocusRoundScreen key={`focus-${state.focus.round?.id ?? 'round'}`} state={state} />
+        ) : state.focus.status === 'scoreboard' ? (
+          <FocusScoreboard key="focus-scoreboard" state={state} />
         ) : state.theHeist.status === 'transition' ? (
           <TheHeistTransitionScreen key="heist-transition" state={state} />
         ) : state.theHeist.status === 'setup' ? (
@@ -40,6 +46,12 @@ export function ScreenPage() {
           <TheHeistSummaryScreen key={`heist-summary-${state.theHeist.turnIndex}`} state={state} />
         ) : state.theHeist.status === 'scoreboard' ? (
           <TheHeistScoreboard key="heist-scoreboard" state={state} />
+        ) : state.barOuPasBar.status === 'transition' ? (
+          <BarTransitionScreen key="bar-transition" state={state} />
+        ) : state.barOuPasBar.status === 'round' || state.barOuPasBar.status === 'reveal' ? (
+          <BarRoundScreen key={`bar-${state.barOuPasBar.round?.id ?? 'round'}`} state={state} />
+        ) : state.barOuPasBar.status === 'scoreboard' ? (
+          <BarScoreboard key="bar-scoreboard" state={state} />
         ) : state.mostWanted.status === 'transition' ? (
           <MostWantedTransitionScreen key="wanted-transition" state={state} />
         ) : state.mostWanted.status === 'round' || state.mostWanted.status === 'reveal' ? (
@@ -416,6 +428,111 @@ function ViceFmWinnerScreen({ state }: { state: RoomState }) {
   )
 }
 
+function FocusTransitionScreen({ state }: { state: RoomState }) {
+  const focus = state.focus
+  const remainingMs = useCountdown(
+    focus.startedAt,
+    focus.durationMs,
+    focus.status === 'transition',
+    state.serverNow,
+  )
+  return (
+    <motion.section className="screen-content city-transition-screen focus-transition-screen" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <div className="focus-lens" aria-hidden="true"><ScanSearch /></div>
+      <p className="eyebrow">PROCHAIN JEU</p>
+      <h1>{state.settings.gameNames.focus}</h1>
+      <div className="transition-topic">BUZZE AVANT LES AUTRES</div>
+      <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
+      <p>L’image devient nette. Une seule tentative par joueur.</p>
+    </motion.section>
+  )
+}
+
+function FocusRoundScreen({ state }: { state: RoomState }) {
+  const focus = state.focus
+  const isRound = focus.status === 'round'
+  const countdownMs = useCountdown(
+    focus.startedAt,
+    focus.durationMs,
+    isRound,
+    state.serverNow,
+  )
+  const remainingMs = focus.status === 'buzzed' ? focus.remainingMs : countdownMs
+  const blurRatio = focus.status === 'reveal'
+    ? 0
+    : Math.max(0, remainingMs / focus.totalDurationMs)
+  const blurPx = focus.maxBlurPx * blurRatio
+  const buzzedPlayer = state.players.find((player) => player.id === focus.buzzedPlayerId)
+  const correctPlayer = state.players.find((player) => player.id === focus.correctPlayerId)
+
+  if (!focus.round) return null
+
+  return (
+    <motion.section className="screen-content focus-round-screen" initial={{ opacity: 0, scale: 1.04 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
+      <div className="quiz-topline">
+        <div>
+          <p className="eyebrow">{state.settings.gameNames.focus.toUpperCase()}</p>
+          <strong>IMAGE {focus.roundIndex + 1}/{focus.totalRounds}</strong>
+        </div>
+        <div className={`tv-timer ${focus.status === 'reveal' ? 'timer-reveal' : ''}`}>
+          {focus.status === 'reveal' ? <Check aria-hidden="true" /> : Math.ceil(remainingMs / 1000)}
+        </div>
+      </div>
+
+      <div className={`focus-image-frame ${focus.status === 'buzzed' ? 'is-paused' : ''} ${focus.status === 'reveal' ? 'is-revealed' : ''}`}>
+        <img
+          alt={focus.status === 'reveal' ? (focus.revealedAnswer ?? 'Image révélée') : 'Image mystère progressivement dévoilée'}
+          src={focus.round.image}
+          style={{ filter: `blur(${blurPx}px)`, transform: `scale(${1 + blurRatio * 0.09})` }}
+        />
+        {focus.status === 'buzzed' && (
+          <motion.div className="focus-buzz-overlay" initial={{ opacity: 0, scale: .85 }} animate={{ opacity: 1, scale: 1 }}>
+            <BellRing aria-hidden="true" />
+            <span>A BUZZÉ</span>
+            <strong>{buzzedPlayer?.nickname}</strong>
+          </motion.div>
+        )}
+      </div>
+
+      {focus.status === 'reveal' ? (
+        <div className="focus-reveal-copy">
+          <span>LA RÉPONSE</span>
+          <h1>{focus.revealedAnswer}</h1>
+          {correctPlayer ? (
+            <div><PlayerAvatar avatar={correctPlayer.avatar} size="small" /><strong>{correctPlayer.nickname}</strong><em>+{focus.pointsAwarded}</em></div>
+          ) : <p>Personne n’a trouvé.</p>}
+        </div>
+      ) : focus.status === 'buzzed' ? (
+        <p className="focus-instruction">Le temps est arrêté. Donne ta réponse.</p>
+      ) : (
+        <p className="focus-instruction">L’image devient plus nette. Buzze sur ton téléphone.</p>
+      )}
+
+      <div className="focus-lock-count">{focus.lockedPlayerIds.length}/8 tentatives perdues</div>
+      <TeamScoresBar state={state} />
+    </motion.section>
+  )
+}
+
+function FocusScoreboard({ state }: { state: RoomState }) {
+  const pink = state.players.filter((player) => player.team === 'pink')
+  const cyan = state.players.filter((player) => player.team === 'cyan')
+  return (
+    <motion.section className="screen-content teams-screen" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <div className="leaderboard-heading">
+        <p className="eyebrow">{state.settings.gameNames.focus.toUpperCase()} TERMINÉ</p>
+        <h1>Scores des équipes</h1>
+        <p>Prochaine étape : {state.focus.nextGame}.</p>
+      </div>
+      <div className="teams-grid">
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <div className="versus-mark">VS</div>
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+      </div>
+    </motion.section>
+  )
+}
+
 function TheHeistTransitionScreen({ state }: { state: RoomState }) {
   const heist = state.theHeist
   const remainingMs = useCountdown(
@@ -588,6 +705,107 @@ function HeistVaultProgress({ state }: { state: RoomState }) {
         )
       })}
     </div>
+  )
+}
+
+function BarTransitionScreen({ state }: { state: RoomState }) {
+  const game = state.barOuPasBar
+  const remainingMs = useCountdown(
+    game.startedAt,
+    game.durationMs,
+    game.status === 'transition',
+    state.serverNow,
+  )
+  return (
+    <motion.section className="screen-content city-transition-screen bar-transition-screen" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <div className="bar-transition-icons" aria-hidden="true"><Flame /><ThumbsDown /></div>
+      <p className="eyebrow">PROCHAIN JEU</p>
+      <h1>{state.settings.gameNames.bar}</h1>
+      <div className="transition-topic">BAR OU PAS BAR ?</div>
+      <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
+      <p>Vote sur ton téléphone avant le verdict.</p>
+    </motion.section>
+  )
+}
+
+function BarRoundScreen({ state }: { state: RoomState }) {
+  const game = state.barOuPasBar
+  const isRound = game.status === 'round'
+  const remainingMs = useCountdown(
+    game.startedAt,
+    game.durationMs,
+    isRound,
+    state.serverNow,
+  )
+  const correctResults = game.results.filter((result) => result.points > 0)
+  const viceGain = getTeamGain(state.players, correctResults, 'pink')
+  const cityGain = getTeamGain(state.players, correctResults, 'cyan')
+  if (!game.round) return null
+
+  return (
+    <motion.section className="screen-content bar-round-screen" initial={{ opacity: 0, y: 50 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -40 }}>
+      <div className="quiz-topline">
+        <div>
+          <p className="eyebrow">{state.settings.gameNames.bar.toUpperCase()}</p>
+          <strong>PUNCHLINE {game.roundIndex + 1}/{game.totalRounds}</strong>
+        </div>
+        <div className={`tv-timer ${game.status === 'reveal' ? 'timer-reveal' : ''}`}>
+          {game.status === 'reveal' ? <Check aria-hidden="true" /> : Math.ceil(remainingMs / 1000)}
+        </div>
+      </div>
+
+      <blockquote className="bar-line">« {game.round.line} »</blockquote>
+
+      {game.status === 'reveal' ? (
+        <div className={`bar-verdict verdict-${game.revealedVerdict}`}>
+          {game.revealedVerdict === 'bar' ? <Flame aria-hidden="true" /> : <ThumbsDown aria-hidden="true" />}
+          <span>VERDICT</span>
+          <h1>{game.revealedVerdict === 'bar' ? 'BAR' : 'PAS BAR'}</h1>
+          {game.revealedSource && <p>{game.revealedSource}</p>}
+          <div className="bar-vote-split">
+            <div><span>BAR</span><strong>{game.choiceCounts.bar}</strong></div>
+            <div><span>PAS BAR</span><strong>{game.choiceCounts.pasBar}</strong></div>
+          </div>
+          <div className="emoji-team-gains">
+            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>+{viceGain}</strong></div>
+            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>+{cityGain}</strong></div>
+          </div>
+          <CorrectPlayers players={state.players} results={correctResults} />
+        </div>
+      ) : (
+        <div className="bar-vote-prompt">
+          <div><ThumbsUp aria-hidden="true" /><span>BAR</span></div>
+          <strong>OU</strong>
+          <div><ThumbsDown aria-hidden="true" /><span>PAS BAR</span></div>
+        </div>
+      )}
+
+      <div className="answer-meter">
+        <span>VOTES</span>
+        <div><i style={{ width: `${state.players.length ? (game.answerCount / state.players.length) * 100 : 0}%` }} /></div>
+        <strong>{game.answerCount}/{state.players.length}</strong>
+      </div>
+      <TeamScoresBar state={state} />
+    </motion.section>
+  )
+}
+
+function BarScoreboard({ state }: { state: RoomState }) {
+  const pink = state.players.filter((player) => player.team === 'pink')
+  const cyan = state.players.filter((player) => player.team === 'cyan')
+  return (
+    <motion.section className="screen-content teams-screen" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <div className="leaderboard-heading">
+        <p className="eyebrow">{state.settings.gameNames.bar.toUpperCase()} TERMINÉ</p>
+        <h1>Scores des équipes</h1>
+        <p>Prochaine étape : {state.barOuPasBar.nextGame}.</p>
+      </div>
+      <div className="teams-grid">
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <div className="versus-mark">VS</div>
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+      </div>
+    </motion.section>
   )
 }
 
@@ -1192,8 +1410,10 @@ function segmentName(state: RoomState, segment: RoomState['showFlow']['currentSe
     case 'street': return state.settings.gameNames.street
     case 'emoji-places': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.places}`
     case 'price': return state.settings.gameNames.price
+    case 'bar': return state.settings.gameNames.bar
     case 'emoji-people': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.people}`
     case 'wanted': return state.settings.gameNames.wanted
+    case 'focus': return state.settings.gameNames.focus
     case 'emoji-songs': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.songs}`
     case 'heist': return state.settings.gameNames.heist
     case 'emoji-memes': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.memes}`

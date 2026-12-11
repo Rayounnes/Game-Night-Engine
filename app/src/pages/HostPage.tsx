@@ -9,7 +9,9 @@ export function HostPage() {
   const emojiGang = state.emojiGang
   const streetScramble = state.streetScramble
   const vicePrice = state.vicePrice
+  const barOuPasBar = state.barOuPasBar
   const mostWanted = state.mostWanted
+  const focus = state.focus
   const theHeist = state.theHeist
   const viceFm = state.viceFm
   const remainingMs = useCountdown(
@@ -40,6 +42,13 @@ export function HostPage() {
     state.serverNow,
   )
   const priceSeconds = Math.ceil(priceRemainingMs / 1000)
+  const barRemainingMs = useCountdown(
+    barOuPasBar.startedAt,
+    barOuPasBar.durationMs,
+    barOuPasBar.status === 'transition' || barOuPasBar.status === 'round',
+    state.serverNow,
+  )
+  const barSeconds = Math.ceil(barRemainingMs / 1000)
   const wantedRemainingMs = useCountdown(
     mostWanted.startedAt,
     mostWanted.durationMs,
@@ -47,6 +56,15 @@ export function HostPage() {
     state.serverNow,
   )
   const wantedSeconds = Math.ceil(wantedRemainingMs / 1000)
+  const focusRemainingMs = useCountdown(
+    focus.startedAt,
+    focus.durationMs,
+    focus.status === 'transition' || focus.status === 'round',
+    state.serverNow,
+  )
+  const focusSeconds = focus.status === 'buzzed'
+    ? Math.ceil(focus.remainingMs / 1000)
+    : Math.ceil(focusRemainingMs / 1000)
   const heistRemainingMs = useCountdown(
     theHeist.startedAt,
     theHeist.durationMs,
@@ -65,13 +83,18 @@ export function HostPage() {
   const finalEmojiClue = emojiGang.clueIndex === emojiGang.totalClues - 1
   const finalStreetRound = streetScramble.roundIndex === streetScramble.totalRounds - 1
   const finalPriceRound = vicePrice.roundIndex === vicePrice.totalRounds - 1
+  const finalBarRound = barOuPasBar.roundIndex === barOuPasBar.totalRounds - 1
   const finalWantedRound = mostWanted.roundIndex === mostWanted.totalRounds - 1
+  const finalFocusRound = focus.roundIndex === focus.totalRounds - 1
   const finalHeistTurn = theHeist.turnIndex === theHeist.totalTurns - 1
   const finalFmRound = viceFm.roundIndex === viceFm.totalRounds - 1
   const connectedPlayers = state.players.filter((player) => player.connected).length
   const canStart = state.players.length === 8 && connectedPlayers === 8
   const heistClueGiver = state.players.find(
     (player) => player.id === theHeist.clueGiverId,
+  )
+  const focusBuzzedPlayer = state.players.find(
+    (player) => player.id === focus.buzzedPlayerId,
   )
 
   function resetQuiz() {
@@ -106,7 +129,9 @@ export function HostPage() {
                 emojiGang.status !== 'idle' ||
                 streetScramble.status !== 'idle' ||
                 vicePrice.status !== 'idle' ||
+                barOuPasBar.status !== 'idle' ||
                 mostWanted.status !== 'idle' ||
+                focus.status !== 'idle' ||
                 theHeist.status !== 'idle' ||
                 viceFm.status !== 'idle'
               }
@@ -119,7 +144,7 @@ export function HostPage() {
           <dl className="room-details">
             <div><dt>Adresse joueurs</dt><dd>{state.guestUrl || 'Chargement…'}</dd></div>
             <div><dt>Joueurs</dt><dd>{state.players.length}/8</dd></div>
-            <div><dt>Étape</dt><dd>{showLabel(state, quiz.status, emojiGang.status, streetScramble.status, vicePrice.status, mostWanted.status, theHeist.status, viceFm.status)}</dd></div>
+            <div><dt>Étape</dt><dd>{showLabel(state, quiz.status, emojiGang.status, streetScramble.status, vicePrice.status, barOuPasBar.status, mostWanted.status, focus.status, theHeist.status, viceFm.status)}</dd></div>
           </dl>
           <div className="host-page-links">
             <a className="secondary-button" href="/screen" target="_blank">Ouvrir le grand écran</a>
@@ -435,6 +460,59 @@ export function HostPage() {
             <p className="host-note">{state.settings.gameNames.price} terminé. Les scores sont conservés.</p>
           )}
         </article>
+        <article className="host-panel bar-control-panel">
+          <div className="panel-title-row">
+            <h2>{state.settings.gameNames.bar}</h2>
+            <span>
+              {barOuPasBar.status === 'transition' || barOuPasBar.status === 'round'
+                ? `${barSeconds}s`
+                : barOuPasBarLabel(barOuPasBar.status)}
+            </span>
+          </div>
+
+          {quiz.status === 'teams' &&
+            state.showFlow.currentSegment === 'bar' &&
+            barOuPasBar.status === 'idle' &&
+            !barOuPasBar.completed && (
+            <>
+              <p className="host-note">Les joueurs votent Bar ou Pas Bar.</p>
+              <button className="primary-button host-main-action" disabled={connectedPlayers !== 8} onClick={() => socket.emit('host:bar-start')} type="button">
+                Démarrer {state.settings.gameNames.bar}
+              </button>
+            </>
+          )}
+
+          {barOuPasBar.status === 'transition' && (
+            <p className="host-note">La première punchline arrive dans {barSeconds}s.</p>
+          )}
+
+          {(barOuPasBar.status === 'round' || barOuPasBar.status === 'reveal') && barOuPasBar.round && (
+            <>
+              <div className="host-question-summary">
+                <span>PUNCHLINE {barOuPasBar.roundIndex + 1}/{barOuPasBar.totalRounds}</span>
+                <strong>{barOuPasBar.round.line}</strong>
+                <small>{barOuPasBar.answerCount}/{state.players.length} votes</small>
+              </div>
+              {barOuPasBar.status === 'round' ? (
+                <button className="danger-button host-main-action" onClick={() => socket.emit('host:bar-reveal')} type="button">Révéler le verdict</button>
+              ) : finalBarRound ? (
+                <button className="primary-button host-main-action" onClick={() => socket.emit('host:bar-scoreboard')} type="button">Afficher les scores</button>
+              ) : (
+                <button className="primary-button host-main-action" onClick={() => socket.emit('host:bar-next')} type="button">Punchline suivante</button>
+              )}
+            </>
+          )}
+
+          {barOuPasBar.status === 'scoreboard' && (
+            <>
+              <p className="host-note">{state.settings.gameNames.bar} terminé. {barOuPasBar.nextGame} vient ensuite.</p>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:bar-finish')} type="button">Continuer vers {barOuPasBar.nextGame}</button>
+            </>
+          )}
+
+          {barOuPasBar.completed && <p className="host-note">{state.settings.gameNames.bar} terminé.</p>}
+        </article>
+
         <article className="host-panel wanted-control-panel">
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.wanted}</h2>
@@ -506,6 +584,71 @@ export function HostPage() {
             <p className="host-note">{state.settings.gameNames.wanted} terminé. Les scores sont conservés.</p>
           )}
         </article>
+        <article className="host-panel focus-control-panel">
+          <div className="panel-title-row">
+            <h2>{state.settings.gameNames.focus}</h2>
+            <span>
+              {focus.status === 'transition' || focus.status === 'round' || focus.status === 'buzzed'
+                ? `${focusSeconds}s`
+                : focusLabel(focus.status)}
+            </span>
+          </div>
+
+          {quiz.status === 'teams' &&
+            state.showFlow.currentSegment === 'focus' &&
+            focus.status === 'idle' &&
+            !focus.completed && (
+            <>
+              <p className="host-note">L’image devient nette. Le premier joueur peut buzzer.</p>
+              <button className="primary-button host-main-action" disabled={connectedPlayers !== 8} onClick={() => socket.emit('host:focus-start')} type="button">
+                Démarrer {state.settings.gameNames.focus}
+              </button>
+            </>
+          )}
+
+          {focus.status === 'transition' && (
+            <p className="host-note">La première image arrive dans {focusSeconds}s.</p>
+          )}
+
+          {(focus.status === 'round' || focus.status === 'buzzed' || focus.status === 'reveal') && focus.round && (
+            <>
+              <div className="host-question-summary">
+                <span>IMAGE {focus.roundIndex + 1}/{focus.totalRounds}</span>
+                <strong>
+                  {focus.status === 'buzzed'
+                    ? `${focusBuzzedPlayer?.nickname ?? 'Joueur'} a buzzé`
+                    : focus.status === 'reveal' ? focus.revealedAnswer : 'Buzzer ouvert'}
+                </strong>
+                <small>{focus.lockedPlayerIds.length} joueur{focus.lockedPlayerIds.length === 1 ? '' : 's'} bloqué{focus.lockedPlayerIds.length === 1 ? '' : 's'}</small>
+                {focus.expectedAnswer && <small>Réponse attendue : {focus.expectedAnswer}</small>}
+              </div>
+              {focus.status === 'buzzed' && (
+                <div className="heist-host-actions">
+                  <button className="primary-button" onClick={() => socket.emit('host:focus-correct')} type="button">Bonne réponse</button>
+                  <button className="secondary-button" onClick={() => socket.emit('host:focus-wrong')} type="button">Mauvaise réponse</button>
+                </div>
+              )}
+              {focus.status === 'round' && (
+                <button className="danger-button host-main-action" onClick={() => socket.emit('host:focus-reveal')} type="button">Révéler l’image</button>
+              )}
+              {focus.status === 'reveal' && (finalFocusRound ? (
+                <button className="primary-button host-main-action" onClick={() => socket.emit('host:focus-scoreboard')} type="button">Afficher les scores</button>
+              ) : (
+                <button className="primary-button host-main-action" onClick={() => socket.emit('host:focus-next')} type="button">Image suivante</button>
+              ))}
+            </>
+          )}
+
+          {focus.status === 'scoreboard' && (
+            <>
+              <p className="host-note">{state.settings.gameNames.focus} terminé. {focus.nextGame} vient ensuite.</p>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:focus-finish')} type="button">Continuer vers {focus.nextGame}</button>
+            </>
+          )}
+
+          {focus.completed && <p className="host-note">{state.settings.gameNames.focus} terminé.</p>}
+        </article>
+
         <article className="host-panel heist-control-panel">
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.heist}</h2>
@@ -690,13 +833,17 @@ function showLabel(
   emojiStatus: string,
   streetStatus: string,
   priceStatus: string,
+  barStatus: string,
   wantedStatus: string,
+  focusStatus: string,
   heistStatus: string,
   fmStatus: string,
 ): string {
   if (fmStatus !== 'idle') return `${state.settings.gameNames.fm} · ${viceFmLabel(fmStatus)}`
   if (heistStatus !== 'idle') return `${state.settings.gameNames.heist} · ${theHeistLabel(heistStatus)}`
+  if (focusStatus !== 'idle') return `${state.settings.gameNames.focus} · ${focusLabel(focusStatus)}`
   if (wantedStatus !== 'idle') return `${state.settings.gameNames.wanted} · ${mostWantedLabel(wantedStatus)}`
+  if (barStatus !== 'idle') return `${state.settings.gameNames.bar} · ${barOuPasBarLabel(barStatus)}`
   if (priceStatus !== 'idle') return `${state.settings.gameNames.price} · ${vicePriceLabel(priceStatus)}`
   if (streetStatus !== 'idle') return `${state.settings.gameNames.street} · ${streetScrambleLabel(streetStatus)}`
   return emojiStatus === 'idle'
@@ -723,6 +870,29 @@ function theHeistLabel(status: string): string {
     case 'setup': return 'Préparation'
     case 'turn': return 'Manche active'
     case 'summary': return 'Bilan'
+    case 'scoreboard': return 'Scores'
+    default: return status
+  }
+}
+
+function focusLabel(status: string): string {
+  switch (status) {
+    case 'idle': return 'Prêt'
+    case 'transition': return 'Transition'
+    case 'round': return 'Buzzer ouvert'
+    case 'buzzed': return 'Réponse en cours'
+    case 'reveal': return 'Image révélée'
+    case 'scoreboard': return 'Scores'
+    default: return status
+  }
+}
+
+function barOuPasBarLabel(status: string): string {
+  switch (status) {
+    case 'idle': return 'Prêt'
+    case 'transition': return 'Transition'
+    case 'round': return 'Votes ouverts'
+    case 'reveal': return 'Verdict affiché'
     case 'scoreboard': return 'Scores'
     default: return status
   }

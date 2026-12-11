@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { motion } from 'motion/react'
-import { CarFront, Check, Coins, Headphones, KeyRound, Lock, LockKeyhole, Radio, ScanFace, Shuffle, Trophy, X } from 'lucide-react'
+import { BellRing, CarFront, Check, Coins, Flame, Headphones, KeyRound, Lock, LockKeyhole, Radio, ScanFace, ScanSearch, Shuffle, ThumbsDown, Trophy, X } from 'lucide-react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
 import { MiamiBackdrop } from '../components/MiamiBackdrop'
 import { PlayerAvatar } from '../components/PlayerAvatar'
@@ -11,7 +11,10 @@ import {
   AVATARS,
   type AnswerResult,
   type AvatarId,
+  type BarChoice,
+  type BarVoteResult,
   type EmojiAnswerResult,
+  type FocusBuzzResult,
   type JoinResult,
   type MostWantedAnswerResult,
   type Player,
@@ -60,6 +63,7 @@ export function PlayerPage() {
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>(
     () => readDrafts(PRICE_DRAFTS_KEY),
   )
+  const [barVotes, setBarVotes] = useState<Record<string, BarChoice>>({})
   const [wantedAnswers, setWantedAnswers] = useState<Record<string, string>>({})
   const [wantedDrafts, setWantedDrafts] = useState<Record<string, string>>(
     () => readDrafts(WANTED_DRAFTS_KEY),
@@ -97,6 +101,10 @@ export function PlayerPage() {
   const currentPriceGuessKey = priceRoundId
     ? priceGuessKey(state.vicePrice.runId, priceRoundId)
     : ''
+  const barRoundId = state.barOuPasBar.round?.id
+  const currentBarVoteKey = barRoundId
+    ? barVoteKey(state.barOuPasBar.runId, barRoundId)
+    : ''
   const wantedRoundId = state.mostWanted.round?.id
   const currentWantedAnswerKey = wantedRoundId
     ? wantedAnswerKey(state.mostWanted.runId, wantedRoundId)
@@ -105,8 +113,12 @@ export function PlayerPage() {
   const currentFmAnswerKey = fmRoundId
     ? fmAnswerKey(state.viceFm.runId, fmRoundId)
     : ''
+  const focusRoundId = state.focus.round?.id
+  const currentFocusBuzzKey = focusRoundId
+    ? focusBuzzKey(state.focus.runId, focusRoundId)
+    : ''
   const currentAnswerKey =
-    currentFmAnswerKey || currentWantedAnswerKey || currentPriceGuessKey || currentStreetAnswerKey || currentEmojiAnswerKey || quizAnswerKey
+    currentFmAnswerKey || currentFocusBuzzKey || currentWantedAnswerKey || currentBarVoteKey || currentPriceGuessKey || currentStreetAnswerKey || currentEmojiAnswerKey || quizAnswerKey
   const currentAnswerError = answerError?.key === currentAnswerKey ? answerError.message : ''
 
   useEffect(() => {
@@ -187,6 +199,16 @@ export function PlayerPage() {
       setPriceGuesses((guesses) => ({
         ...guesses,
         [key]: result.currentVicePriceGuess!.guess,
+      }))
+    }
+    if (result.currentBarVote) {
+      const key = barVoteKey(
+        result.state.barOuPasBar.runId,
+        result.currentBarVote.roundId,
+      )
+      setBarVotes((votes) => ({
+        ...votes,
+        [key]: result.currentBarVote!.choice,
       }))
     }
     if (result.currentMostWantedAnswer) {
@@ -342,6 +364,47 @@ export function PlayerPage() {
     )
   }
 
+  function voteBar(roundId: string, choice: BarChoice) {
+    const key = barVoteKey(state.barOuPasBar.runId, roundId)
+    if (barVotes[key] !== undefined || answerPendingKey === key) return
+    setAnswerError(null)
+    setAnswerPendingKey(key)
+    socket.timeout(3_000).emit(
+      'player:bar-vote',
+      choice,
+      (timeoutError: Error | null, result?: BarVoteResult) => {
+        setAnswerPendingKey((pendingKey) => pendingKey === key ? '' : pendingKey)
+        if (timeoutError || !result) {
+          setAnswerError({ key, message: 'Connexion perdue. Réessaie.' })
+          return
+        }
+        if (!result.ok) {
+          setAnswerError({ key, message: result.error })
+          return
+        }
+        setBarVotes((votes) => ({ ...votes, [key]: result.choice }))
+      },
+    )
+  }
+
+  function buzzFocus(roundId: string) {
+    const key = focusBuzzKey(state.focus.runId, roundId)
+    if (answerPendingKey === key) return
+    setAnswerError(null)
+    setAnswerPendingKey(key)
+    socket.timeout(3_000).emit(
+      'player:focus-buzz',
+      (timeoutError: Error | null, result?: FocusBuzzResult) => {
+        setAnswerPendingKey((pendingKey) => pendingKey === key ? '' : pendingKey)
+        if (timeoutError || !result) {
+          setAnswerError({ key, message: 'Connexion perdue. Réessaie.' })
+          return
+        }
+        if (!result.ok) setAnswerError({ key, message: result.error })
+      },
+    )
+  }
+
   function answerWanted(roundId: string, answerValue: string) {
     const key = wantedAnswerKey(state.mostWanted.runId, roundId)
     if (wantedAnswers[key] !== undefined || answerPendingKey === key) return
@@ -422,6 +485,7 @@ export function PlayerPage() {
     return (
       <PlayerExperience
         answerPending={answerPendingKey === currentAnswerKey}
+        barVotes={barVotes}
         connected={connected}
         error={currentAnswerError}
         emojiAnswers={emojiAnswers}
@@ -430,7 +494,9 @@ export function PlayerPage() {
         fmDrafts={fmDrafts}
         heistSecret={heistSecret}
         onAnswer={answer}
+        onBarVote={voteBar}
         onEmojiAnswer={answerEmoji}
+        onFocusBuzz={buzzFocus}
         onEmojiDraftChange={updateEmojiDraft}
         onFmAnswer={answerViceFm}
         onFmDraftChange={updateFmDraft}
@@ -521,6 +587,7 @@ export function PlayerPage() {
 
 function PlayerExperience({
   answerPending,
+  barVotes,
   connected,
   emojiAnswers,
   emojiDrafts,
@@ -529,10 +596,12 @@ function PlayerExperience({
   fmDrafts,
   heistSecret,
   onAnswer,
+  onBarVote,
   onEmojiAnswer,
   onEmojiDraftChange,
   onFmAnswer,
   onFmDraftChange,
+  onFocusBuzz,
   onPriceDraftChange,
   onPriceGuess,
   onStreetAnswer,
@@ -550,6 +619,7 @@ function PlayerExperience({
   wantedDrafts,
 }: {
   answerPending: boolean
+  barVotes: Record<string, BarChoice>
   connected: boolean
   emojiAnswers: Record<string, string>
   emojiDrafts: Record<string, string>
@@ -558,10 +628,12 @@ function PlayerExperience({
   fmDrafts: Record<string, string>
   heistSecret: string | null
   onAnswer: (questionId: string, optionIndex: number) => void
+  onBarVote: (roundId: string, choice: BarChoice) => void
   onEmojiAnswer: (clueId: string, answer: string) => void
   onEmojiDraftChange: (key: string, draft: string) => void
   onFmAnswer: (roundId: string, answer: string) => void
   onFmDraftChange: (key: string, draft: string) => void
+  onFocusBuzz: (roundId: string) => void
   onPriceDraftChange: (key: string, draft: string) => void
   onPriceGuess: (roundId: string, guess: string) => void
   onStreetAnswer: (roundId: string, answer: string) => void
@@ -582,7 +654,9 @@ function PlayerExperience({
   const emojiGang = state.emojiGang
   const street = state.streetScramble
   const price = state.vicePrice
+  const bar = state.barOuPasBar
   const wanted = state.mostWanted
+  const focus = state.focus
   const heist = state.theHeist
   const fm = state.viceFm
 
@@ -616,6 +690,27 @@ function PlayerExperience({
     return <ViceFmWinnerPhone connected={connected} player={player} state={state} />
   }
 
+  if (focus.status === 'transition') {
+    return <FocusTransitionPhone connected={connected} player={player} state={state} />
+  }
+
+  if ((focus.status === 'round' || focus.status === 'buzzed' || focus.status === 'reveal') && focus.round) {
+    return (
+      <FocusRoundPhone
+        answerPending={answerPending}
+        connected={connected}
+        error={error}
+        onBuzz={() => onFocusBuzz(focus.round!.id)}
+        player={player}
+        state={state}
+      />
+    )
+  }
+
+  if (focus.status === 'scoreboard') {
+    return <FocusScoreboardPhone connected={connected} player={player} state={state} />
+  }
+
   if (heist.status === 'transition') {
     return <TheHeistTransitionPhone connected={connected} player={player} state={state} />
   }
@@ -641,6 +736,29 @@ function PlayerExperience({
 
   if (heist.status === 'scoreboard') {
     return <TheHeistScoreboardPhone connected={connected} player={player} state={state} />
+  }
+
+  if (bar.status === 'transition') {
+    return <BarTransitionPhone connected={connected} player={player} state={state} />
+  }
+
+  if ((bar.status === 'round' || bar.status === 'reveal') && bar.round) {
+    const key = barVoteKey(bar.runId, bar.round.id)
+    return (
+      <BarRoundPhone
+        answerPending={answerPending}
+        connected={connected}
+        error={error}
+        onVote={(choice) => onBarVote(bar.round!.id, choice)}
+        player={player}
+        selectedChoice={barVotes[key]}
+        state={state}
+      />
+    )
+  }
+
+  if (bar.status === 'scoreboard') {
+    return <BarScoreboardPhone connected={connected} player={player} state={state} />
   }
 
   if (wanted.status === 'transition') {
@@ -1065,6 +1183,122 @@ function ViceFmWinnerPhone({
   )
 }
 
+function FocusTransitionPhone({
+  connected,
+  player,
+  state,
+}: {
+  connected: boolean
+  player: Player
+  state: RoomState
+}) {
+  const focus = state.focus
+  const remainingMs = useCountdown(
+    focus.startedAt,
+    focus.durationMs,
+    focus.status === 'transition',
+    state.serverNow,
+  )
+  return (
+    <main className="phone-page phone-waiting focus-transition-phone">
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label="PROCHAIN JEU" />
+      <motion.section className="waiting-card glass-panel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
+        <ScanSearch size={62} aria-hidden="true" />
+        <p className="eyebrow">{state.settings.gameNames.focus.toUpperCase()}</p>
+        <h1>Ouvre<br />les yeux.</h1>
+        <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
+        <p className="waiting-message">Regarde l’écran. Buzze dès que tu reconnais l’image.</p>
+        <div className="pulse-line"><span /></div>
+        <small>ÉQUIPE {teamName(state, player.team)}</small>
+      </motion.section>
+    </main>
+  )
+}
+
+function FocusRoundPhone({
+  answerPending,
+  connected,
+  error,
+  onBuzz,
+  player,
+  state,
+}: {
+  answerPending: boolean
+  connected: boolean
+  error: string
+  onBuzz: () => void
+  player: Player
+  state: RoomState
+}) {
+  const focus = state.focus
+  const isRound = focus.status === 'round'
+  const countdownMs = useCountdown(
+    focus.startedAt,
+    focus.durationMs,
+    isRound,
+    state.serverNow,
+  )
+  const remainingMs = focus.status === 'buzzed' ? focus.remainingMs : countdownMs
+  const locked = focus.lockedPlayerIds.includes(player.id)
+  const isBuzzedPlayer = focus.buzzedPlayerId === player.id
+  const correct = focus.correctPlayerId === player.id
+  const teamScore = getTeamScore(state.players, player)
+
+  return (
+    <main className="phone-page phone-waiting focus-phone-page">
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label={`IMAGE ${focus.roundIndex + 1}/${focus.totalRounds}`} />
+      <motion.section className="waiting-card focus-phone-card glass-panel" initial={{ opacity: 0, scale: .94 }} animate={{ opacity: 1, scale: 1 }}>
+        <div className={`phone-timer ${focus.status === 'reveal' ? 'timer-reveal' : ''}`} role="timer">
+          {focus.status === 'reveal' ? <Check aria-hidden="true" /> : Math.ceil(remainingMs / 1000)}
+        </div>
+        <p className="eyebrow">{state.settings.gameNames.focus.toUpperCase()}</p>
+        {focus.status === 'round' ? (
+          <>
+            <button className="focus-buzz-button" disabled={locked || answerPending} onClick={onBuzz} type="button">
+              <BellRing aria-hidden="true" />
+              <strong>{answerPending ? 'BUZZ…' : locked ? 'TENTATIVE UTILISÉE' : 'BUZZER'}</strong>
+            </button>
+            <p className="waiting-message">{locked ? 'Regarde les autres jouer.' : 'Une seule tentative pour cette image.'}</p>
+          </>
+        ) : focus.status === 'buzzed' ? (
+          <>
+            <BellRing size={62} aria-hidden="true" />
+            <h1>{isBuzzedPlayer ? 'À toi !' : 'Buzzer fermé'}</h1>
+            <p className="waiting-message">{isBuzzedPlayer ? 'Donne ta réponse à voix haute.' : 'Un autre joueur répond.'}</p>
+          </>
+        ) : (
+          <>
+            {correct ? <Trophy size={62} aria-hidden="true" /> : <ScanSearch size={62} aria-hidden="true" />}
+            <h1>{focus.revealedAnswer}</h1>
+            <p className="waiting-message">{correct ? `Bonne réponse · +${focus.pointsAwarded}` : 'Image révélée.'}</p>
+          </>
+        )}
+        {error && <p className="phone-answer-error" role="alert">{error}</p>}
+        <div className="phone-quiz-footer"><span>ÉQUIPE {teamName(state, player.team)}</span><span>{teamScore} PTS</span></div>
+      </motion.section>
+    </main>
+  )
+}
+
+function FocusScoreboardPhone({ connected, player, state }: { connected: boolean; player: Player; state: RoomState }) {
+  const teamScore = getTeamScore(state.players, player)
+  return (
+    <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label={`${state.settings.gameNames.focus.toUpperCase()} TERMINÉ`} />
+      <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+        <Trophy size={58} aria-hidden="true" />
+        <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
+        <h1>{teamScore}</h1>
+        <strong className="result-score">POINTS</strong>
+        <p className="waiting-message">Prochaine étape : {state.focus.nextGame}.</p>
+      </motion.section>
+    </main>
+  )
+}
+
 function TheHeistTransitionPhone({
   connected,
   player,
@@ -1248,6 +1482,107 @@ function TheHeistScoreboardPhone({
         <h1>{teamScore}</h1>
         <strong className="result-score">POINTS</strong>
         <p className="waiting-message">Prochaine étape : {state.theHeist.nextGame}.</p>
+      </motion.section>
+    </main>
+  )
+}
+
+function BarTransitionPhone({ connected, player, state }: { connected: boolean; player: Player; state: RoomState }) {
+  const game = state.barOuPasBar
+  const remainingMs = useCountdown(
+    game.startedAt,
+    game.durationMs,
+    game.status === 'transition',
+    state.serverNow,
+  )
+  return (
+    <main className="phone-page phone-waiting bar-transition-phone">
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label="PROCHAIN JEU" />
+      <motion.section className="waiting-card glass-panel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
+        <Flame size={62} aria-hidden="true" />
+        <p className="eyebrow">{state.settings.gameNames.bar.toUpperCase()}</p>
+        <h1>Bar ou<br />pas bar ?</h1>
+        <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
+        <p className="waiting-message">Lis la punchline. Vote avant le verdict.</p>
+        <div className="pulse-line"><span /></div>
+        <small>ÉQUIPE {teamName(state, player.team)}</small>
+      </motion.section>
+    </main>
+  )
+}
+
+function BarRoundPhone({
+  answerPending,
+  connected,
+  error,
+  onVote,
+  player,
+  selectedChoice,
+  state,
+}: {
+  answerPending: boolean
+  connected: boolean
+  error: string
+  onVote: (choice: BarChoice) => void
+  player: Player
+  selectedChoice: BarChoice | undefined
+  state: RoomState
+}) {
+  const game = state.barOuPasBar
+  const isRound = game.status === 'round'
+  const remainingMs = useCountdown(
+    game.startedAt,
+    game.durationMs,
+    isRound,
+    state.serverNow,
+  )
+  const result = game.results.find((candidate) => candidate.playerId === player.id)
+  const locked = Boolean(selectedChoice) || answerPending || !isRound || remainingMs === 0
+  const teamScore = getTeamScore(state.players, player)
+  const correct = game.status === 'reveal' && Boolean(result?.points)
+
+  return (
+    <main className="phone-page quiz-phone-page bar-phone-page">
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label={`PUNCHLINE ${game.roundIndex + 1}/${game.totalRounds}`} />
+      <motion.section className="phone-quiz-card bar-phone-card glass-panel" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }}>
+        <div className={`phone-timer ${game.status === 'reveal' ? 'timer-reveal' : ''}`} role="timer">
+          {game.status === 'reveal' ? <Check aria-hidden="true" /> : Math.ceil(remainingMs / 1000)}
+        </div>
+        <p className="eyebrow">{state.settings.gameNames.bar.toUpperCase()}</p>
+        <blockquote>« {game.round?.line} »</blockquote>
+        {game.status === 'round' ? (
+          <div className="bar-phone-buttons">
+            <button className={selectedChoice === 'bar' ? 'selected' : ''} disabled={locked} onClick={() => onVote('bar')} type="button"><Flame aria-hidden="true" /><strong>BAR</strong></button>
+            <button className={selectedChoice === 'pas-bar' ? 'selected' : ''} disabled={locked} onClick={() => onVote('pas-bar')} type="button"><ThumbsDown aria-hidden="true" /><strong>PAS BAR</strong></button>
+          </div>
+        ) : (
+          <div className={`emoji-phone-result ${correct ? 'is-correct' : selectedChoice ? 'is-wrong' : 'is-missed'}`}>
+            {correct ? <Check aria-hidden="true" /> : <X aria-hidden="true" />}
+            <strong>{correct ? `Bon vote · +${result?.points}` : selectedChoice ? 'Mauvais vote' : 'Pas de vote'}</strong>
+          </div>
+        )}
+        {selectedChoice && game.status === 'round' && <p className="bar-vote-sent">Vote envoyé : {selectedChoice === 'bar' ? 'BAR' : 'PAS BAR'}</p>}
+        {error && <p className="phone-answer-error" role="alert">{error}</p>}
+        <div className="phone-quiz-footer"><span>ÉQUIPE {teamName(state, player.team)}</span><span>{teamScore} PTS</span></div>
+      </motion.section>
+    </main>
+  )
+}
+
+function BarScoreboardPhone({ connected, player, state }: { connected: boolean; player: Player; state: RoomState }) {
+  const teamScore = getTeamScore(state.players, player)
+  return (
+    <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label={`${state.settings.gameNames.bar.toUpperCase()} TERMINÉ`} />
+      <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+        <Trophy size={58} aria-hidden="true" />
+        <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
+        <h1>{teamScore}</h1>
+        <strong className="result-score">POINTS</strong>
+        <p className="waiting-message">Prochaine étape : {state.barOuPasBar.nextGame}.</p>
       </motion.section>
     </main>
   )
@@ -2030,6 +2365,14 @@ function priceGuessKey(runId: string | null, roundId: string): string {
   return `${runId ?? 'no-run'}:${roundId}`
 }
 
+function barVoteKey(runId: string | null, roundId: string): string {
+  return `${runId ?? 'no-run'}:${roundId}`
+}
+
+function focusBuzzKey(runId: string | null, roundId: string): string {
+  return `${runId ?? 'no-run'}:${roundId}`
+}
+
 function wantedAnswerKey(runId: string | null, roundId: string): string {
   return `${runId ?? 'no-run'}:${roundId}`
 }
@@ -2065,8 +2408,10 @@ function segmentName(state: RoomState, segment: RoomState['showFlow']['currentSe
     case 'street': return state.settings.gameNames.street
     case 'emoji-places': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.places}`
     case 'price': return state.settings.gameNames.price
+    case 'bar': return state.settings.gameNames.bar
     case 'emoji-people': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.people}`
     case 'wanted': return state.settings.gameNames.wanted
+    case 'focus': return state.settings.gameNames.focus
     case 'emoji-songs': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.songs}`
     case 'heist': return state.settings.gameNames.heist
     case 'emoji-memes': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.memes}`

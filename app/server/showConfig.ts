@@ -12,7 +12,9 @@ import {
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EMOJI_GANG_ICONS, VICE_PRICE_ICONS } from '../src/types.ts'
+import { barOuPasBarRounds } from './barOuPasBarRounds.ts'
 import { emojiGangTopics } from './emojiGangTopics.ts'
+import { focusRounds } from './focusRounds.ts'
 import { mostWantedRounds } from './mostWantedRounds.ts'
 import { quizQuestions } from './quizQuestions.ts'
 import { streetScrambleRounds } from './streetScrambleRounds.ts'
@@ -26,8 +28,10 @@ export const SEGMENT_IDS = [
   'street',
   'emoji-places',
   'price',
+  'bar',
   'emoji-people',
   'wanted',
+  'focus',
   'emoji-songs',
   'heist',
   'emoji-memes',
@@ -77,12 +81,27 @@ export type ShowConfig = {
       scoring: { exact: number; first: number; second: number }
       rounds: typeof vicePriceRounds
     }
+    bar: {
+      name: string
+      durationMs: number
+      transitionMs: number
+      scoring: { base: number; speedBonus: number }
+      rounds: typeof barOuPasBarRounds
+    }
     wanted: {
       name: string
       durationMs: number
       transitionMs: number
       scoring: { base: number; speedBonus: number }
       rounds: typeof mostWantedRounds
+    }
+    focus: {
+      name: string
+      durationMs: number
+      transitionMs: number
+      scoring: { base: number; speedBonus: number }
+      maxBlurPx: number
+      rounds: typeof focusRounds
     }
     heist: {
       name: string
@@ -109,7 +128,9 @@ export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'sequence'
     emoji: string
     street: string
     price: string
+    bar: string
     wanted: string
+    focus: string
     heist: string
     fm: string
   }
@@ -166,12 +187,27 @@ export const defaultShowConfig: ShowConfig = {
       scoring: { exact: 250, first: 200, second: 100 },
       rounds: structuredClone(vicePriceRounds),
     },
+    bar: {
+      name: 'Bar ou pas Bar',
+      durationMs: 25_000,
+      transitionMs: 4_000,
+      scoring: { base: 50, speedBonus: 50 },
+      rounds: structuredClone(barOuPasBarRounds),
+    },
     wanted: {
       name: 'Most Wanted',
       durationMs: 30_000,
       transitionMs: 4_000,
       scoring: { base: 50, speedBonus: 50 },
       rounds: structuredClone(mostWantedRounds),
+    },
+    focus: {
+      name: 'Vice Focus',
+      durationMs: 20_000,
+      transitionMs: 4_000,
+      scoring: { base: 100, speedBonus: 200 },
+      maxBlurPx: 42,
+      rounds: structuredClone(focusRounds),
     },
     heist: {
       name: 'The Heist',
@@ -209,7 +245,9 @@ export function getPublicShowSettings(): PublicShowSettings {
       emoji: currentConfig.games.emoji.name,
       street: currentConfig.games.street.name,
       price: currentConfig.games.price.name,
+      bar: currentConfig.games.bar.name,
       wanted: currentConfig.games.wanted.name,
+      focus: currentConfig.games.focus.name,
       heist: currentConfig.games.heist.name,
       fm: currentConfig.games.fm.name,
     },
@@ -360,7 +398,9 @@ export function restoreShowConfigBackup(
   const backupPath = join(backupDirectory, backupId)
   if (!existsSync(backupPath)) return { ok: false, errors: ['Version sauvegardée introuvable.'] }
   try {
-    const candidate = JSON.parse(readFileSync(backupPath, 'utf8')) as ShowConfig
+    const candidate = migrateShowConfig(
+      JSON.parse(readFileSync(backupPath, 'utf8')) as unknown,
+    ) as ShowConfig
     candidate.revision = expectedRevision
     return saveShowConfig(candidate, expectedRevision)
   } catch (error) {
@@ -514,12 +554,33 @@ export function validateShowConfig(value: unknown): string[] {
     validateInteger(round.priceCents, `${path}.priceCents`, 1, 1_000_000_000, list)
   })
 
+  validateTimedGame(games.bar, 'games.bar', errors, true)
+  validateRoundList(games.bar, 'rounds', 'games.bar.rounds', errors, (round, path, list) => {
+    if (!isRecord(round)) return list.push(`${path} doit être un objet.`)
+    validateText(round.id, `${path}.id`, 1, 80, list)
+    validateText(round.publicId, `${path}.publicId`, 1, 100, list)
+    validateText(round.line, `${path}.line`, 1, 500, list)
+    if (round.verdict !== 'bar' && round.verdict !== 'pas-bar') {
+      list.push(`${path}.verdict doit valoir bar ou pas-bar.`)
+    }
+    if (round.source !== null) validateText(round.source, `${path}.source`, 1, 200, list)
+  })
+
   validateTimedGame(games.wanted, 'games.wanted', errors, true)
   validateRoundList(games.wanted, 'rounds', 'games.wanted.rounds', errors, (round, path, list) => {
     validateAnswerItem(round, path, list)
     if (!isRecord(round)) return
     validateMediaPath(round.alteredImage, `${path}.alteredImage`, 'most-wanted', list)
     validateMediaPath(round.originalImage, `${path}.originalImage`, 'most-wanted', list)
+  })
+
+  validateTimedGame(games.focus, 'games.focus', errors, true)
+  const focus = isRecord(games.focus) ? games.focus : null
+  if (focus) validateInteger(focus.maxBlurPx, 'games.focus.maxBlurPx', 5, 100, errors)
+  validateRoundList(games.focus, 'rounds', 'games.focus.rounds', errors, (round, path, list) => {
+    validateAnswerItem(round, path, list)
+    if (!isRecord(round)) return
+    validateMediaPath(round.image, `${path}.image`, 'most-wanted', list)
   })
 
   const heist = isRecord(games.heist) ? games.heist : null
@@ -569,19 +630,41 @@ export function validateShowConfig(value: unknown): string[] {
   validateUniquePublicIds(isRecord(games.street) ? games.street.rounds : null, 'games.street.rounds', errors)
   validateUniqueIds(isRecord(games.price) ? games.price.rounds : null, 'games.price.rounds', errors)
   validateUniquePublicIds(isRecord(games.price) ? games.price.rounds : null, 'games.price.rounds', errors)
+  validateUniqueIds(isRecord(games.bar) ? games.bar.rounds : null, 'games.bar.rounds', errors)
+  validateUniquePublicIds(isRecord(games.bar) ? games.bar.rounds : null, 'games.bar.rounds', errors)
   validateUniqueIds(isRecord(games.wanted) ? games.wanted.rounds : null, 'games.wanted.rounds', errors)
   validateUniquePublicIds(isRecord(games.wanted) ? games.wanted.rounds : null, 'games.wanted.rounds', errors)
+  validateUniqueIds(isRecord(games.focus) ? games.focus.rounds : null, 'games.focus.rounds', errors)
+  validateUniquePublicIds(isRecord(games.focus) ? games.focus.rounds : null, 'games.focus.rounds', errors)
   validateUniqueIds(isRecord(games.fm) ? games.fm.rounds : null, 'games.fm.rounds', errors)
   validateUniquePublicIds(isRecord(games.fm) ? games.fm.rounds : null, 'games.fm.rounds', errors)
 
   return errors.slice(0, 100)
 }
 
+function migrateShowConfig(value: unknown): unknown {
+  if (!isRecord(value) || !isRecord(value.games)) return value
+  const migrated = structuredClone(value)
+  if (!isRecord(migrated.games.bar)) migrated.games.bar = structuredClone(defaultShowConfig.games.bar)
+  if (!isRecord(migrated.games.focus)) migrated.games.focus = structuredClone(defaultShowConfig.games.focus)
+  if (Array.isArray(migrated.sequence)) {
+    if (!migrated.sequence.includes('bar')) {
+      const priceIndex = migrated.sequence.indexOf('price')
+      migrated.sequence.splice(priceIndex >= 0 ? priceIndex + 1 : 1, 0, 'bar')
+    }
+    if (!migrated.sequence.includes('focus')) {
+      const wantedIndex = migrated.sequence.indexOf('wanted')
+      migrated.sequence.splice(wantedIndex >= 0 ? wantedIndex + 1 : migrated.sequence.length - 1, 0, 'focus')
+    }
+  }
+  return migrated
+}
+
 function loadConfig(): ShowConfig {
   ensureDirectories()
   if (!existsSync(configPath)) return getDefaultShowConfig()
   try {
-    const parsed = JSON.parse(readFileSync(configPath, 'utf8')) as unknown
+    const parsed = migrateShowConfig(JSON.parse(readFileSync(configPath, 'utf8')) as unknown)
     const errors = validateShowConfig(parsed)
     if (errors.length > 0) throw new Error(errors.join(' '))
     return parsed as ShowConfig
@@ -589,7 +672,9 @@ function loadConfig(): ShowConfig {
     console.error(`Invalid show configuration: ${String(error)}`)
     for (const backup of listBackups().reverse()) {
       try {
-        const parsed = JSON.parse(readFileSync(join(backupDirectory, backup), 'utf8')) as unknown
+        const parsed = migrateShowConfig(
+          JSON.parse(readFileSync(join(backupDirectory, backup), 'utf8')) as unknown,
+        )
         if (validateShowConfig(parsed).length === 0) return parsed as ShowConfig
       } catch {
         // Try the next backup.
@@ -665,6 +750,8 @@ function detectAudioExtension(bytes: Buffer): 'mp3' | 'm4a' | 'wav' | 'aac' | nu
 function isMediaReferenced(path: string): boolean {
   return currentConfig.games.wanted.rounds.some(
     (round) => round.alteredImage === path || round.originalImage === path,
+  ) || currentConfig.games.focus.rounds.some(
+    (round) => round.image === path,
   ) || currentConfig.games.fm.rounds.some(
     (round) => round.audioUrl === path || round.revealAudioUrl === path,
   )

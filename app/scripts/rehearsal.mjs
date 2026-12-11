@@ -138,6 +138,13 @@ try {
     icon: 'coffee',
     priceCents: 1234,
   })
+  editedConfig.games.bar.rounds.push({
+    id: 'rehearsal-bar-round',
+    publicId: 'rehearsal-bar-public',
+    line: 'Punchline ajoutée pendant la répétition.',
+    verdict: 'bar',
+    source: 'Répétition',
+  })
   editedConfig.games.wanted.rounds.push({
     id: 'rehearsal-wanted-round',
     publicId: 'rehearsal-wanted-public',
@@ -145,6 +152,13 @@ try {
     originalImage: mediaResult.media.mostWanted.find((path) => path.includes('-original')),
     answer: 'Test',
     acceptedAnswers: ['test'],
+  })
+  editedConfig.games.focus.rounds.push({
+    id: 'rehearsal-focus-round',
+    publicId: 'rehearsal-focus-public',
+    image: uploadedImage.path,
+    answer: 'Test Focus',
+    acceptedAnswers: ['test focus'],
   })
   editedConfig.games.heist.words.push('Mot de répétition')
   editedConfig.games.fm.rounds.push({
@@ -183,7 +197,9 @@ try {
       state.emojiGang.totalClues === 3 &&
       state.streetScramble.totalRounds === 11 &&
       state.vicePrice.totalRounds === 7 &&
+      state.barOuPasBar.totalRounds === 13 &&
       state.mostWanted.totalRounds === 9 &&
+      state.focus.totalRounds === 9 &&
       state.viceFm.totalRounds === 11,
     'admin config applied',
   )
@@ -222,7 +238,9 @@ try {
       state.emojiGang.totalClues === 2 &&
       state.streetScramble.totalRounds === 10 &&
       state.vicePrice.totalRounds === 6 &&
+      state.barOuPasBar.totalRounds === 12 &&
       state.mostWanted.totalRounds === 8 &&
+      state.focus.totalRounds === 8 &&
       state.viceFm.totalRounds === 10,
     'admin config reset applied',
   )
@@ -339,6 +357,44 @@ try {
   await waitFor(() => state.vicePrice.completed, 'price finish')
   passed('Vice Price')
 
+  const barChoices = [
+    'bar',
+    'pas-bar',
+    'pas-bar',
+    'bar',
+    'bar',
+    'pas-bar',
+    'bar',
+    'pas-bar',
+    'bar',
+    'pas-bar',
+    'pas-bar',
+    'bar',
+  ]
+  host.emit('host:bar-start')
+  for (let roundIndex = 0; roundIndex < barChoices.length; roundIndex += 1) {
+    await waitFor(
+      () => state.barOuPasBar.status === 'round' && state.barOuPasBar.roundIndex === roundIndex,
+      `bar ${roundIndex + 1}`,
+      10_000,
+    )
+    if (state.barOuPasBar.revealedVerdict || state.barOuPasBar.revealedSource) {
+      throw new Error('Bar ou pas Bar verdict leaked')
+    }
+    await Promise.all(
+      players.map((socket) => acknowledge(socket, 'player:bar-vote', barChoices[roundIndex])),
+    )
+    await waitFor(() => state.barOuPasBar.status === 'reveal', `bar reveal ${roundIndex + 1}`)
+    if (!state.barOuPasBar.results.every((result) => result.points >= 50)) {
+      throw new Error('Bar ou pas Bar scoring failed')
+    }
+    host.emit(roundIndex === barChoices.length - 1 ? 'host:bar-scoreboard' : 'host:bar-next')
+  }
+  await waitFor(() => state.barOuPasBar.status === 'scoreboard', 'bar scoreboard')
+  host.emit('host:bar-finish')
+  await waitFor(() => state.barOuPasBar.completed, 'bar finish')
+  passed('Bar ou pas Bar')
+
   await playEmoji('people', ['Albert Einstein', 'Michael Jackson'])
 
   host.emit('host:wanted-start')
@@ -370,10 +426,51 @@ try {
   await waitFor(() => state.mostWanted.status === 'scoreboard', 'wanted scoreboard')
   host.emit('host:wanted-finish')
   await waitFor(
-    () => state.mostWanted.completed && state.emojiGang.topic === 'songs',
+    () => state.mostWanted.completed && state.showFlow.currentSegment === 'focus',
     'wanted finish',
   )
   passed('Most Wanted')
+
+  host.emit('host:focus-start')
+  for (let roundIndex = 0; roundIndex < 8; roundIndex += 1) {
+    await waitFor(
+      () => state.focus.status === 'round' && state.focus.roundIndex === roundIndex,
+      `focus ${roundIndex + 1}`,
+      10_000,
+    )
+    if (!state.focus.expectedAnswer || screenState?.focus.expectedAnswer !== null) {
+      throw new Error('Vice Focus host answer privacy failed')
+    }
+    if (roundIndex === 0) {
+      const wrongBuzz = await acknowledgeOnly(players[0], 'player:focus-buzz')
+      if (!wrongBuzz.ok) throw new Error('Vice Focus first buzz failed')
+      await waitFor(() => state.focus.status === 'buzzed', 'focus first buzz')
+      host.emit('host:focus-wrong')
+      await waitFor(
+        () => state.focus.status === 'round' && state.focus.lockedPlayerIds.includes(playerIds[0]),
+        'focus wrong answer lock',
+      )
+      const correctBuzz = await acknowledgeOnly(players[1], 'player:focus-buzz')
+      if (!correctBuzz.ok) throw new Error('Vice Focus second buzz failed')
+      await waitFor(() => state.focus.status === 'buzzed', 'focus second buzz')
+      host.emit('host:focus-correct')
+      await waitFor(() => state.focus.status === 'reveal', 'focus correct reveal')
+      if (state.focus.correctPlayerId !== playerIds[1] || state.focus.pointsAwarded <= 100) {
+        throw new Error('Vice Focus scoring failed')
+      }
+    } else {
+      host.emit('host:focus-reveal')
+      await waitFor(() => state.focus.status === 'reveal', `focus reveal ${roundIndex + 1}`)
+    }
+    host.emit(roundIndex === 7 ? 'host:focus-scoreboard' : 'host:focus-next')
+  }
+  await waitFor(() => state.focus.status === 'scoreboard', 'focus scoreboard')
+  host.emit('host:focus-finish')
+  await waitFor(
+    () => state.focus.completed && state.emojiGang.topic === 'songs',
+    'focus finish',
+  )
+  passed('Vice Focus buzz, judging, and privacy')
 
   await playEmoji('songs', ['Blinding Lights', 'Umbrella'])
 

@@ -9,8 +9,10 @@ const segmentLabels: Record<string, string> = {
   street: 'Street Scramble',
   'emoji-places': 'Emoji Gang · Lieux',
   price: 'Vice Price',
+  bar: 'Bar ou pas Bar',
   'emoji-people': 'Emoji Gang · Personnes célèbres',
   wanted: 'Most Wanted',
+  focus: 'Vice Focus',
   'emoji-songs': 'Emoji Gang · Chansons',
   heist: 'The Heist',
   'emoji-memes': 'Emoji Gang · Mèmes',
@@ -22,7 +24,9 @@ const ruleCards = [
   { key: 'emoji', scoreFields: ['base', 'speedBonus'], transition: true },
   { key: 'street', scoreFields: ['base', 'speedBonus'], transition: true },
   { key: 'price', scoreFields: ['exact', 'first', 'second'], transition: true },
+  { key: 'bar', scoreFields: ['base', 'speedBonus'], transition: true },
   { key: 'wanted', scoreFields: ['base', 'speedBonus'], transition: true },
+  { key: 'focus', scoreFields: ['base', 'speedBonus'], transition: true },
   { key: 'heist', scoreFields: ['pointsPerWord'], transition: true },
   { key: 'fm', scoreFields: ['base', 'speedBonus'], transition: true },
 ] as const
@@ -378,6 +382,46 @@ export function AdminPage() {
     })
   }
 
+  function addBarRound() {
+    updateConfig((draft) => {
+      const id = crypto.randomUUID()
+      draft.games.bar.rounds.push({
+        id: `bar-${id}`,
+        publicId: `bar-public-${id}`,
+        line: 'Nouvelle punchline',
+        verdict: 'bar',
+        source: null,
+      })
+    })
+  }
+
+  function duplicateBarRound(index: number) {
+    updateConfig((draft) => {
+      const rounds = draft.games.bar.rounds
+      const copy = structuredClone(rounds[index])
+      const id = crypto.randomUUID()
+      copy.id = `bar-${id}`
+      copy.publicId = `bar-public-${id}`
+      rounds.splice(index + 1, 0, copy)
+    })
+  }
+
+  function removeBarRound(index: number) {
+    updateConfig((draft) => {
+      if (draft.games.bar.rounds.length > 1) draft.games.bar.rounds.splice(index, 1)
+    })
+  }
+
+  function moveBarRound(index: number, offset: -1 | 1) {
+    updateConfig((draft) => moveItem(draft.games.bar.rounds, index, offset))
+  }
+
+  function updateBarRound(index: number, field: string, value: unknown) {
+    updateConfig((draft) => {
+      draft.games.bar.rounds[index][field] = value
+    })
+  }
+
   function addWantedRound() {
     const alteredImage = media.mostWanted.find((path) => path.includes('-altered'))
       ?? media.mostWanted[0]
@@ -424,6 +468,51 @@ export function AdminPage() {
   function updateWantedRound(index: number, field: string, value: unknown) {
     updateConfig((draft) => {
       draft.games.wanted.rounds[index][field] = value
+    })
+  }
+
+  function addFocusRound() {
+    const image = media.mostWanted[0]
+    if (!image) {
+      setErrors(['Ajoute d’abord une image locale dans la bibliothèque.'])
+      return
+    }
+    updateConfig((draft) => {
+      const id = crypto.randomUUID()
+      draft.games.focus.rounds.push({
+        id: `focus-${id}`,
+        publicId: `focus-public-${id}`,
+        image,
+        answer: 'Nouvelle image',
+        acceptedAnswers: ['nouvelle image'],
+      })
+    })
+  }
+
+  function duplicateFocusRound(index: number) {
+    updateConfig((draft) => {
+      const rounds = draft.games.focus.rounds
+      const copy = structuredClone(rounds[index])
+      const id = crypto.randomUUID()
+      copy.id = `focus-${id}`
+      copy.publicId = `focus-public-${id}`
+      rounds.splice(index + 1, 0, copy)
+    })
+  }
+
+  function removeFocusRound(index: number) {
+    updateConfig((draft) => {
+      if (draft.games.focus.rounds.length > 1) draft.games.focus.rounds.splice(index, 1)
+    })
+  }
+
+  function moveFocusRound(index: number, offset: -1 | 1) {
+    updateConfig((draft) => moveItem(draft.games.focus.rounds, index, offset))
+  }
+
+  function updateFocusRound(index: number, field: string, value: unknown) {
+    updateConfig((draft) => {
+      draft.games.focus.rounds[index][field] = value
     })
   }
 
@@ -733,6 +822,9 @@ export function AdminPage() {
                 {card.scoreFields.map((field) => (
                   <label key={field}><span>{scoreLabels[field]}</span><div><input min="0" max="10000" type="number" value={field === 'pointsPerWord' ? game[field] : game.scoring[field]} onChange={(event) => updateNumber(field === 'pointsPerWord' ? ['games', card.key, field] : ['games', card.key, 'scoring', field], event.target.value)} /><em>pts</em></div></label>
                 ))}
+                {card.key === 'focus' && (
+                  <label><span>Flou maximum</span><div><input min="5" max="100" type="number" value={game.maxBlurPx} onChange={(event) => updateNumber(['games', 'focus', 'maxBlurPx'], event.target.value)} /><em>px</em></div></label>
+                )}
                 {card.key === 'heist' && (
                   <>
                     <label><span>Manches</span><div><input min="2" max="20" type="number" value={game.turns} onChange={(event) => updateNumber(['games', 'heist', 'turns'], event.target.value)} /></div></label>
@@ -888,7 +980,34 @@ export function AdminPage() {
 
       <section className="admin-section">
         <div className="admin-section-heading">
-          <div><span>08</span><h2>Photos Most Wanted</h2></div>
+          <div><span>08</span><h2>Punchlines Bar ou pas Bar</h2></div>
+          <button className="primary-button admin-add-question" onClick={addBarRound} type="button"><Plus size={17} /> Ajouter une punchline</button>
+        </div>
+        <div className="admin-price-list">
+          {config.games.bar.rounds.map((round: AdminConfig, roundIndex: number) => (
+            <article className="admin-price-card" key={round.id}>
+              <div className="admin-question-toolbar">
+                <strong>Punchline {roundIndex + 1}</strong>
+                <div>
+                  <button aria-label="Monter" disabled={roundIndex === 0} onClick={() => moveBarRound(roundIndex, -1)} type="button"><ArrowUp /></button>
+                  <button aria-label="Descendre" disabled={roundIndex === config.games.bar.rounds.length - 1} onClick={() => moveBarRound(roundIndex, 1)} type="button"><ArrowDown /></button>
+                  <button aria-label="Dupliquer" onClick={() => duplicateBarRound(roundIndex)} type="button"><Copy /></button>
+                  <button aria-label="Supprimer" disabled={config.games.bar.rounds.length <= 1} onClick={() => removeBarRound(roundIndex)} type="button"><Trash2 /></button>
+                </div>
+              </div>
+              <div className="admin-price-fields">
+                <label className="admin-wide-field"><span>Punchline</span><textarea maxLength={500} value={round.line} onChange={(event) => updateBarRound(roundIndex, 'line', event.target.value)} /></label>
+                <label><span>Verdict</span><select value={round.verdict} onChange={(event) => updateBarRound(roundIndex, 'verdict', event.target.value)}><option value="bar">Bar</option><option value="pas-bar">Pas Bar</option></select></label>
+                <label><span>Source facultative</span><input maxLength={200} value={round.source ?? ''} onChange={(event) => updateBarRound(roundIndex, 'source', event.target.value.trim() ? event.target.value : null)} /></label>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="admin-section">
+        <div className="admin-section-heading">
+          <div><span>09</span><h2>Photos Most Wanted</h2></div>
           <button className="primary-button admin-add-question" disabled={media.mostWanted.length === 0} onClick={addWantedRound} type="button"><Plus size={17} /> Ajouter une personne</button>
         </div>
         <div className="admin-wanted-list">
@@ -920,7 +1039,37 @@ export function AdminPage() {
 
       <section className="admin-section">
         <div className="admin-section-heading">
-          <div><span>09</span><h2>Mots The Heist</h2></div>
+          <div><span>10</span><h2>Images Vice Focus</h2></div>
+          <button className="primary-button admin-add-question" disabled={media.mostWanted.length === 0} onClick={addFocusRound} type="button"><Plus size={17} /> Ajouter une image</button>
+        </div>
+        <div className="admin-wanted-list">
+          {config.games.focus.rounds.map((round: AdminConfig, roundIndex: number) => (
+            <article className="admin-wanted-card" key={round.id}>
+              <div className="admin-question-toolbar">
+                <strong>Image {roundIndex + 1}</strong>
+                <div>
+                  <button aria-label="Monter" disabled={roundIndex === 0} onClick={() => moveFocusRound(roundIndex, -1)} type="button"><ArrowUp /></button>
+                  <button aria-label="Descendre" disabled={roundIndex === config.games.focus.rounds.length - 1} onClick={() => moveFocusRound(roundIndex, 1)} type="button"><ArrowDown /></button>
+                  <button aria-label="Dupliquer" onClick={() => duplicateFocusRound(roundIndex)} type="button"><Copy /></button>
+                  <button aria-label="Supprimer" disabled={config.games.focus.rounds.length <= 1} onClick={() => removeFocusRound(roundIndex)} type="button"><Trash2 /></button>
+                </div>
+              </div>
+              <div className="admin-wanted-preview admin-focus-preview">
+                <figure><img alt={round.answer} src={round.image} /><figcaption>IMAGE À DEVINER</figcaption></figure>
+              </div>
+              <div className="admin-wanted-fields">
+                <label><span>Image</span><select value={round.image} onChange={(event) => updateFocusRound(roundIndex, 'image', event.target.value)}>{media.mostWanted.map((path) => <option key={path} value={path}>{mediaLabel(path)}</option>)}</select></label>
+                <label><span>Réponse affichée</span><input maxLength={200} value={round.answer} onChange={(event) => updateFocusRound(roundIndex, 'answer', event.target.value)} /></label>
+                <label className="admin-wide-field"><span>Réponses acceptées</span><textarea defaultValue={round.acceptedAnswers.join('\n')} onBlur={(event) => updateFocusRound(roundIndex, 'acceptedAnswers', parseAnswerLines(event.target.value))} /></label>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="admin-section">
+        <div className="admin-section-heading">
+          <div><span>11</span><h2>Mots The Heist</h2></div>
           <button className="primary-button admin-add-question" onClick={addHeistWord} type="button"><Plus size={17} /> Ajouter un mot</button>
         </div>
         <div className={`admin-word-count ${config.games.heist.words.length < heistRequiredWords ? 'is-short' : ''}`}>
@@ -945,7 +1094,7 @@ export function AdminPage() {
 
       <section className="admin-section">
         <div className="admin-section-heading">
-          <div><span>10</span><h2>Pistes Vice FM</h2></div>
+          <div><span>12</span><h2>Pistes Vice FM</h2></div>
           <button className="primary-button admin-add-question" onClick={addFmRound} type="button"><Plus size={17} /> Ajouter une piste</button>
         </div>
         <div className="admin-fm-list">
@@ -984,7 +1133,7 @@ export function AdminPage() {
 
       <section className="admin-section">
         <div className="admin-section-heading">
-          <div><span>11</span><h2>Bibliothèque locale</h2></div>
+          <div><span>13</span><h2>Bibliothèque locale</h2></div>
           <p>Les fichiers restent sur ce Mac.</p>
         </div>
         <div className="admin-media-uploaders">
@@ -1034,7 +1183,7 @@ export function AdminPage() {
 
       <section className="admin-section">
         <div className="admin-section-heading">
-          <div><span>12</span><h2>Versions sauvegardées</h2></div>
+          <div><span>14</span><h2>Versions sauvegardées</h2></div>
           <button className="secondary-button admin-history-refresh" onClick={refreshHistory} type="button"><History size={17} /> Actualiser</button>
         </div>
         {backups.length === 0 ? (
@@ -1053,7 +1202,7 @@ export function AdminPage() {
 
       <section className="admin-section admin-advanced-section">
         <div className="admin-section-heading">
-          <div><span>13</span><h2>Contenu avancé</h2></div>
+          <div><span>15</span><h2>Contenu avancé</h2></div>
           <p>Questions, réponses, manches, mots, images et pistes audio.</p>
         </div>
         <details>
@@ -1094,6 +1243,8 @@ function formatBackupDate(timestamp: number): string {
 function configUsesMedia(config: AdminConfig, path: string): boolean {
   return config.games.wanted.rounds.some(
     (round: AdminConfig) => round.alteredImage === path || round.originalImage === path,
+  ) || config.games.focus.rounds.some(
+    (round: AdminConfig) => round.image === path,
   ) || config.games.fm.rounds.some(
     (round: AdminConfig) => round.audioUrl === path || round.revealAudioUrl === path,
   )
@@ -1127,7 +1278,9 @@ function segmentDisplayName(config: AdminConfig, segment: string): string {
     quiz: 'quiz',
     street: 'street',
     price: 'price',
+    bar: 'bar',
     wanted: 'wanted',
+    focus: 'focus',
     heist: 'heist',
     fm: 'fm',
   }
