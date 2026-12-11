@@ -76,12 +76,12 @@ try {
 
   const admin = io(hostUrl, {
     auth: { role: 'admin' },
-    extraHeaders: { Origin: hostUrl },
   })
   sockets.push(admin)
   await waitFor(() => admin.connected, 'admin connect')
   const loadedConfig = await acknowledgeOnly(admin, 'admin:get-config')
   if (!loadedConfig.ok) throw new Error('Admin config load failed')
+  const baseQuizQuestionCount = loadedConfig.config.games.quiz.questions.length
   const mediaResult = await acknowledgeOnly(admin, 'admin:get-media')
   if (!mediaResult.ok || mediaResult.media.mostWanted.length < 16 || mediaResult.media.viceFm.length < 17) {
     throw new Error('Admin media library failed')
@@ -193,7 +193,7 @@ try {
       state.settings.gameNames.quiz === 'BRAIN BATTLE' &&
       state.settings.gameNames.emoji === 'PICTO PARTY' &&
       state.quiz.durationMs === 21_000 &&
-      state.quiz.totalQuestions === 13 &&
+      state.quiz.totalQuestions === baseQuizQuestionCount + 1 &&
       state.emojiGang.totalClues === 3 &&
       state.streetScramble.totalRounds === 11 &&
       state.vicePrice.totalRounds === 7 &&
@@ -234,7 +234,7 @@ try {
       state.settings.gameNames.quiz === 'Vice Quiz' &&
       state.settings.gameNames.emoji === 'Emoji Gang' &&
       state.quiz.durationMs === 20_000 &&
-      state.quiz.totalQuestions === 12 &&
+      state.quiz.totalQuestions === baseQuizQuestionCount &&
       state.emojiGang.totalClues === 2 &&
       state.streetScramble.totalRounds === 10 &&
       state.vicePrice.totalRounds === 6 &&
@@ -275,14 +275,14 @@ try {
   passed('eight players joined')
 
   host.emit('host:quiz-start')
-  for (let index = 0; index < 12; index += 1) {
+  for (let index = 0; index < state.quiz.totalQuestions; index += 1) {
     await waitFor(
       () => state.quiz.status === 'question' && state.quiz.questionIndex === index,
       `quiz ${index + 1}`,
     )
     host.emit('host:quiz-reveal')
     await waitFor(() => state.quiz.status === 'reveal', `quiz reveal ${index + 1}`)
-    host.emit(index === 11 ? 'host:quiz-show-leaderboard' : 'host:quiz-next')
+    host.emit(index === state.quiz.totalQuestions - 1 ? 'host:quiz-show-leaderboard' : 'host:quiz-next')
   }
   await waitFor(() => state.quiz.status === 'leaderboard', 'quiz leaderboard')
   host.emit('host:quiz-form-teams')

@@ -676,11 +676,15 @@ export function AdminPage() {
     if (!config || !savedConfig || saving) return
     setSaving(true)
     setErrors([])
-    socket.emit(
+    socket.timeout(10_000).emit(
       'admin:save-config',
       { config, expectedRevision: savedConfig.revision },
-      (result: AdminResult) => {
+      (timeoutError: Error | null, result?: AdminResult) => {
         setSaving(false)
+        if (timeoutError || !result) {
+          setErrors(['Le serveur n’a pas répondu. Réessaie après avoir actualisé la page.'])
+          return
+        }
         if (!result.ok) {
           setErrors(result.errors)
           return

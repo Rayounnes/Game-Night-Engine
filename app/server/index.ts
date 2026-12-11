@@ -2776,9 +2776,13 @@ function validateJoin(request: JoinRequest): string | null {
 }
 
 function isTrustedAdminSocket(socket: Socket): boolean {
-  return socket.handshake.auth?.role === 'admin' &&
-    typeof socket.handshake.headers.origin === 'string' &&
-    allowedHostOrigins.has(socket.handshake.headers.origin)
+  const origin = socket.handshake.headers.origin
+  const trustedOrigin = origin === undefined || allowedHostOrigins.has(origin)
+  const address = socket.handshake.address
+  const loopbackAddress = address === '127.0.0.1' ||
+    address === '::1' ||
+    address === '::ffff:127.0.0.1'
+  return socket.handshake.auth?.role === 'admin' && trustedOrigin && loopbackAddress
 }
 
 function canEditShowConfiguration(): boolean {
