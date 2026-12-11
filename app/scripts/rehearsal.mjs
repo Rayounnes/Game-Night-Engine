@@ -127,6 +127,20 @@ try {
     answer: 'Test',
     acceptedAnswers: ['test'],
   })
+  editedConfig.games.heist.words.push('Mot de répétition')
+  editedConfig.games.fm.rounds.push({
+    id: 'rehearsal-fm-round',
+    publicId: 'rehearsal-fm-public',
+    modeLabel: 'Test',
+    prompt: 'Trouve le test.',
+    clueText: 'Indice de répétition',
+    audioUrl: null,
+    revealAudioUrl: null,
+    title: 'Test',
+    artist: 'Répétition',
+    acceptedAnswers: ['test'],
+    multiplier: 1,
+  })
   const streetIndex = editedConfig.sequence.indexOf('street')
   const priceIndex = editedConfig.sequence.indexOf('price')
   ;[editedConfig.sequence[streetIndex], editedConfig.sequence[priceIndex]] = [
@@ -138,6 +152,9 @@ try {
     expectedRevision: loadedConfig.config.revision,
   })
   if (!savedConfig.ok) throw new Error(`Admin config save failed: ${savedConfig.errors.join(' ')}`)
+  if (savedConfig.config.games.heist.words.length !== 41) {
+    throw new Error('Admin Heist word creation failed')
+  }
   await waitFor(
     () => state.settings.teams.pink.name === 'TEST VICE' &&
       state.settings.gameNames.quiz === 'BRAIN BATTLE' &&
@@ -147,7 +164,8 @@ try {
       state.emojiGang.totalClues === 3 &&
       state.streetScramble.totalRounds === 11 &&
       state.vicePrice.totalRounds === 7 &&
-      state.mostWanted.totalRounds === 9,
+      state.mostWanted.totalRounds === 9 &&
+      state.viceFm.totalRounds === 11,
     'admin config applied',
   )
   if (state.settings.sequence.indexOf('price') > state.settings.sequence.indexOf('street')) {
@@ -168,7 +186,8 @@ try {
       state.emojiGang.totalClues === 2 &&
       state.streetScramble.totalRounds === 10 &&
       state.vicePrice.totalRounds === 6 &&
-      state.mostWanted.totalRounds === 8,
+      state.mostWanted.totalRounds === 8 &&
+      state.viceFm.totalRounds === 10,
     'admin config reset applied',
   )
   passed('admin save, validation, order, and reset')

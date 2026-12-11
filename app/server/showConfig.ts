@@ -412,6 +412,15 @@ export function validateShowConfig(value: unknown): string[] {
   validateRoundList(games.fm, 'rounds', 'games.fm.rounds', errors, (round, path, list) => {
     validateAnswerItem(round, path, list)
     if (!isRecord(round)) return
+    validateText(round.modeLabel, `${path}.modeLabel`, 1, 80, list)
+    validateText(round.prompt, `${path}.prompt`, 1, 300, list)
+    validateText(round.artist, `${path}.artist`, 1, 200, list)
+    if (round.clueText !== null && round.clueText !== undefined) {
+      validateText(round.clueText, `${path}.clueText`, 1, 500, list)
+    }
+    if (round.audioUrl === null && (typeof round.clueText !== 'string' || !round.clueText.trim())) {
+      list.push(`${path} doit avoir un extrait audio ou un indice texte.`)
+    }
     if (round.multiplier !== 1 && round.multiplier !== 2) {
       list.push(`${path}.multiplier doit valoir 1 ou 2.`)
     }

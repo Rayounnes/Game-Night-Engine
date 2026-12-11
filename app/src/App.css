@@ -2083,6 +2083,34 @@
 .admin-wanted-preview img { width: 100%; height: 100%; display: block; object-fit: contain; }
 .admin-wanted-preview figcaption { position: absolute; left: 7px; bottom: 7px; padding: 5px 7px; border-radius: 999px; color: #fff; background: rgba(8,20,43,.78); font-size: .58rem; font-weight: 1000; letter-spacing: .1em; }
 
+.admin-word-count { width: fit-content; display: flex; align-items: baseline; gap: 5px; margin-bottom: 14px; padding: 9px 13px; border-radius: 999px; color: #9dffe4; background: rgba(24,217,209,.1); }
+.admin-word-count.is-short { color: #ffd0da; background: rgba(255,92,122,.13); }
+.admin-word-count strong { font-size: 1.3rem; }
+.admin-word-count span { font-size: .72rem; font-weight: 900; letter-spacing: .05em; }
+.admin-heist-words { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.admin-heist-word { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 8px; padding: 8px; border-radius: 12px; background: rgba(255,255,255,.04); }
+.admin-heist-word > b { color: var(--gold); text-align: center; }
+.admin-heist-word > input { width: 100%; min-height: 40px; border: 1px solid rgba(255,255,255,.12); border-radius: 9px; padding: 0 10px; color: #fff; background: rgba(8,20,43,.52); font: inherit; }
+.admin-heist-word > div { display: flex; gap: 4px; }
+.admin-heist-word button { width: 30px; aspect-ratio: 1; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.11); border-radius: 8px; color: #dce4f2; background: rgba(255,255,255,.04); cursor: pointer; }
+.admin-heist-word button:last-child { color: #ffadbf; }
+.admin-heist-word button:disabled { opacity: .25; cursor: not-allowed; }
+.admin-heist-word svg { width: 15px; }
+.admin-fm-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.admin-fm-card { min-width: 0; padding: 16px; border-radius: 16px; background: rgba(255,255,255,.04); }
+.admin-fm-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+.admin-fm-fields label { display: grid; gap: 6px; }
+.admin-fm-fields label > span { color: #aab7cf; font-size: .7rem; font-weight: 900; letter-spacing: .05em; }
+.admin-fm-fields input,
+.admin-fm-fields select,
+.admin-fm-fields textarea { width: 100%; min-height: 43px; border: 1px solid rgba(255,255,255,.13); border-radius: 10px; padding: 9px 11px; color: #fff; background: rgba(8,20,43,.5); font: inherit; }
+.admin-fm-fields select { color-scheme: dark; }
+.admin-fm-fields textarea { min-height: 78px; resize: vertical; }
+.admin-audio-preview { display: grid; gap: 8px; margin-top: 13px; }
+.admin-audio-preview > div { display: grid; grid-template-columns: 90px 1fr; align-items: center; gap: 8px; }
+.admin-audio-preview span { color: var(--gold); font-size: .62rem; font-weight: 1000; letter-spacing: .12em; }
+.admin-audio-preview audio { width: 100%; height: 34px; color-scheme: dark; }
+
 .admin-advanced-section details { border-radius: 16px; background: rgba(4,10,28,.42); overflow: hidden; }
 .admin-advanced-section summary { display: flex; align-items: center; gap: 9px; padding: 16px; cursor: pointer; font-weight: 900; }
 .admin-advanced-section details > p { margin: 0; padding: 0 16px 12px; color: #95a3bd; }
@@ -2115,7 +2143,9 @@
   .admin-clue-list,
   .admin-street-list,
   .admin-price-list,
-  .admin-wanted-list { grid-template-columns: 1fr; }
+  .admin-wanted-list,
+  .admin-heist-words,
+  .admin-fm-list { grid-template-columns: 1fr; }
   .admin-section-heading { align-items: flex-start; flex-direction: column; }
 }
 
@@ -2134,7 +2164,8 @@
   .admin-topic-fields,
   .admin-street-fields,
   .admin-price-fields,
-  .admin-wanted-fields { grid-template-columns: 1fr; }
+  .admin-wanted-fields,
+  .admin-fm-fields { grid-template-columns: 1fr; }
   .admin-street-fields label:last-child,
   .admin-wide-field { grid-column: auto; }
   .admin-wanted-preview figure { height: 170px; }

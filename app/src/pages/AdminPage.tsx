@@ -417,6 +417,80 @@ export function AdminPage() {
     })
   }
 
+  function addHeistWord() {
+    updateConfig((draft) => {
+      draft.games.heist.words.push('Nouveau mot')
+    })
+  }
+
+  function duplicateHeistWord(index: number) {
+    updateConfig((draft) => {
+      draft.games.heist.words.splice(index + 1, 0, draft.games.heist.words[index])
+    })
+  }
+
+  function removeHeistWord(index: number) {
+    updateConfig((draft) => {
+      if (draft.games.heist.words.length > 1) draft.games.heist.words.splice(index, 1)
+    })
+  }
+
+  function moveHeistWord(index: number, offset: -1 | 1) {
+    updateConfig((draft) => moveItem(draft.games.heist.words, index, offset))
+  }
+
+  function updateHeistWord(index: number, value: string) {
+    updateConfig((draft) => {
+      draft.games.heist.words[index] = value
+    })
+  }
+
+  function addFmRound() {
+    updateConfig((draft) => {
+      const id = crypto.randomUUID()
+      draft.games.fm.rounds.push({
+        id: `fm-${id}`,
+        publicId: `fm-public-${id}`,
+        modeLabel: 'Nouvelle épreuve',
+        prompt: 'Trouve le titre ou l’artiste.',
+        clueText: 'Nouvel indice',
+        audioUrl: null,
+        revealAudioUrl: null,
+        title: 'Nouveau titre',
+        artist: 'Nouvel artiste',
+        acceptedAnswers: ['nouveau titre'],
+        multiplier: 1,
+      })
+    })
+  }
+
+  function duplicateFmRound(index: number) {
+    updateConfig((draft) => {
+      const rounds = draft.games.fm.rounds
+      const copy = structuredClone(rounds[index])
+      const id = crypto.randomUUID()
+      copy.id = `fm-${id}`
+      copy.publicId = `fm-public-${id}`
+      rounds.splice(index + 1, 0, copy)
+    })
+  }
+
+  function removeFmRound(index: number) {
+    updateConfig((draft) => {
+      if (draft.games.fm.rounds.length > 1) draft.games.fm.rounds.splice(index, 1)
+    })
+  }
+
+  function moveFmRound(index: number, offset: -1 | 1) {
+    updateConfig((draft) => moveItem(draft.games.fm.rounds, index, offset))
+  }
+
+  function updateFmRound(index: number, field: string, value: unknown) {
+    updateConfig((draft) => {
+      draft.games.fm.rounds[index][field] = value
+    })
+  }
+
   function applyJson() {
     try {
       const parsed = JSON.parse(jsonText) as AdminConfig
@@ -481,6 +555,7 @@ export function AdminPage() {
   const dirty = JSON.stringify(config) !== JSON.stringify(savedConfig)
   const missingSegments = Object.keys(segmentLabels)
     .filter((segment) => !config.sequence.includes(segment))
+  const heistRequiredWords = config.games.heist.turns * config.games.heist.wordsPerTurn
 
   return (
     <main className="admin-page">
@@ -760,9 +835,73 @@ export function AdminPage() {
         </div>
       </section>
 
+      <section className="admin-section">
+        <div className="admin-section-heading">
+          <div><span>09</span><h2>Mots The Heist</h2></div>
+          <button className="primary-button admin-add-question" onClick={addHeistWord} type="button"><Plus size={17} /> Ajouter un mot</button>
+        </div>
+        <div className={`admin-word-count ${config.games.heist.words.length < heistRequiredWords ? 'is-short' : ''}`}>
+          <strong>{config.games.heist.words.length}</strong>
+          <span>/ {heistRequiredWords} mots requis</span>
+        </div>
+        <div className="admin-heist-words">
+          {config.games.heist.words.map((word: string, wordIndex: number) => (
+            <div className="admin-heist-word" key={wordIndex}>
+              <b>{wordIndex + 1}</b>
+              <input maxLength={100} value={word} onChange={(event) => updateHeistWord(wordIndex, event.target.value)} />
+              <div>
+                <button aria-label="Monter" disabled={wordIndex === 0} onClick={() => moveHeistWord(wordIndex, -1)} type="button"><ArrowUp /></button>
+                <button aria-label="Descendre" disabled={wordIndex === config.games.heist.words.length - 1} onClick={() => moveHeistWord(wordIndex, 1)} type="button"><ArrowDown /></button>
+                <button aria-label="Dupliquer" onClick={() => duplicateHeistWord(wordIndex)} type="button"><Copy /></button>
+                <button aria-label="Supprimer" disabled={config.games.heist.words.length <= 1} onClick={() => removeHeistWord(wordIndex)} type="button"><Trash2 /></button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="admin-section">
+        <div className="admin-section-heading">
+          <div><span>10</span><h2>Pistes Vice FM</h2></div>
+          <button className="primary-button admin-add-question" onClick={addFmRound} type="button"><Plus size={17} /> Ajouter une piste</button>
+        </div>
+        <div className="admin-fm-list">
+          {config.games.fm.rounds.map((round: AdminConfig, roundIndex: number) => (
+            <article className="admin-fm-card" key={round.id}>
+              <div className="admin-question-toolbar">
+                <strong>Piste {roundIndex + 1}</strong>
+                <div>
+                  <button aria-label="Monter" disabled={roundIndex === 0} onClick={() => moveFmRound(roundIndex, -1)} type="button"><ArrowUp /></button>
+                  <button aria-label="Descendre" disabled={roundIndex === config.games.fm.rounds.length - 1} onClick={() => moveFmRound(roundIndex, 1)} type="button"><ArrowDown /></button>
+                  <button aria-label="Dupliquer" onClick={() => duplicateFmRound(roundIndex)} type="button"><Copy /></button>
+                  <button aria-label="Supprimer" disabled={config.games.fm.rounds.length <= 1} onClick={() => removeFmRound(roundIndex)} type="button"><Trash2 /></button>
+                </div>
+              </div>
+              <div className="admin-fm-fields">
+                <label><span>Mode</span><input maxLength={80} value={round.modeLabel} onChange={(event) => updateFmRound(roundIndex, 'modeLabel', event.target.value)} /></label>
+                <label><span>Multiplicateur</span><select value={round.multiplier} onChange={(event) => updateFmRound(roundIndex, 'multiplier', Number(event.target.value))}><option value={1}>Points normaux</option><option value={2}>Points ×2</option></select></label>
+                <label className="admin-wide-field"><span>Consigne</span><input maxLength={300} value={round.prompt} onChange={(event) => updateFmRound(roundIndex, 'prompt', event.target.value)} /></label>
+                <label className="admin-wide-field"><span>Indice texte facultatif</span><input maxLength={500} value={round.clueText ?? ''} onChange={(event) => updateFmRound(roundIndex, 'clueText', event.target.value.trim() ? event.target.value : null)} /></label>
+                <label><span>Titre</span><input maxLength={200} value={round.title} onChange={(event) => updateFmRound(roundIndex, 'title', event.target.value)} /></label>
+                <label><span>Artiste</span><input maxLength={200} value={round.artist} onChange={(event) => updateFmRound(roundIndex, 'artist', event.target.value)} /></label>
+                <label><span>Extrait à deviner</span><select value={round.audioUrl ?? ''} onChange={(event) => updateFmRound(roundIndex, 'audioUrl', event.target.value || null)}><option value="">Aucun son</option>{media.viceFm.map((path) => <option key={path} value={path}>{mediaLabel(path)}</option>)}</select></label>
+                <label><span>Extrait de révélation</span><select value={round.revealAudioUrl ?? ''} onChange={(event) => updateFmRound(roundIndex, 'revealAudioUrl', event.target.value || null)}><option value="">Aucun son</option>{media.viceFm.map((path) => <option key={path} value={path}>{mediaLabel(path)}</option>)}</select></label>
+                <label className="admin-wide-field"><span>Réponses acceptées</span><textarea defaultValue={round.acceptedAnswers.join('\n')} onBlur={(event) => updateFmRound(roundIndex, 'acceptedAnswers', parseAnswerLines(event.target.value))} /></label>
+              </div>
+              {(round.audioUrl || round.revealAudioUrl) && (
+                <div className="admin-audio-preview">
+                  {round.audioUrl && <div><span>INDICE</span><audio controls preload="none" src={round.audioUrl} /></div>}
+                  {round.revealAudioUrl && <div><span>RÉVÉLATION</span><audio controls preload="none" src={round.revealAudioUrl} /></div>}
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      </section>
+
       <section className="admin-section admin-advanced-section">
         <div className="admin-section-heading">
-          <div><span>09</span><h2>Contenu avancé</h2></div>
+          <div><span>11</span><h2>Contenu avancé</h2></div>
           <p>Questions, réponses, manches, mots, images et pistes audio.</p>
         </div>
         <details>
