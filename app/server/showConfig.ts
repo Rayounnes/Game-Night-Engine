@@ -67,7 +67,7 @@ export type ShowConfig = {
       name: string
       durationMs: number
       transitionMs: number
-      scoring: { base: number; speedBonus: number }
+      scoring: { award: number; deduct: number }
       topics: typeof emojiGangTopics
     }
     street: {
@@ -176,7 +176,7 @@ export const defaultShowConfig: ShowConfig = {
       name: 'Emoji Gang',
       durationMs: 20_000,
       transitionMs: 4_000,
-      scoring: { base: 25, speedBonus: 25 },
+      scoring: { award: 50, deduct: 25 },
       topics: structuredClone(emojiGangTopics),
     },
     street: {
@@ -535,7 +535,7 @@ export function validateShowConfig(value: unknown): string[] {
     })
   }
 
-  validateTimedGame(games.emoji, 'games.emoji', errors, true)
+  validateTimedGame(games.emoji, 'games.emoji', errors, true, ['award', 'deduct'])
   const emoji = isRecord(games.emoji) ? games.emoji : null
   if (!emoji || !isRecord(emoji.topics)) {
     errors.push('games.emoji.topics est obligatoire.')
@@ -679,6 +679,26 @@ function migrateShowConfig(value: unknown): unknown {
   if (!isRecord(value) || !isRecord(value.games)) return value
   const migrated = structuredClone(value)
   if (!isRecord(migrated.buzzer)) migrated.buzzer = structuredClone(defaultShowConfig.buzzer)
+  const emoji = isRecord(migrated.games.emoji) ? migrated.games.emoji : null
+  const emojiScoring = emoji && isRecord(emoji.scoring) ? emoji.scoring : null
+  if (emojiScoring && (!Number.isInteger(emojiScoring.award) || !Number.isInteger(emojiScoring.deduct))) {
+    const base = Number.isInteger(emojiScoring.base) ? Number(emojiScoring.base) : 25
+    const speedBonus = Number.isInteger(emojiScoring.speedBonus) ? Number(emojiScoring.speedBonus) : 25
+    emojiScoring.award = base + speedBonus
+    emojiScoring.deduct = base
+  }
+  if (emoji && isRecord(emoji.topics)) {
+    for (const topic of Object.values(emoji.topics)) {
+      if (!isRecord(topic)) continue
+      if (typeof topic.instruction === 'string' && topic.instruction.includes('Tape ')) {
+        const items = typeof topic.itemsLabel === 'string' ? topic.itemsLabel : 'réponses'
+        topic.instruction = `Deux ${items}. Buzze, puis réponds à voix haute.`
+      }
+      if (typeof topic.tvPrompt === 'string' && topic.tvPrompt.includes('Tape ')) {
+        topic.tvPrompt = 'Buzze sur ton téléphone.'
+      }
+    }
+  }
   if (!isRecord(migrated.games.bar)) migrated.games.bar = structuredClone(defaultShowConfig.games.bar)
   if (!isRecord(migrated.games.focus)) migrated.games.focus = structuredClone(defaultShowConfig.games.focus)
   if (isRecord(migrated.games.price) && Array.isArray(migrated.games.price.rounds)) {

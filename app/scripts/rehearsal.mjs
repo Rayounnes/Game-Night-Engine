@@ -129,6 +129,8 @@ try {
     correctIndex: 0,
   })
   editedConfig.games.emoji.name = 'PICTO PARTY'
+  editedConfig.games.emoji.scoring.award = 60
+  editedConfig.games.emoji.scoring.deduct = 30
   editedConfig.games.emoji.topics.films.clues.push({
     id: 'rehearsal-emoji-clue',
     publicId: 'rehearsal-emoji-public',
@@ -210,6 +212,8 @@ try {
       state.quiz.durationMs === 21_000 &&
       state.quiz.totalQuestions === baseQuizQuestionCount + 1 &&
       state.emojiGang.totalClues === 3 &&
+      state.emojiGang.awardPoints === 60 &&
+      state.emojiGang.deductPoints === 30 &&
       state.streetScramble.totalRounds === 11 &&
       state.vicePrice.totalRounds === 7 &&
       state.barOuPasBar.totalRounds === 13 &&
@@ -257,6 +261,8 @@ try {
       state.quiz.durationMs === 20_000 &&
       state.quiz.totalQuestions === baseQuizQuestionCount &&
       state.emojiGang.totalClues === 2 &&
+      state.emojiGang.awardPoints === 50 &&
+      state.emojiGang.deductPoints === 25 &&
       state.streetScramble.totalRounds === 10 &&
       state.vicePrice.totalRounds === 6 &&
       state.barOuPasBar.totalRounds === 12 &&
@@ -351,29 +357,78 @@ try {
   await waitFor(() => state.buzzer.status === 'idle', 'buzzer close')
   passed('host-activated buzzer lock, retry, scoring, and TV sync')
 
-  async function playEmoji(topic, answers) {
+  async function playEmoji(topic) {
     host.emit('host:emoji-start', topic)
-    for (let index = 0; index < answers.length; index += 1) {
+    for (let index = 0; index < 2; index += 1) {
       await waitFor(
         () => state.emojiGang.status === 'clue' && state.emojiGang.clueIndex === index,
         `${topic} clue ${index + 1}`,
         10_000,
       )
-      await Promise.all(
-        players.map((socket) => acknowledge(socket, 'player:emoji-answer', answers[index])),
-      )
+      if (index === 0) {
+        const typedAnswer = await acknowledge(players[0], 'player:emoji-answer', 'test')
+        if (typedAnswer.ok) throw new Error('Emoji Gang still accepted typed answers')
+      }
+      host.emit('host:emoji-open-buzzer')
       await waitFor(
-        () => state.emojiGang.status === 'reveal',
-        `${topic} reveal ${index + 1}`,
+        () => state.buzzer.context === 'emoji' && state.buzzer.status === 'open',
+        `${topic} buzzer open ${index + 1}`,
       )
-      host.emit(index === answers.length - 1 ? 'host:emoji-scoreboard' : 'host:emoji-next')
+      const firstPlayerIndex = index === 0 ? 0 : 3
+      const firstBuzz = await acknowledgeOnly(players[firstPlayerIndex], 'player:buzzer-buzz')
+      if (!firstBuzz.ok) throw new Error('Emoji Gang buzzer failed')
+      await waitFor(
+        () => state.buzzer.status === 'buzzed' &&
+          state.buzzer.buzzedPlayerId === playerIds[firstPlayerIndex],
+        `${topic} first buzz ${index + 1}`,
+      )
+      if (index === 0) {
+        const retryScore = state.players.find((player) => player.id === playerIds[0])?.teamScore
+        host.emit('host:emoji-retry')
+        await waitFor(
+          () => state.buzzer.status === 'open' &&
+            state.buzzer.lockedPlayerIds.includes(playerIds[0]),
+          `${topic} no-penalty retry`,
+        )
+        if (state.players.find((player) => player.id === playerIds[0])?.teamScore !== retryScore) {
+          throw new Error('Emoji Gang retry changed the score')
+        }
+        const deductedBefore = state.players.find((player) => player.id === playerIds[1])?.teamScore ?? 0
+        const secondBuzz = await acknowledgeOnly(players[1], 'player:buzzer-buzz')
+        if (!secondBuzz.ok) throw new Error('Emoji Gang second buzz failed')
+        await waitFor(() => state.buzzer.buzzedPlayerId === playerIds[1], `${topic} second buzz`)
+        host.emit('host:emoji-deduct')
+        await waitFor(
+          () => state.buzzer.status === 'open' &&
+            state.players.find((player) => player.id === playerIds[1])?.teamScore === deductedBefore - 25,
+          `${topic} deduction and reopen`,
+        )
+        const winnerBefore = state.players.find((player) => player.id === playerIds[2])?.teamScore ?? 0
+        const winningBuzz = await acknowledgeOnly(players[2], 'player:buzzer-buzz')
+        if (!winningBuzz.ok) throw new Error('Emoji Gang winning buzz failed')
+        await waitFor(() => state.buzzer.buzzedPlayerId === playerIds[2], `${topic} winning buzz`)
+        host.emit('host:emoji-award')
+        await waitFor(
+          () => state.emojiGang.status === 'reveal' &&
+            state.buzzer.status === 'idle' &&
+            state.players.find((player) => player.id === playerIds[2])?.teamScore === winnerBefore + 50,
+          `${topic} award and reveal`,
+        )
+      } else {
+        host.emit('host:emoji-award')
+        await waitFor(
+          () => state.emojiGang.status === 'reveal' && state.buzzer.status === 'idle',
+          `${topic} reveal ${index + 1}`,
+        )
+      }
+      host.emit(index === 1 ? 'host:emoji-scoreboard' : 'host:emoji-next')
     }
     await waitFor(() => state.emojiGang.status === 'scoreboard', `${topic} scoreboard`)
     host.emit('host:emoji-finish')
     await waitFor(() => state.emojiGang.status === 'idle', `${topic} finish`)
   }
 
-  await playEmoji('films', ['Titanic', 'Harry Potter'])
+  await playEmoji('films')
 
   host.emit('host:street-start')
   for (let index = 0; index < 10; index += 1) {
@@ -396,7 +451,7 @@ try {
   await waitFor(() => state.streetScramble.completed, 'street finish')
   passed('Street Scramble')
 
-  await playEmoji('places', ['Paris', 'Miami'])
+  await playEmoji('places')
 
   host.emit('host:price-start')
   for (let index = 0; index < 6; index += 1) {
@@ -457,7 +512,7 @@ try {
   await waitFor(() => state.barOuPasBar.completed, 'bar finish')
   passed('Bar ou pas Bar')
 
-  await playEmoji('people', ['Albert Einstein', 'Michael Jackson'])
+  await playEmoji('people')
 
   host.emit('host:wanted-start')
   for (let index = 0; index < 8; index += 1) {
@@ -534,7 +589,7 @@ try {
   )
   passed('Vice Focus buzz, judging, and privacy')
 
-  await playEmoji('songs', ['Blinding Lights', 'Umbrella'])
+  await playEmoji('songs')
 
   host.emit('host:heist-start')
   for (let turnIndex = 0; turnIndex < 4; turnIndex += 1) {
@@ -606,7 +661,7 @@ try {
   )
   passed('The Heist secrecy and reconnection')
 
-  await playEmoji('memes', ['This Is Fine', 'Distracted Boyfriend'])
+  await playEmoji('memes')
   passed('all Emoji Gang intermissions')
 
   const fmAnswers = [

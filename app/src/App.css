@@ -2277,6 +2277,17 @@
 .buzzer-main-button svg { width: 72px; height: 72px; }
 .buzzer-main-button strong { font-size: 1.3rem; letter-spacing: .08em; }
 .buzzer-status-icon { width: 76px; height: 76px; margin: 10px auto; color: var(--gold); }
+.emoji-buzzer-actions { display: grid; gap: 8px; }
+.emoji-buzzer-actions button { width: 100%; }
+.emoji-buzzer-wait { display: grid; justify-items: center; gap: 8px; margin: 14px 0; text-align: center; }
+.emoji-buzzer-wait svg { width: 54px; height: 54px; color: var(--gold); }
+.emoji-buzzer-wait strong { font-size: 1.05rem; }
+.emoji-buzzer-wait span { color: #aebbd0; font-size: .82rem; }
+.emoji-buzzed-player { display: grid; justify-items: center; gap: 5px; margin: 8px auto; text-align: center; }
+.emoji-buzzed-player .player-avatar { width: 82px; }
+.emoji-buzzed-player > span { color: var(--gold); font-size: .7rem; font-weight: 1000; letter-spacing: .16em; }
+.emoji-buzzed-player > strong { font-size: clamp(2rem, 4vw, 4rem); text-transform: uppercase; }
+.emoji-buzzed-player > p { margin: 0; color: #dce5f4; }
 @keyframes buzzer-pulse { from { transform: scale(.35); opacity: .9; } to { transform: scale(1.35); opacity: 0; } }
 
 .not-found {

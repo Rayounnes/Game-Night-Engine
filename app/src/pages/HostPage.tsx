@@ -210,21 +210,24 @@ export function HostPage() {
         <article className="host-panel buzzer-control-panel">
           <div className="panel-title-row">
             <h2>Buzzer libre</h2>
-            <span>{buzzer.status === 'idle' ? 'Prêt' : buzzer.status === 'open' ? 'Ouvert' : buzzer.status === 'buzzed' ? 'Buzz reçu' : 'Bonne réponse'}</span>
+            <span>{buzzer.context === 'emoji' ? 'Emoji Gang' : buzzer.status === 'idle' ? 'Prêt' : buzzer.status === 'open' ? 'Ouvert' : buzzer.status === 'buzzed' ? 'Buzz reçu' : 'Bonne réponse'}</span>
           </div>
-          {buzzer.status === 'idle' && (
+          {buzzer.context === 'emoji' && (
+            <p className="host-note">Le buzzer est contrôlé depuis la carte Emoji Gang.</p>
+          )}
+          {buzzer.context !== 'emoji' && buzzer.status === 'idle' && (
             <>
               <p className="host-note">Pose ta question, puis active tous les téléphones. Bonne réponse : {buzzer.points} points.</p>
               <button className="primary-button host-main-action" disabled={!canOpenBuzzer} onClick={() => socket.emit('host:buzzer-open')} type="button">Activer les buzzers</button>
             </>
           )}
-          {buzzer.status === 'open' && (
+          {buzzer.context !== 'emoji' && buzzer.status === 'open' && (
             <>
               <p className="host-note">Buzzers ouverts. {buzzer.lockedPlayerIds.length} joueur{buzzer.lockedPlayerIds.length === 1 ? '' : 's'} bloqué{buzzer.lockedPlayerIds.length === 1 ? '' : 's'}.</p>
               <button className="secondary-button host-main-action" onClick={() => socket.emit('host:buzzer-close')} type="button">Fermer les buzzers</button>
             </>
           )}
-          {buzzer.status === 'buzzed' && (
+          {buzzer.context !== 'emoji' && buzzer.status === 'buzzed' && (
             <>
               <div className="host-question-summary">
                 <span>PREMIER BUZZ</span>
@@ -237,7 +240,7 @@ export function HostPage() {
               </div>
             </>
           )}
-          {buzzer.status === 'correct' && (
+          {buzzer.context !== 'emoji' && buzzer.status === 'correct' && (
             <>
               <p className="host-note">{buzzerPlayer?.nickname} gagne {buzzer.pointsAwarded} points.</p>
               <div className="heist-host-actions">
@@ -315,7 +318,8 @@ export function HostPage() {
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.emoji}</h2>
             <span>
-              {emojiGang.status === 'transition' || emojiGang.status === 'clue'
+              {emojiGang.status === 'transition' ||
+                (emojiGang.status === 'clue' && buzzer.context === 'emoji' && buzzer.status === 'open')
                 ? `${emojiSeconds}s`
                 : emojiGangLabel(emojiGang.status)}
             </span>
@@ -326,7 +330,7 @@ export function HostPage() {
             state.showFlow.currentSegment === `emoji-${emojiGang.topic}` &&
             !emojiGang.playedTopics.includes(emojiGang.topic) && (
             <>
-              <p className="host-note">{emojiGang.instruction} Chaque bonne réponse rapporte jusqu'à 50 points.</p>
+              <p className="host-note">Les joueurs buzzent, puis répondent à voix haute. +{emojiGang.awardPoints} si correct, −{emojiGang.deductPoints} si pénalisé.</p>
               <button
                 className="primary-button host-main-action"
                 disabled={connectedPlayers !== 8 || buzzer.status !== 'idle'}
@@ -350,13 +354,32 @@ export function HostPage() {
             <>
               <div className="host-question-summary">
                 <span>{emojiGang.itemLabel.toUpperCase()} {emojiGang.clueIndex + 1}/{emojiGang.totalClues}</span>
-                <strong>{emojiGang.status === 'reveal' ? emojiGang.revealedAnswer : 'Indice affiché'}</strong>
-                <small>{emojiGang.answerCount}/{state.players.length} réponses</small>
+                <strong>{emojiGang.status === 'reveal'
+                  ? emojiGang.revealedAnswer
+                  : buzzer.context === 'emoji' && buzzer.status === 'buzzed'
+                    ? `${buzzerPlayer?.nickname ?? 'Joueur'} a buzzé`
+                    : buzzer.context === 'emoji' && buzzer.status === 'open'
+                      ? 'Buzzers ouverts'
+                      : 'Indice affiché'}</strong>
+                <small>{emojiGang.answerCount} tentative{emojiGang.answerCount === 1 ? '' : 's'} terminée{emojiGang.answerCount === 1 ? '' : 's'}</small>
               </div>
               {emojiGang.status === 'clue' ? (
-                <button className="danger-button host-main-action" onClick={() => socket.emit('host:emoji-reveal')} type="button">
-                  Révéler maintenant
-                </button>
+                <>
+                  {buzzer.status === 'idle' && (
+                    <button className="primary-button host-main-action" onClick={() => socket.emit('host:emoji-open-buzzer')} type="button">Activer les buzzers</button>
+                  )}
+                  {buzzer.context === 'emoji' && buzzer.status === 'open' && (
+                    <p className="host-note">Les joueurs peuvent buzzer maintenant.</p>
+                  )}
+                  {buzzer.context === 'emoji' && buzzer.status === 'buzzed' && (
+                    <div className="emoji-buzzer-actions">
+                      <button className="primary-button" onClick={() => socket.emit('host:emoji-award')} type="button">Bonne réponse · +{emojiGang.awardPoints}</button>
+                      <button className="danger-button" onClick={() => socket.emit('host:emoji-deduct')} type="button">Mauvaise réponse · −{emojiGang.deductPoints}</button>
+                      <button className="secondary-button" onClick={() => socket.emit('host:emoji-retry')} type="button">Rouvrir sans pénalité</button>
+                    </div>
+                  )}
+                  <button className="secondary-button host-main-action" onClick={() => socket.emit('host:emoji-reveal')} type="button">Révéler la réponse</button>
+                </>
               ) : finalEmojiClue ? (
                 <button className="primary-button host-main-action" onClick={() => socket.emit('host:emoji-scoreboard')} type="button">
                   Afficher les scores

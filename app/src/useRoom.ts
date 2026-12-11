@@ -60,6 +60,7 @@ const emptyState: RoomState = {
   players: [],
   buzzer: {
     status: 'idle',
+    context: null,
     runId: null,
     buzzedPlayerId: null,
     winnerPlayerId: null,
@@ -98,6 +99,8 @@ const emptyState: RoomState = {
     clue: null,
     startedAt: null,
     durationMs: 20_000,
+    awardPoints: 50,
+    deductPoints: 25,
     answerCount: 0,
     revealedAnswer: null,
     results: [],

@@ -420,6 +420,10 @@ hostIo.on('connection', (socket) => {
   socket.on('host:quiz-form-teams', formTeams)
   socket.on('host:quiz-reset', resetQuiz)
   socket.on('host:emoji-start', (topic: unknown) => startEmojiGang(topic))
+  socket.on('host:emoji-open-buzzer', openEmojiGangBuzzer)
+  socket.on('host:emoji-award', () => resolveEmojiGangBuzz('award'))
+  socket.on('host:emoji-deduct', () => resolveEmojiGangBuzz('deduct'))
+  socket.on('host:emoji-retry', () => resolveEmojiGangBuzz('retry'))
   socket.on('host:emoji-reveal', revealEmojiGang)
   socket.on('host:emoji-next', nextEmojiGangClue)
   socket.on('host:emoji-scoreboard', showEmojiGangScoreboard)
@@ -616,6 +620,7 @@ registerPlayerSocket(simulatorIo)
 function createEmptyBuzzerState(): RoomState['buzzer'] {
   return {
     status: 'idle',
+    context: null,
     runId: null,
     buzzedPlayerId: null,
     winnerPlayerId: null,
@@ -643,6 +648,7 @@ function openBuzzer() {
   state.buzzer = {
     ...createEmptyBuzzerState(),
     status: 'open',
+    context: 'free',
     runId: randomUUID(),
   }
   updateState()
@@ -661,12 +667,15 @@ function recordBuzzer(playerId: string | undefined): BuzzerBuzzResult {
   }
   state.buzzer.status = 'buzzed'
   state.buzzer.buzzedPlayerId = player.id
+  if (state.buzzer.context === 'emoji') clearEmojiGangTimer()
   updateState()
   return { ok: true }
 }
 
 function resolveBuzzerWrong() {
-  if (state.buzzer.status !== 'buzzed' || !state.buzzer.buzzedPlayerId) return
+  if (state.buzzer.context !== 'free' ||
+    state.buzzer.status !== 'buzzed' ||
+    !state.buzzer.buzzedPlayerId) return
   const playerId = state.buzzer.buzzedPlayerId
   if (!state.buzzer.lockedPlayerIds.includes(playerId)) {
     state.buzzer.lockedPlayerIds = [...state.buzzer.lockedPlayerIds, playerId]
@@ -681,7 +690,9 @@ function resolveBuzzerWrong() {
 }
 
 function resolveBuzzerCorrect() {
-  if (state.buzzer.status !== 'buzzed' || !state.buzzer.buzzedPlayerId) return
+  if (state.buzzer.context !== 'free' ||
+    state.buzzer.status !== 'buzzed' ||
+    !state.buzzer.buzzedPlayerId) return
   const player = state.players.find(
     (candidate) => candidate.id === state.buzzer.buzzedPlayerId,
   )
@@ -696,6 +707,7 @@ function resolveBuzzerCorrect() {
 }
 
 function closeBuzzer() {
+  if (state.buzzer.context !== 'free') return
   state.buzzer = createEmptyBuzzerState()
   updateState()
 }
@@ -940,6 +952,8 @@ function createEmptyEmojiGangState(
     clue: null,
     startedAt: null,
     durationMs: emojiGangDurationMs,
+    awardPoints: showConfig.games.emoji.scoring.award,
+    deductPoints: showConfig.games.emoji.scoring.deduct,
     answerCount: 0,
     revealedAnswer: null,
     results: [],
@@ -988,6 +1002,8 @@ function startEmojiGang(topicId: unknown) {
     clue: null,
     startedAt: Date.now(),
     durationMs: emojiGangTransitionMs,
+    awardPoints: showConfig.games.emoji.scoring.award,
+    deductPoints: showConfig.games.emoji.scoring.deduct,
     answerCount: 0,
     revealedAnswer: null,
     results: [],
@@ -1003,64 +1019,92 @@ function openEmojiGangClue(index: number) {
 
   clearEmojiGangTimer()
   currentEmojiAnswers.clear()
+  state.buzzer = createEmptyBuzzerState()
   state.emojiGang = {
     ...state.emojiGang,
     status: 'clue',
     clueIndex: index,
     clue: toPublicEmojiGangClue(clue),
-    startedAt: Date.now(),
+    startedAt: null,
     durationMs: emojiGangDurationMs,
+    awardPoints: showConfig.games.emoji.scoring.award,
+    deductPoints: showConfig.games.emoji.scoring.deduct,
     answerCount: 0,
     revealedAnswer: null,
     results: [],
   }
   updateState()
+}
+
+function openEmojiGangBuzzer() {
+  if (state.emojiGang.status !== 'clue' || !state.emojiGang.clue) return
+  if (state.buzzer.status !== 'idle') return
+  state.buzzer = {
+    ...createEmptyBuzzerState(),
+    status: 'open',
+    context: 'emoji',
+    runId: randomUUID(),
+  }
+  state.emojiGang.startedAt = Date.now()
+  updateState()
   emojiGangTimer = setTimeout(revealEmojiGang, emojiGangDurationMs)
 }
 
 function recordEmojiGangAnswer(
-  playerId: string | undefined,
-  rawAnswer: unknown,
+  _playerId: string | undefined,
+  _rawAnswer: unknown,
 ): EmojiAnswerResult {
-  const player = playerId
-    ? state.players.find((candidate) => candidate.id === playerId)
-    : undefined
-  if (!player || !player.team) return { ok: false, error: 'Joueur inconnu.' }
-  if (typeof rawAnswer !== 'string') return { ok: false, error: 'Réponse invalide.' }
+  return { ok: false, error: 'Utilise le buzzer pour répondre.' }
+}
 
-  const answer = rawAnswer.trim()
-  if (answer.length < 1 || answer.length > 60) {
-    return { ok: false, error: 'Entre une réponse de 1 à 60 caractères.' }
-  }
-  if (!normalizeAnswer(answer)) {
-    return { ok: false, error: 'Entre au moins une lettre ou un chiffre.' }
-  }
+function resolveEmojiGangBuzz(action: 'award' | 'deduct' | 'retry') {
+  if (state.emojiGang.status !== 'clue' ||
+    state.buzzer.context !== 'emoji' ||
+    state.buzzer.status !== 'buzzed' ||
+    !state.buzzer.buzzedPlayerId) return
+  const player = state.players.find(
+    (candidate) => candidate.id === state.buzzer.buzzedPlayerId,
+  )
+  if (!player?.team) return
 
-  const existingAnswer = currentEmojiAnswers.get(player.id)
-  if (state.emojiGang.clue && existingAnswer) {
-    return { ok: true, answer: existingAnswer.answer }
-  }
-  if (
-    state.emojiGang.status !== 'clue' ||
-    !state.emojiGang.clue ||
-    !state.emojiGang.startedAt
-  ) {
-    return { ok: false, error: 'Aucun indice actif.' }
-  }
-
-  const responseMs = Date.now() - state.emojiGang.startedAt
-  if (responseMs > state.emojiGang.durationMs) {
-    return { ok: false, error: 'Le temps est écoulé.' }
+  if (action === 'award') {
+    const points = showConfig.games.emoji.scoring.award
+    player.teamScore += points
+    state.emojiGang.results = [
+      ...state.emojiGang.results,
+      { playerId: player.id, points },
+    ]
+    state.emojiGang.answerCount += 1
+    revealEmojiGang()
+    return
   }
 
-  currentEmojiAnswers.set(player.id, {
-    answer,
-    responseMs: Math.max(0, responseMs),
-  })
-  state.emojiGang.answerCount = currentEmojiAnswers.size
+  if (action === 'deduct') {
+    const points = showConfig.games.emoji.scoring.deduct
+    player.teamScore -= points
+    state.emojiGang.results = [
+      ...state.emojiGang.results,
+      { playerId: player.id, points: -points },
+    ]
+  }
+  if (!state.buzzer.lockedPlayerIds.includes(player.id)) {
+    state.buzzer.lockedPlayerIds = [...state.buzzer.lockedPlayerIds, player.id]
+  }
+  state.emojiGang.answerCount = state.buzzer.lockedPlayerIds.length
+  const eligiblePlayers = state.players.filter(
+    (candidate) => candidate.connected &&
+      !state.buzzer.lockedPlayerIds.includes(candidate.id),
+  )
+  if (eligiblePlayers.length === 0) {
+    revealEmojiGang()
+    return
+  }
+  clearEmojiGangTimer()
+  state.buzzer.status = 'open'
+  state.buzzer.buzzedPlayerId = null
+  state.emojiGang.startedAt = Date.now()
   updateState()
-  maybeRevealEmojiGangWhenEveryoneAnswered()
-  return { ok: true, answer }
+  emojiGangTimer = setTimeout(revealEmojiGang, emojiGangDurationMs)
 }
 
 function revealEmojiGang() {
@@ -1070,28 +1114,10 @@ function revealEmojiGang() {
   if (!clue) return
 
   clearEmojiGangTimer()
-  const acceptedAnswers = acceptedAnswerSet(clue.acceptedAnswers, clue.answer)
-  const results = state.players.map((player) => {
-    const submitted = currentEmojiAnswers.get(player.id)
-    if (!submitted || !acceptedAnswers.has(normalizeAnswer(submitted.answer))) {
-      return { playerId: player.id, points: 0 }
-    }
-
-    const remainingRatio = Math.max(
-      0,
-      1 - submitted.responseMs / state.emojiGang.durationMs,
-    )
-    const points = showConfig.games.emoji.scoring.base +
-      Math.round(showConfig.games.emoji.scoring.speedBonus * remainingRatio)
-    player.teamScore += points
-    return { playerId: player.id, points }
-  })
-
+  state.buzzer = createEmptyBuzzerState()
   state.emojiGang.status = 'reveal'
   state.emojiGang.startedAt = null
-  state.emojiGang.answerCount = currentEmojiAnswers.size
   state.emojiGang.revealedAnswer = clue.answer
-  state.emojiGang.results = results
   updateState()
 }
 
@@ -1130,16 +1156,6 @@ function finishEmojiGang() {
   advanceShowFlow(`emoji-${completedTopic}` as SegmentId)
   state.showView = 'teams'
   updateState()
-}
-
-function maybeRevealEmojiGangWhenEveryoneAnswered() {
-  if (state.emojiGang.status !== 'clue') return
-  if (
-    state.players.length === 8 &&
-    state.players.every((player) => currentEmojiAnswers.has(player.id))
-  ) {
-    revealEmojiGang()
-  }
 }
 
 function getCurrentEmojiAnswer(playerId: string) {

@@ -21,7 +21,7 @@ const segmentLabels: Record<string, string> = {
 
 const ruleCards = [
   { key: 'quiz', scoreFields: ['base', 'speedBonus'] },
-  { key: 'emoji', scoreFields: ['base', 'speedBonus'], transition: true },
+  { key: 'emoji', scoreFields: ['award', 'deduct'], transition: true },
   { key: 'street', scoreFields: ['base', 'speedBonus'], transition: true },
   { key: 'price', scoreFields: ['exact', 'first', 'second'], transition: true },
   { key: 'bar', scoreFields: ['base', 'speedBonus'], transition: true },
@@ -74,6 +74,8 @@ const priceIconLabels: Record<string, string> = {
 const scoreLabels: Record<string, string> = {
   base: 'Points de base',
   speedBonus: 'Bonus de vitesse',
+  award: 'Bonne réponse',
+  deduct: 'Mauvaise réponse',
   exact: 'Prix exact',
   first: 'Meilleur prix',
   second: 'Deuxième prix',
@@ -905,7 +907,6 @@ export function AdminPage() {
                 <div className="admin-topic-fields">
                   <label><span>Nom du thème</span><input maxLength={60} value={topic.label} onChange={(event) => updateEmojiTopic(topicId, 'label', event.target.value)} /></label>
                   <label><span>Question</span><input maxLength={200} value={topic.prompt} onChange={(event) => updateEmojiTopic(topicId, 'prompt', event.target.value)} /></label>
-                  <label><span>Texte du champ</span><input maxLength={100} value={topic.placeholder} onChange={(event) => updateEmojiTopic(topicId, 'placeholder', event.target.value)} /></label>
                   <label><span>Règle téléphone</span><input maxLength={240} value={topic.instruction} onChange={(event) => updateEmojiTopic(topicId, 'instruction', event.target.value)} /></label>
                   <label><span>Règle télévision</span><input maxLength={240} value={topic.tvPrompt} onChange={(event) => updateEmojiTopic(topicId, 'tvPrompt', event.target.value)} /></label>
                 </div>
@@ -922,7 +923,6 @@ export function AdminPage() {
                         </div>
                       </div>
                       <label className="admin-answer-field"><span>Réponse affichée</span><input maxLength={200} value={clue.answer} onChange={(event) => updateEmojiClue(topicId, clueIndex, 'answer', event.target.value)} /></label>
-                      <label className="admin-answer-field"><span>Réponses acceptées, une par ligne</span><textarea defaultValue={clue.acceptedAnswers.join('\n')} onBlur={(event) => updateEmojiClue(topicId, clueIndex, 'acceptedAnswers', parseAnswerLines(event.target.value))} /></label>
                       <fieldset className="admin-icon-picker">
                         <legend>Icônes affichées</legend>
                         <div>

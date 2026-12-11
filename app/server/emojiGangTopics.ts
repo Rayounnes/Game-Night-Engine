@@ -31,8 +31,8 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
     itemsLabel: 'films',
     prompt: 'Quel est ce film ?',
     placeholder: 'Titre du film',
-    instruction: 'Deux films. Vingt secondes. Tape le titre.',
-    tvPrompt: 'Tape le titre sur ton téléphone.',
+    instruction: 'Deux films. Buzze, puis réponds à voix haute.',
+    tvPrompt: 'Buzze sur ton téléphone.',
     nextGame: 'Street Scramble',
     clues: [
       {
@@ -64,8 +64,8 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
     itemsLabel: 'lieux',
     prompt: 'Quel est ce lieu ?',
     placeholder: 'Nom du lieu',
-    instruction: 'Deux lieux. Vingt secondes. Tape le nom.',
-    tvPrompt: 'Tape le lieu sur ton téléphone.',
+    instruction: 'Deux lieux. Buzze, puis réponds à voix haute.',
+    tvPrompt: 'Buzze sur ton téléphone.',
     nextGame: 'Vice Price',
     clues: [
       {
@@ -92,8 +92,8 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
     itemsLabel: 'personnes',
     prompt: 'Qui est cette personne ?',
     placeholder: 'Nom de la personne',
-    instruction: 'Deux personnes. Vingt secondes. Tape le nom.',
-    tvPrompt: 'Tape le nom sur ton téléphone.',
+    instruction: 'Deux personnes. Buzze, puis réponds à voix haute.',
+    tvPrompt: 'Buzze sur ton téléphone.',
     nextGame: 'Most Wanted',
     clues: [
       {
@@ -120,8 +120,8 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
     itemsLabel: 'chansons',
     prompt: 'Quelle est cette chanson ?',
     placeholder: 'Titre de la chanson',
-    instruction: 'Deux chansons. Vingt secondes. Tape le titre.',
-    tvPrompt: 'Tape le titre sur ton téléphone.',
+    instruction: 'Deux chansons. Buzze, puis réponds à voix haute.',
+    tvPrompt: 'Buzze sur ton téléphone.',
     nextGame: 'The Heist',
     clues: [
       {
@@ -148,8 +148,8 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
     itemsLabel: 'mèmes',
     prompt: 'Quel est ce mème ?',
     placeholder: 'Nom du mème',
-    instruction: 'Deux mèmes. Vingt secondes. Tape le nom.',
-    tvPrompt: 'Tape le nom du mème sur ton téléphone.',
+    instruction: 'Deux mèmes. Buzze, puis réponds à voix haute.',
+    tvPrompt: 'Buzze sur ton téléphone.',
     nextGame: 'Vice FM',
     clues: [
       {

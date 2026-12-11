@@ -13,6 +13,7 @@ export type AvatarId = (typeof AVATARS)[number]['id']
 export type TeamId = 'pink' | 'cyan' | null
 export type ShowView = 'lobby' | 'teams' | 'game'
 export type BuzzerStatus = 'idle' | 'open' | 'buzzed' | 'correct'
+export type BuzzerContext = 'free' | 'emoji' | null
 export type QuizStatus = 'idle' | 'question' | 'reveal' | 'leaderboard' | 'teams'
 export type EmojiGangStatus = 'idle' | 'transition' | 'clue' | 'reveal' | 'scoreboard'
 export type EmojiGangTopicId = 'films' | 'places' | 'people' | 'songs' | 'memes'
@@ -103,6 +104,7 @@ export type Player = {
 
 export type BuzzerState = {
   status: BuzzerStatus
+  context: BuzzerContext
   runId: string | null
   buzzedPlayerId: string | null
   winnerPlayerId: string | null
@@ -159,6 +161,8 @@ export type EmojiGangState = {
   clue: PublicEmojiGangClue | null
   startedAt: number | null
   durationMs: number
+  awardPoints: number
+  deductPoints: number
   answerCount: number
   revealedAnswer: string | null
   results: EmojiGangResult[]

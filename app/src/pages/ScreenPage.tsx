@@ -96,7 +96,7 @@ export function ScreenPage() {
         )}
       </AnimatePresence>
       <AnimatePresence>
-        {state.buzzer.status !== 'idle' && <BuzzerScreenOverlay state={state} />}
+        {state.buzzer.status !== 'idle' && state.buzzer.context === 'free' && <BuzzerScreenOverlay state={state} />}
       </AnimatePresence>
     </main>
   )
@@ -1310,22 +1310,27 @@ function CityTransitionScreen({ state }: { state: RoomState }) {
 function EmojiGangScreen({ state }: { state: RoomState }) {
   const emojiGang = state.emojiGang
   const isClue = emojiGang.status === 'clue'
+  const buzzerOpen = state.buzzer.context === 'emoji' && state.buzzer.status === 'open'
+  const buzzedPlayer = state.players.find(
+    (player) => player.id === state.buzzer.buzzedPlayerId,
+  )
   const remainingMs = useCountdown(
     emojiGang.startedAt,
     emojiGang.durationMs,
-    isClue,
+    isClue && buzzerOpen,
     state.serverNow,
   )
   const seconds = Math.ceil(remainingMs / 1000)
   const progress = emojiGang.durationMs ? remainingMs / emojiGang.durationMs : 0
-  const correctResults = emojiGang.results
+  const scoringResults = emojiGang.results
+  const correctResults = scoringResults
     .filter((result) => result.points > 0)
     .sort((left, right) => right.points - left.points)
-  const viceGain = correctResults.reduce((total, result) => {
+  const viceGain = scoringResults.reduce((total, result) => {
     const player = state.players.find((candidate) => candidate.id === result.playerId)
     return player?.team === 'pink' ? total + result.points : total
   }, 0)
-  const cityGain = correctResults.reduce((total, result) => {
+  const cityGain = scoringResults.reduce((total, result) => {
     const player = state.players.find((candidate) => candidate.id === result.playerId)
     return player?.team === 'cyan' ? total + result.points : total
   }, 0)
@@ -1348,7 +1353,7 @@ function EmojiGangScreen({ state }: { state: RoomState }) {
           className={`tv-timer ${emojiGang.status === 'reveal' ? 'timer-reveal' : ''}`}
           style={{ '--timer-progress': progress } as CSSProperties}
         >
-          {emojiGang.status === 'reveal' ? '✓' : seconds}
+          {emojiGang.status === 'reveal' ? '✓' : buzzerOpen ? seconds : <BellRing aria-hidden="true" />}
         </div>
       </div>
 
@@ -1359,8 +1364,8 @@ function EmojiGangScreen({ state }: { state: RoomState }) {
           <span>LA RÉPONSE</span>
           <h1>{emojiGang.revealedAnswer}</h1>
           <div className="emoji-team-gains">
-            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>+{viceGain}</strong></div>
-            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>+{cityGain}</strong></div>
+            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>{viceGain >= 0 ? '+' : ''}{viceGain}</strong></div>
+            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>{cityGain >= 0 ? '+' : ''}{cityGain}</strong></div>
           </div>
           <div className="emoji-winners">
             {correctResults.length === 0 && <p>Aucune bonne réponse.</p>}
@@ -1376,12 +1381,19 @@ function EmojiGangScreen({ state }: { state: RoomState }) {
             })}
           </div>
         </div>
+      ) : state.buzzer.context === 'emoji' && state.buzzer.status === 'buzzed' ? (
+        <div className="emoji-buzzed-player">
+          {buzzedPlayer && <PlayerAvatar avatar={buzzedPlayer.avatar} size="medium" />}
+          <span>PREMIER BUZZ</span>
+          <strong>{buzzedPlayer?.nickname}</strong>
+          <p>Donne ta réponse à voix haute.</p>
+        </div>
       ) : (
-        <div className="emoji-instruction">{emojiGang.tvPrompt}</div>
+        <div className="emoji-instruction">{buzzerOpen ? 'Buzze sur ton téléphone.' : 'Le host va ouvrir les buzzers.'}</div>
       )}
 
       <div className="answer-meter">
-        <span>RÉPONSES</span>
+        <span>TENTATIVES</span>
         <div><i style={{ width: `${state.players.length ? (emojiGang.answerCount / state.players.length) * 100 : 0}%` }} /></div>
         <strong>{emojiGang.answerCount}/{state.players.length}</strong>
       </div>
