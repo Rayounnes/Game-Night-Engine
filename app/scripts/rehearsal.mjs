@@ -84,7 +84,14 @@ try {
   if (!loadedConfig.ok) throw new Error('Admin config load failed')
   const editedConfig = structuredClone(loadedConfig.config)
   editedConfig.teams.pink.name = 'TEST VICE'
+  editedConfig.games.quiz.name = 'BRAIN BATTLE'
   editedConfig.games.quiz.durationMs = 21_000
+  editedConfig.games.quiz.questions.push({
+    id: 'rehearsal-added-question',
+    prompt: 'Question ajoutée pendant la répétition ?',
+    options: ['A', 'B', 'C', 'D'],
+    correctIndex: 0,
+  })
   const streetIndex = editedConfig.sequence.indexOf('street')
   const priceIndex = editedConfig.sequence.indexOf('price')
   ;[editedConfig.sequence[streetIndex], editedConfig.sequence[priceIndex]] = [
@@ -97,7 +104,10 @@ try {
   })
   if (!savedConfig.ok) throw new Error(`Admin config save failed: ${savedConfig.errors.join(' ')}`)
   await waitFor(
-    () => state.settings.teams.pink.name === 'TEST VICE' && state.quiz.durationMs === 21_000,
+    () => state.settings.teams.pink.name === 'TEST VICE' &&
+      state.settings.gameNames.quiz === 'BRAIN BATTLE' &&
+      state.quiz.durationMs === 21_000 &&
+      state.quiz.totalQuestions === 13,
     'admin config applied',
   )
   if (state.settings.sequence.indexOf('price') > state.settings.sequence.indexOf('street')) {
@@ -110,7 +120,10 @@ try {
   )
   if (!resetConfig.ok) throw new Error('Admin config reset failed')
   await waitFor(
-    () => state.settings.teams.pink.name === 'VICE' && state.quiz.durationMs === 20_000,
+    () => state.settings.teams.pink.name === 'VICE' &&
+      state.settings.gameNames.quiz === 'Vice Quiz' &&
+      state.quiz.durationMs === 20_000 &&
+      state.quiz.totalQuestions === 12,
     'admin config reset applied',
   )
   passed('admin save, validation, order, and reset')

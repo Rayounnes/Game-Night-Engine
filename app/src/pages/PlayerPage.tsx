@@ -889,7 +889,7 @@ function ViceFmTransitionPhone({
       <PhoneTopbar connected={connected} label="GRANDE FINALE" />
       <motion.section className="waiting-card glass-panel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
         <Radio size={62} aria-hidden="true" />
-        <p className="eyebrow">VICE FM</p>
+        <p className="eyebrow">{state.settings.gameNames.fm.toUpperCase()}</p>
         <h1>Monte<br />le son.</h1>
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
         <p className="waiting-message">Dix pistes. La finale vaut double.</p>
@@ -958,7 +958,7 @@ function ViceFmRoundPhone({
           {fm.status === 'reveal' ? <Check aria-hidden="true" /> : Math.ceil(remainingMs / 1000)}
         </div>
         <Headphones size={58} aria-hidden="true" />
-        <p className="eyebrow">VICE FM · {fm.round?.modeLabel.toUpperCase()}</p>
+        <p className="eyebrow">{state.settings.gameNames.fm.toUpperCase()} · {fm.round?.modeLabel.toUpperCase()}</p>
         {fm.round?.multiplier === 2 && <span className="fm-phone-double">POINTS ×2</span>}
         <h1>
           {fm.status === 'reveal'
@@ -1024,7 +1024,7 @@ function ViceFmScoreboardPhone({
   return (
     <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
       <MiamiBackdrop />
-      <PhoneTopbar connected={connected} label="VICE FM TERMINÉ" />
+      <PhoneTopbar connected={connected} label={`${state.settings.gameNames.fm.toUpperCase()} TERMINÉ`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={58} aria-hidden="true" />
         <p className="eyebrow">SCORES FINAUX</p>
@@ -1087,7 +1087,7 @@ function TheHeistTransitionPhone({
       <PhoneTopbar connected={connected} label="PROCHAIN JEU" />
       <motion.section className="waiting-card glass-panel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
         <LockKeyhole size={62} aria-hidden="true" />
-        <p className="eyebrow">THE HEIST</p>
+        <p className="eyebrow">{state.settings.gameNames.heist.toUpperCase()}</p>
         <h1>Ouvre<br />le coffre.</h1>
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
         <p className="waiting-message">Décris. Devine. Vole les points.</p>
@@ -1117,7 +1117,7 @@ function TheHeistSetupPhone({
       <PhoneTopbar connected={connected} label={`MANCHE ${heist.turnIndex + 1}/${heist.totalTurns}`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         {isClueGiver ? <KeyRound size={62} aria-hidden="true" /> : <LockKeyhole size={62} aria-hidden="true" />}
-        <p className="eyebrow">THE HEIST</p>
+        <p className="eyebrow">{state.settings.gameNames.heist.toUpperCase()}</p>
         <h1>
           {isClueGiver
             ? 'Tu es le guide'
@@ -1165,7 +1165,7 @@ function TheHeistTurnPhone({
       <PhoneTopbar connected={connected} label={`MOT ${heist.wordIndex + 1}/${heist.wordsPerTurn}`} />
       <motion.section className="waiting-card heist-phone-card glass-panel" initial={{ opacity: 0, y: 22 }} animate={{ opacity: 1, y: 0 }}>
         <div className="phone-timer" role="timer">{Math.ceil(remainingMs / 1000)}</div>
-        <p className="eyebrow">THE HEIST</p>
+        <p className="eyebrow">{state.settings.gameNames.heist.toUpperCase()}</p>
         {isClueGiver ? (
           <>
             <span className="heist-phone-role">MOT SECRET</span>
@@ -1241,7 +1241,7 @@ function TheHeistScoreboardPhone({
   return (
     <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
       <MiamiBackdrop />
-      <PhoneTopbar connected={connected} label="THE HEIST TERMINÉ" />
+      <PhoneTopbar connected={connected} label={`${state.settings.gameNames.heist.toUpperCase()} TERMINÉ`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={58} aria-hidden="true" />
         <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
@@ -1275,7 +1275,7 @@ function MostWantedTransitionPhone({
       <PhoneTopbar connected={connected} label="PROCHAIN JEU" />
       <motion.section className="waiting-card glass-panel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
         <ScanFace size={62} aria-hidden="true" />
-        <p className="eyebrow">MOST WANTED</p>
+        <p className="eyebrow">{state.settings.gameNames.wanted.toUpperCase()}</p>
         <h1>Trouve<br />la cible.</h1>
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
         <p className="waiting-message">Une photo modifiée.<br />Tape le vrai nom.</p>
@@ -1343,7 +1343,7 @@ function MostWantedPhone({
         >
           {wanted.status === 'reveal' ? <Check aria-hidden="true" /> : Math.ceil(remainingMs / 1000)}
         </div>
-        <p className="eyebrow">MOST WANTED</p>
+        <p className="eyebrow">{state.settings.gameNames.wanted.toUpperCase()}</p>
         <img
           alt={wanted.status === 'reveal' ? (wanted.revealedAnswer ?? 'Portrait original') : 'Portrait modifié à identifier'}
           className="wanted-phone-photo"
@@ -1408,7 +1408,7 @@ function MostWantedScoreboardPhone({
   return (
     <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
       <MiamiBackdrop />
-      <PhoneTopbar connected={connected} label="MOST WANTED TERMINÉ" />
+      <PhoneTopbar connected={connected} label={`${state.settings.gameNames.wanted.toUpperCase()} TERMINÉ`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={58} aria-hidden="true" />
         <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
@@ -1442,7 +1442,7 @@ function VicePriceTransitionPhone({
       <PhoneTopbar connected={connected} label="PROCHAIN JEU" />
       <motion.section className="waiting-card glass-panel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
         <Coins size={62} aria-hidden="true" />
-        <p className="eyebrow">VICE PRICE</p>
+        <p className="eyebrow">{state.settings.gameNames.price.toUpperCase()}</p>
         <h1>Le juste<br />prix.</h1>
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
         <p className="waiting-message">Ne dépasse pas le vrai prix.<br />Le plus proche gagne.</p>
@@ -1523,7 +1523,7 @@ function VicePricePhone({
           {price.status === 'reveal' ? <Check aria-hidden="true" /> : Math.ceil(remainingMs / 1000)}
         </div>
         {price.round && <VicePriceIcon icon={price.round.icon} />}
-        <p className="eyebrow">VICE PRICE</p>
+        <p className="eyebrow">{state.settings.gameNames.price.toUpperCase()}</p>
         <h1 className="vice-price-phone-title">{price.round?.name}</h1>
         <p className="vice-price-phone-detail">{price.round?.detail}</p>
 
@@ -1582,7 +1582,7 @@ function VicePriceScoreboardPhone({
   return (
     <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
       <MiamiBackdrop />
-      <PhoneTopbar connected={connected} label="VICE PRICE TERMINÉ" />
+      <PhoneTopbar connected={connected} label={`${state.settings.gameNames.price.toUpperCase()} TERMINÉ`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={58} aria-hidden="true" />
         <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
@@ -1616,7 +1616,7 @@ function StreetTransitionPhone({
       <PhoneTopbar connected={connected} label="PREMIER JEU EN ÉQUIPE" />
       <motion.section className="waiting-card glass-panel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
         <Shuffle size={62} aria-hidden="true" />
-        <p className="eyebrow">STREET SCRAMBLE</p>
+        <p className="eyebrow">{state.settings.gameNames.street.toUpperCase()}</p>
         <h1>Démêle<br />les mots.</h1>
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
         <p className="waiting-message">Trente secondes par mot.<br />Tape la bonne réponse.</p>
@@ -1684,7 +1684,7 @@ function StreetScramblePhone({
         >
           {street.status === 'reveal' ? <Check aria-hidden="true" /> : Math.ceil(remainingMs / 1000)}
         </div>
-        <p className="eyebrow">STREET SCRAMBLE</p>
+        <p className="eyebrow">{state.settings.gameNames.street.toUpperCase()}</p>
         <div className="phone-scrambled-word">
           {street.status === 'reveal' ? street.revealedAnswer : street.round?.scrambled}
         </div>
@@ -1744,7 +1744,7 @@ function StreetScoreboardPhone({
   return (
     <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
       <MiamiBackdrop />
-      <PhoneTopbar connected={connected} label="STREET SCRAMBLE TERMINÉ" />
+      <PhoneTopbar connected={connected} label={`${state.settings.gameNames.street.toUpperCase()} TERMINÉ`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={58} aria-hidden="true" />
         <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
@@ -1779,7 +1779,7 @@ function EmojiTransitionPhone({
       <PhoneTopbar connected={connected} label="PROCHAINE ÉTAPE" />
       <motion.section className="waiting-card glass-panel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
         <CarFront size={62} aria-hidden="true" />
-        <p className="eyebrow">EMOJI GANG</p>
+        <p className="eyebrow">{state.settings.gameNames.emoji.toUpperCase()}</p>
         <h1>{emojiGang.topicLabel}</h1>
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
         <p className="waiting-message">Regarde le grand écran.<br />{emojiGang.instruction}</p>
@@ -1847,7 +1847,7 @@ function EmojiGangPhone({
         >
           {emojiGang.status === 'reveal' ? <Check aria-hidden="true" /> : Math.ceil(remainingMs / 1000)}
         </div>
-        <p className="eyebrow">EMOJI GANG · {emojiGang.topicLabel.toUpperCase()}</p>
+        <p className="eyebrow">{state.settings.gameNames.emoji.toUpperCase()} · {emojiGang.topicLabel.toUpperCase()}</p>
         {emojiGang.clue && (
           <EmojiClueIcons className="phone-emoji-clue" clueIcons={emojiGang.clue.icons} />
         )}
@@ -1908,7 +1908,7 @@ function EmojiScoreboardPhone({
   return (
     <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
       <MiamiBackdrop />
-      <PhoneTopbar connected={connected} label="EMOJI GANG TERMINÉ" />
+      <PhoneTopbar connected={connected} label={`${state.settings.gameNames.emoji.toUpperCase()} TERMINÉ`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={58} aria-hidden="true" />
         <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
@@ -1978,7 +1978,7 @@ function TeamPhone({
   teamScore: number
 }) {
   const afterIntermission = state.showFlow.currentIndex > 1
-  const nextSegment = segmentName(state.showFlow.currentSegment)
+  const nextSegment = segmentName(state, state.showFlow.currentSegment)
   return (
     <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
       <MiamiBackdrop />
@@ -2058,19 +2058,19 @@ function teamName(state: RoomState, team: Player['team']): string {
   return team ? state.settings.teams[team].name : 'SANS ÉQUIPE'
 }
 
-function segmentName(segment: RoomState['showFlow']['currentSegment']): string {
+function segmentName(state: RoomState, segment: RoomState['showFlow']['currentSegment']): string {
   switch (segment) {
-    case 'quiz': return 'Vice Quiz'
-    case 'emoji-films': return 'Emoji Gang · Films'
-    case 'street': return 'Street Scramble'
-    case 'emoji-places': return 'Emoji Gang · Lieux'
-    case 'price': return 'Vice Price'
-    case 'emoji-people': return 'Emoji Gang · Personnes célèbres'
-    case 'wanted': return 'Most Wanted'
-    case 'emoji-songs': return 'Emoji Gang · Chansons'
-    case 'heist': return 'The Heist'
-    case 'emoji-memes': return 'Emoji Gang · Mèmes'
-    case 'fm': return 'Vice FM'
+    case 'quiz': return state.settings.gameNames.quiz
+    case 'emoji-films': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.films}`
+    case 'street': return state.settings.gameNames.street
+    case 'emoji-places': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.places}`
+    case 'price': return state.settings.gameNames.price
+    case 'emoji-people': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.people}`
+    case 'wanted': return state.settings.gameNames.wanted
+    case 'emoji-songs': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.songs}`
+    case 'heist': return state.settings.gameNames.heist
+    case 'emoji-memes': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.memes}`
+    case 'fm': return state.settings.gameNames.fm
   }
 }
 

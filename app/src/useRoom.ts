@@ -31,6 +31,22 @@ const emptyState: RoomState = {
       'emoji-memes',
       'fm',
     ],
+    gameNames: {
+      quiz: 'Vice Quiz',
+      emoji: 'Emoji Gang',
+      street: 'Street Scramble',
+      price: 'Vice Price',
+      wanted: 'Most Wanted',
+      heist: 'The Heist',
+      fm: 'Vice FM',
+    },
+    emojiTopicNames: {
+      films: 'Films',
+      places: 'Lieux',
+      people: 'Personnes célèbres',
+      songs: 'Chansons',
+      memes: 'Mèmes',
+    },
   },
   showFlow: {
     currentIndex: 0,

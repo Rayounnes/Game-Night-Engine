@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, RotateCcw, Save, Settings2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, Copy, Plus, RotateCcw, Save, Settings2, Trash2, X } from 'lucide-react'
 import { io, type Socket } from 'socket.io-client'
 
 const segmentLabels: Record<string, string> = {
@@ -17,13 +17,13 @@ const segmentLabels: Record<string, string> = {
 }
 
 const ruleCards = [
-  { key: 'quiz', label: 'Vice Quiz', scoreFields: ['base', 'speedBonus'] },
-  { key: 'emoji', label: 'Emoji Gang', scoreFields: ['base', 'speedBonus'], transition: true },
-  { key: 'street', label: 'Street Scramble', scoreFields: ['base', 'speedBonus'], transition: true },
-  { key: 'price', label: 'Vice Price', scoreFields: ['exact', 'first', 'second'], transition: true },
-  { key: 'wanted', label: 'Most Wanted', scoreFields: ['base', 'speedBonus'], transition: true },
-  { key: 'heist', label: 'The Heist', scoreFields: ['pointsPerWord'], transition: true },
-  { key: 'fm', label: 'Vice FM', scoreFields: ['base', 'speedBonus'], transition: true },
+  { key: 'quiz', scoreFields: ['base', 'speedBonus'] },
+  { key: 'emoji', scoreFields: ['base', 'speedBonus'], transition: true },
+  { key: 'street', scoreFields: ['base', 'speedBonus'], transition: true },
+  { key: 'price', scoreFields: ['exact', 'first', 'second'], transition: true },
+  { key: 'wanted', scoreFields: ['base', 'speedBonus'], transition: true },
+  { key: 'heist', scoreFields: ['pointsPerWord'], transition: true },
+  { key: 'fm', scoreFields: ['base', 'speedBonus'], transition: true },
 ] as const
 
 const scoreLabels: Record<string, string> = {
@@ -126,6 +126,54 @@ export function AdminPage() {
     updateConfig((draft) => {
       if (draft.sequence.includes(segment)) return
       draft.sequence.splice(draft.sequence.length - 1, 0, segment)
+    })
+  }
+
+  function addQuizQuestion() {
+    updateConfig((draft) => {
+      draft.games.quiz.questions.push({
+        id: `question-${crypto.randomUUID()}`,
+        prompt: 'Nouvelle question',
+        options: ['Réponse A', 'Réponse B', 'Réponse C', 'Réponse D'],
+        correctIndex: 0,
+      })
+    })
+  }
+
+  function duplicateQuizQuestion(index: number) {
+    updateConfig((draft) => {
+      const copy = structuredClone(draft.games.quiz.questions[index])
+      copy.id = `question-${crypto.randomUUID()}`
+      draft.games.quiz.questions.splice(index + 1, 0, copy)
+    })
+  }
+
+  function removeQuizQuestion(index: number) {
+    updateConfig((draft) => {
+      if (draft.games.quiz.questions.length <= 1) return
+      draft.games.quiz.questions.splice(index, 1)
+    })
+  }
+
+  function moveQuizQuestion(index: number, offset: -1 | 1) {
+    updateConfig((draft) => {
+      const questions = draft.games.quiz.questions
+      const target = index + offset
+      if (target < 0 || target >= questions.length) return
+      const [question] = questions.splice(index, 1)
+      questions.splice(target, 0, question)
+    })
+  }
+
+  function updateQuizQuestion(index: number, field: string, value: unknown) {
+    updateConfig((draft) => {
+      draft.games.quiz.questions[index][field] = value
+    })
+  }
+
+  function updateQuizOption(questionIndex: number, optionIndex: number, value: string) {
+    updateConfig((draft) => {
+      draft.games.quiz.questions[questionIndex].options[optionIndex] = value
     })
   }
 
@@ -245,13 +293,13 @@ export function AdminPage() {
       <section className="admin-section">
         <div className="admin-section-heading">
           <div><span>02</span><h2>Ordre de la soirée</h2></div>
-          <p>Le Quiz reste premier. Vice FM reste dernier.</p>
+          <p>{config.games.quiz.name} reste premier. {config.games.fm.name} reste dernier.</p>
         </div>
         <div className="admin-sequence">
           {config.sequence.map((segment: string, index: number) => (
             <div className="admin-segment" key={segment}>
               <b>{index + 1}</b>
-              <strong>{segmentLabels[segment] ?? segment}</strong>
+              <strong>{segmentDisplayName(config, segment)}</strong>
               <div>
                 <button aria-label="Monter" disabled={index <= 1 || segment === 'quiz' || segment === 'fm'} onClick={() => moveSegment(index, -1)} type="button"><ArrowUp /></button>
                 <button aria-label="Descendre" disabled={index >= config.sequence.length - 2 || segment === 'quiz' || segment === 'fm'} onClick={() => moveSegment(index, 1)} type="button"><ArrowDown /></button>
@@ -264,7 +312,7 @@ export function AdminPage() {
           <div className="admin-add-segments">
             <span>Ajouter :</span>
             {missingSegments.map((segment) => (
-              <button key={segment} onClick={() => addSegment(segment)} type="button">+ {segmentLabels[segment]}</button>
+              <button key={segment} onClick={() => addSegment(segment)} type="button">+ {segmentDisplayName(config, segment)}</button>
             ))}
           </div>
         )}
@@ -280,7 +328,8 @@ export function AdminPage() {
             const game = config.games[card.key]
             return (
               <article className="admin-rule-card" key={card.key}>
-                <h3>{card.label}</h3>
+                <h3>{game.name}</h3>
+                <label className="admin-game-name"><span>Nom du jeu</span><input maxLength={40} value={game.name} onChange={(event) => updateText(['games', card.key, 'name'], event.target.value)} /></label>
                 <label><span>Temps de réponse</span><div><input min="3" max="300" type="number" value={game.durationMs / 1000} onChange={(event) => updateNumber(['games', card.key, 'durationMs'], event.target.value, 1000)} /><em>sec</em></div></label>
                 {'transition' in card && card.transition && <label><span>Transition</span><div><input min="0" max="15" type="number" value={game.transitionMs / 1000} onChange={(event) => updateNumber(['games', card.key, 'transitionMs'], event.target.value, 1000)} /><em>sec</em></div></label>}
                 {card.scoreFields.map((field) => (
@@ -298,9 +347,43 @@ export function AdminPage() {
         </div>
       </section>
 
+      <section className="admin-section">
+        <div className="admin-section-heading">
+          <div><span>04</span><h2>Questions du Quiz</h2></div>
+          <button className="primary-button admin-add-question" onClick={addQuizQuestion} type="button"><Plus size={17} /> Ajouter une question</button>
+        </div>
+        <div className="admin-question-list">
+          {config.games.quiz.questions.map((question: AdminConfig, questionIndex: number) => (
+            <article className="admin-question-card" key={question.id}>
+              <div className="admin-question-toolbar">
+                <strong>Question {questionIndex + 1}</strong>
+                <div>
+                  <button aria-label="Monter" disabled={questionIndex === 0} onClick={() => moveQuizQuestion(questionIndex, -1)} type="button"><ArrowUp /></button>
+                  <button aria-label="Descendre" disabled={questionIndex === config.games.quiz.questions.length - 1} onClick={() => moveQuizQuestion(questionIndex, 1)} type="button"><ArrowDown /></button>
+                  <button aria-label="Dupliquer" onClick={() => duplicateQuizQuestion(questionIndex)} type="button"><Copy /></button>
+                  <button aria-label="Supprimer" disabled={config.games.quiz.questions.length <= 1} onClick={() => removeQuizQuestion(questionIndex)} type="button"><Trash2 /></button>
+                </div>
+              </div>
+              <label className="admin-question-prompt"><span>Question</span><textarea maxLength={500} value={question.prompt} onChange={(event) => updateQuizQuestion(questionIndex, 'prompt', event.target.value)} /></label>
+              <fieldset className="admin-options-editor">
+                <legend>Réponses</legend>
+                {question.options.map((option: string, optionIndex: number) => (
+                  <label className={question.correctIndex === optionIndex ? 'is-correct' : ''} key={optionIndex}>
+                    <input checked={question.correctIndex === optionIndex} name={`correct-${question.id}`} onChange={() => updateQuizQuestion(questionIndex, 'correctIndex', optionIndex)} type="radio" />
+                    <span>{String.fromCharCode(65 + optionIndex)}</span>
+                    <input maxLength={200} value={option} onChange={(event) => updateQuizOption(questionIndex, optionIndex, event.target.value)} />
+                    {question.correctIndex === optionIndex && <Check aria-label="Bonne réponse" />}
+                  </label>
+                ))}
+              </fieldset>
+            </article>
+          ))}
+        </div>
+      </section>
+
       <section className="admin-section admin-advanced-section">
         <div className="admin-section-heading">
-          <div><span>04</span><h2>Contenu avancé</h2></div>
+          <div><span>05</span><h2>Contenu avancé</h2></div>
           <p>Questions, réponses, manches, mots, images et pistes audio.</p>
         </div>
         <details>
@@ -319,6 +402,23 @@ export function AdminPage() {
       </footer>
     </main>
   )
+}
+
+function segmentDisplayName(config: AdminConfig, segment: string): string {
+  const emojiTopic = segment.startsWith('emoji-') ? segment.slice(6) : null
+  if (emojiTopic) {
+    const topic = config.games.emoji.topics[emojiTopic]
+    return `${config.games.emoji.name} · ${topic?.label ?? emojiTopic}`
+  }
+  const gameKey: Record<string, string> = {
+    quiz: 'quiz',
+    street: 'street',
+    price: 'price',
+    wanted: 'wanted',
+    heist: 'heist',
+    fm: 'fm',
+  }
+  return config.games[gameKey[segment]]?.name ?? segmentLabels[segment] ?? segment
 }
 
 function setAtPath(target: AdminConfig, path: string[], value: unknown) {

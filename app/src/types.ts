@@ -303,6 +303,22 @@ export type PublicShowSettings = {
     cyan: { name: string }
   }
   sequence: SegmentId[]
+  gameNames: {
+    quiz: string
+    emoji: string
+    street: string
+    price: string
+    wanted: string
+    heist: string
+    fm: string
+  }
+  emojiTopicNames: {
+    films: string
+    places: string
+    people: string
+    songs: string
+    memes: string
+  }
 }
 
 export type ShowFlowState = {

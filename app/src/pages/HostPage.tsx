@@ -1,4 +1,5 @@
 import { PlayerAvatar } from '../components/PlayerAvatar'
+import type { RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
 
@@ -118,7 +119,7 @@ export function HostPage() {
           <dl className="room-details">
             <div><dt>Adresse joueurs</dt><dd>{state.guestUrl || 'Chargement…'}</dd></div>
             <div><dt>Joueurs</dt><dd>{state.players.length}/8</dd></div>
-            <div><dt>Étape</dt><dd>{showLabel(quiz.status, emojiGang.status, streetScramble.status, vicePrice.status, mostWanted.status, theHeist.status, viceFm.status)}</dd></div>
+            <div><dt>Étape</dt><dd>{showLabel(state, quiz.status, emojiGang.status, streetScramble.status, vicePrice.status, mostWanted.status, theHeist.status, viceFm.status)}</dd></div>
           </dl>
           <div className="host-page-links">
             <a className="secondary-button" href="/screen" target="_blank">Ouvrir le grand écran</a>
@@ -166,7 +167,7 @@ export function HostPage() {
 
         <article className="host-panel quiz-control-panel">
           <div className="panel-title-row">
-            <h2>Vice Quiz</h2>
+            <h2>{state.settings.gameNames.quiz}</h2>
             <span>{quiz.status === 'question' ? `${seconds}s` : quizLabel(quiz.status)}</span>
           </div>
 
@@ -179,7 +180,7 @@ export function HostPage() {
                 onClick={() => socket.emit('host:quiz-start')}
                 type="button"
               >
-                Démarrer Vice Quiz
+                Démarrer {state.settings.gameNames.quiz}
               </button>
             </>
           )}
@@ -229,7 +230,7 @@ export function HostPage() {
 
         <article className="host-panel emoji-control-panel">
           <div className="panel-title-row">
-            <h2>Emoji Gang</h2>
+            <h2>{state.settings.gameNames.emoji}</h2>
             <span>
               {emojiGang.status === 'transition' || emojiGang.status === 'clue'
                 ? `${emojiSeconds}s`
@@ -249,7 +250,7 @@ export function HostPage() {
                 onClick={() => socket.emit('host:emoji-start', emojiGang.topic)}
                 type="button"
               >
-                Démarrer Emoji Gang : {emojiGang.topicLabel}
+                Démarrer {state.settings.gameNames.emoji} : {emojiGang.topicLabel}
               </button>
             </>
           )}
@@ -297,7 +298,7 @@ export function HostPage() {
 
         <article className="host-panel street-control-panel">
           <div className="panel-title-row">
-            <h2>Street Scramble</h2>
+            <h2>{state.settings.gameNames.street}</h2>
             <span>
               {streetScramble.status === 'transition' || streetScramble.status === 'round'
                 ? `${streetSeconds}s`
@@ -317,7 +318,7 @@ export function HostPage() {
                 onClick={() => socket.emit('host:street-start')}
                 type="button"
               >
-                Démarrer Street Scramble
+                Démarrer {state.settings.gameNames.street}
               </button>
             </>
           )}
@@ -355,7 +356,7 @@ export function HostPage() {
 
           {streetScramble.status === 'scoreboard' && (
             <>
-              <p className="host-note">Street Scramble terminé. {streetScramble.nextGame} vient ensuite.</p>
+              <p className="host-note">{state.settings.gameNames.street} terminé. {streetScramble.nextGame} vient ensuite.</p>
               <button className="primary-button host-main-action" onClick={() => socket.emit('host:street-finish')} type="button">
                 Continuer vers {streetScramble.nextGame}
               </button>
@@ -363,13 +364,13 @@ export function HostPage() {
           )}
 
           {streetScramble.completed && (
-            <p className="host-note">Street Scramble terminé. Les scores sont conservés.</p>
+            <p className="host-note">{state.settings.gameNames.street} terminé. Les scores sont conservés.</p>
           )}
         </article>
 
         <article className="host-panel price-control-panel">
           <div className="panel-title-row">
-            <h2>Vice Price</h2>
+            <h2>{state.settings.gameNames.price}</h2>
             <span>
               {vicePrice.status === 'transition' || vicePrice.status === 'round'
                 ? `${priceSeconds}s`
@@ -389,7 +390,7 @@ export function HostPage() {
                 onClick={() => socket.emit('host:price-start')}
                 type="button"
               >
-                Démarrer Vice Price
+                Démarrer {state.settings.gameNames.price}
               </button>
             </>
           )}
@@ -423,7 +424,7 @@ export function HostPage() {
 
           {vicePrice.status === 'scoreboard' && (
             <>
-              <p className="host-note">Vice Price terminé. {vicePrice.nextGame} vient ensuite.</p>
+              <p className="host-note">{state.settings.gameNames.price} terminé. {vicePrice.nextGame} vient ensuite.</p>
               <button className="primary-button host-main-action" onClick={() => socket.emit('host:price-finish')} type="button">
                 Continuer vers {vicePrice.nextGame}
               </button>
@@ -431,12 +432,12 @@ export function HostPage() {
           )}
 
           {vicePrice.completed && (
-            <p className="host-note">Vice Price terminé. Les scores sont conservés.</p>
+            <p className="host-note">{state.settings.gameNames.price} terminé. Les scores sont conservés.</p>
           )}
         </article>
         <article className="host-panel wanted-control-panel">
           <div className="panel-title-row">
-            <h2>Most Wanted</h2>
+            <h2>{state.settings.gameNames.wanted}</h2>
             <span>
               {mostWanted.status === 'transition' || mostWanted.status === 'round'
                 ? `${wantedSeconds}s`
@@ -456,7 +457,7 @@ export function HostPage() {
                 onClick={() => socket.emit('host:wanted-start')}
                 type="button"
               >
-                Démarrer Most Wanted
+                Démarrer {state.settings.gameNames.wanted}
               </button>
             </>
           )}
@@ -494,7 +495,7 @@ export function HostPage() {
 
           {mostWanted.status === 'scoreboard' && (
             <>
-              <p className="host-note">Most Wanted terminé. {mostWanted.nextGame} vient ensuite.</p>
+              <p className="host-note">{state.settings.gameNames.wanted} terminé. {mostWanted.nextGame} vient ensuite.</p>
               <button className="primary-button host-main-action" onClick={() => socket.emit('host:wanted-finish')} type="button">
                 Continuer vers {mostWanted.nextGame}
               </button>
@@ -502,12 +503,12 @@ export function HostPage() {
           )}
 
           {mostWanted.completed && (
-            <p className="host-note">Most Wanted terminé. Les scores sont conservés.</p>
+            <p className="host-note">{state.settings.gameNames.wanted} terminé. Les scores sont conservés.</p>
           )}
         </article>
         <article className="host-panel heist-control-panel">
           <div className="panel-title-row">
-            <h2>The Heist</h2>
+            <h2>{state.settings.gameNames.heist}</h2>
             <span>
               {theHeist.status === 'transition' || theHeist.status === 'turn'
                 ? `${heistSeconds}s`
@@ -527,7 +528,7 @@ export function HostPage() {
                 onClick={() => socket.emit('host:heist-start')}
                 type="button"
               >
-                Démarrer The Heist
+                Démarrer {state.settings.gameNames.heist}
               </button>
             </>
           )}
@@ -590,7 +591,7 @@ export function HostPage() {
 
           {theHeist.status === 'scoreboard' && (
             <>
-              <p className="host-note">The Heist terminé. {theHeist.nextGame} vient ensuite.</p>
+              <p className="host-note">{state.settings.gameNames.heist} terminé. {theHeist.nextGame} vient ensuite.</p>
               <button className="primary-button host-main-action" onClick={() => socket.emit('host:heist-finish')} type="button">
                 Continuer vers {theHeist.nextGame}
               </button>
@@ -598,12 +599,12 @@ export function HostPage() {
           )}
 
           {theHeist.completed && (
-            <p className="host-note">The Heist terminé. Les scores sont conservés.</p>
+            <p className="host-note">{state.settings.gameNames.heist} terminé. Les scores sont conservés.</p>
           )}
         </article>
         <article className="host-panel fm-control-panel">
           <div className="panel-title-row">
-            <h2>Vice FM</h2>
+            <h2>{state.settings.gameNames.fm}</h2>
             <span>
               {viceFm.status === 'transition' || viceFm.status === 'round'
                 ? `${fmSeconds}s`
@@ -623,7 +624,7 @@ export function HostPage() {
                 onClick={() => socket.emit('host:fm-start')}
                 type="button"
               >
-                Démarrer Vice FM
+                Démarrer {state.settings.gameNames.fm}
               </button>
             </>
           )}
@@ -684,6 +685,7 @@ export function HostPage() {
 }
 
 function showLabel(
+  state: RoomState,
   quizStatus: string,
   emojiStatus: string,
   streetStatus: string,
@@ -692,12 +694,14 @@ function showLabel(
   heistStatus: string,
   fmStatus: string,
 ): string {
-  if (fmStatus !== 'idle') return `Vice FM · ${viceFmLabel(fmStatus)}`
-  if (heistStatus !== 'idle') return `The Heist · ${theHeistLabel(heistStatus)}`
-  if (wantedStatus !== 'idle') return `Most Wanted · ${mostWantedLabel(wantedStatus)}`
-  if (priceStatus !== 'idle') return `Vice Price · ${vicePriceLabel(priceStatus)}`
-  if (streetStatus !== 'idle') return `Street Scramble · ${streetScrambleLabel(streetStatus)}`
-  return emojiStatus === 'idle' ? quizLabel(quizStatus) : `Emoji Gang · ${emojiGangLabel(emojiStatus)}`
+  if (fmStatus !== 'idle') return `${state.settings.gameNames.fm} · ${viceFmLabel(fmStatus)}`
+  if (heistStatus !== 'idle') return `${state.settings.gameNames.heist} · ${theHeistLabel(heistStatus)}`
+  if (wantedStatus !== 'idle') return `${state.settings.gameNames.wanted} · ${mostWantedLabel(wantedStatus)}`
+  if (priceStatus !== 'idle') return `${state.settings.gameNames.price} · ${vicePriceLabel(priceStatus)}`
+  if (streetStatus !== 'idle') return `${state.settings.gameNames.street} · ${streetScrambleLabel(streetStatus)}`
+  return emojiStatus === 'idle'
+    ? quizStatus === 'idle' ? 'Lobby' : `${state.settings.gameNames.quiz} · ${quizLabel(quizStatus)}`
+    : `${state.settings.gameNames.emoji} · ${emojiGangLabel(emojiStatus)}`
 }
 
 function viceFmLabel(status: string): string {

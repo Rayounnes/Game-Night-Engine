@@ -50,35 +50,41 @@ export type ShowConfig = {
   sequence: SegmentId[]
   games: {
     quiz: {
+      name: string
       durationMs: number
       scoring: { base: number; speedBonus: number }
       questions: typeof quizQuestions
     }
     emoji: {
+      name: string
       durationMs: number
       transitionMs: number
       scoring: { base: number; speedBonus: number }
       topics: typeof emojiGangTopics
     }
     street: {
+      name: string
       durationMs: number
       transitionMs: number
       scoring: { base: number; speedBonus: number }
       rounds: typeof streetScrambleRounds
     }
     price: {
+      name: string
       durationMs: number
       transitionMs: number
       scoring: { exact: number; first: number; second: number }
       rounds: typeof vicePriceRounds
     }
     wanted: {
+      name: string
       durationMs: number
       transitionMs: number
       scoring: { base: number; speedBonus: number }
       rounds: typeof mostWantedRounds
     }
     heist: {
+      name: string
       durationMs: number
       transitionMs: number
       turns: number
@@ -87,6 +93,7 @@ export type ShowConfig = {
       words: string[]
     }
     fm: {
+      name: string
       durationMs: number
       transitionMs: number
       scoring: { base: number; speedBonus: number }
@@ -95,7 +102,18 @@ export type ShowConfig = {
   }
 }
 
-export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'sequence' | 'revision'>
+export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'sequence' | 'revision'> & {
+  gameNames: {
+    quiz: string
+    emoji: string
+    street: string
+    price: string
+    wanted: string
+    heist: string
+    fm: string
+  }
+  emojiTopicNames: Record<'films' | 'places' | 'people' | 'songs' | 'memes', string>
+}
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const defaultDataDirectory = join(__dirname, '..', 'data')
@@ -120,35 +138,41 @@ export const defaultShowConfig: ShowConfig = {
   sequence: [...SEGMENT_IDS],
   games: {
     quiz: {
+      name: 'Vice Quiz',
       durationMs: 20_000,
       scoring: { base: 100, speedBonus: 50 },
       questions: structuredClone(quizQuestions),
     },
     emoji: {
+      name: 'Emoji Gang',
       durationMs: 20_000,
       transitionMs: 4_000,
       scoring: { base: 25, speedBonus: 25 },
       topics: structuredClone(emojiGangTopics),
     },
     street: {
+      name: 'Street Scramble',
       durationMs: 30_000,
       transitionMs: 4_000,
       scoring: { base: 50, speedBonus: 50 },
       rounds: structuredClone(streetScrambleRounds),
     },
     price: {
+      name: 'Vice Price',
       durationMs: 30_000,
       transitionMs: 4_000,
       scoring: { exact: 250, first: 200, second: 100 },
       rounds: structuredClone(vicePriceRounds),
     },
     wanted: {
+      name: 'Most Wanted',
       durationMs: 30_000,
       transitionMs: 4_000,
       scoring: { base: 50, speedBonus: 50 },
       rounds: structuredClone(mostWantedRounds),
     },
     heist: {
+      name: 'The Heist',
       durationMs: 60_000,
       transitionMs: 4_000,
       turns: 4,
@@ -157,6 +181,7 @@ export const defaultShowConfig: ShowConfig = {
       words: [...theHeistWords],
     },
     fm: {
+      name: 'Vice FM',
       durationMs: 60_000,
       transitionMs: 5_000,
       scoring: { base: 100, speedBonus: 50 },
@@ -177,6 +202,22 @@ export function getPublicShowSettings(): PublicShowSettings {
     event: structuredClone(currentConfig.event),
     teams: structuredClone(currentConfig.teams),
     sequence: [...currentConfig.sequence],
+    gameNames: {
+      quiz: currentConfig.games.quiz.name,
+      emoji: currentConfig.games.emoji.name,
+      street: currentConfig.games.street.name,
+      price: currentConfig.games.price.name,
+      wanted: currentConfig.games.wanted.name,
+      heist: currentConfig.games.heist.name,
+      fm: currentConfig.games.fm.name,
+    },
+    emojiTopicNames: {
+      films: currentConfig.games.emoji.topics.films!.label,
+      places: currentConfig.games.emoji.topics.places!.label,
+      people: currentConfig.games.emoji.topics.people!.label,
+      songs: currentConfig.games.emoji.topics.songs!.label,
+      memes: currentConfig.games.emoji.topics.memes!.label,
+    },
   }
 }
 
@@ -316,6 +357,7 @@ export function validateShowConfig(value: unknown): string[] {
   if (!heist) {
     errors.push('games.heist doit être un objet.')
   } else {
+    validateText(heist.name, 'games.heist.name', 1, 40, errors)
     validateInteger(heist.durationMs, 'games.heist.durationMs', 3_000, 300_000, errors)
     validateInteger(heist.transitionMs, 'games.heist.transitionMs', 0, 15_000, errors)
     validateInteger(heist.pointsPerWord, 'games.heist.pointsPerWord', 0, 10_000, errors)
@@ -418,6 +460,7 @@ function validateTimedGame(
     errors.push(`${path} doit être un objet.`)
     return
   }
+  validateText(value.name, `${path}.name`, 1, 40, errors)
   validateInteger(value.durationMs, `${path}.durationMs`, 3_000, 300_000, errors)
   if (transition) validateInteger(value.transitionMs, `${path}.transitionMs`, 0, 15_000, errors)
   const scoring = isRecord(value.scoring) ? value.scoring : null

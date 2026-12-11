@@ -173,7 +173,7 @@ function QuizScreen({ state }: { state: RoomState }) {
     >
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">VICE QUIZ</p>
+          <p className="eyebrow">{state.settings.gameNames.quiz.toUpperCase()}</p>
           <strong>QUESTION {quiz.questionIndex + 1}/{quiz.totalQuestions}</strong>
         </div>
         <div
@@ -245,7 +245,7 @@ function ViceFmTransitionScreen({ state }: { state: RoomState }) {
     >
       <div className="fm-radio-halo" aria-hidden="true"><Radio /></div>
       <p className="eyebrow">GRANDE FINALE</p>
-      <h1>VICE<br />FM</h1>
+      <h1>{state.settings.gameNames.fm}</h1>
       <div className="transition-topic">100.7 · VICE CITY</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
       <p>Dix pistes. Soixante secondes. La finale vaut double.</p>
@@ -283,7 +283,7 @@ function ViceFmRoundScreen({ state }: { state: RoomState }) {
     >
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">VICE FM · {fm.round.modeLabel.toUpperCase()}</p>
+          <p className="eyebrow">{state.settings.gameNames.fm.toUpperCase()} · {fm.round.modeLabel.toUpperCase()}</p>
           <strong>PISTE {fm.roundIndex + 1}/{fm.totalRounds}</strong>
         </div>
         <div
@@ -358,7 +358,7 @@ function ViceFmScoreboard({ state }: { state: RoomState }) {
       exit={{ opacity: 0 }}
     >
       <div className="leaderboard-heading">
-        <p className="eyebrow">VICE FM TERMINÉ</p>
+        <p className="eyebrow">{state.settings.gameNames.fm.toUpperCase()} TERMINÉ</p>
         <h1>Scores finaux</h1>
         <p>Le gagnant sera révélé dans un instant.</p>
       </div>
@@ -437,7 +437,7 @@ function TheHeistTransitionScreen({ state }: { state: RoomState }) {
         <i /><i /><i /><i />
       </div>
       <p className="eyebrow">PROCHAIN JEU</p>
-      <h1>THE<br />HEIST</h1>
+      <h1>{state.settings.gameNames.heist}</h1>
       <div className="transition-topic">OUVRE LE COFFRE</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
       <p>Quatre manches. Soixante secondes. Cent points par mot.</p>
@@ -456,7 +456,7 @@ function TheHeistSetupScreen({ state }: { state: RoomState }) {
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0 }}
     >
-      <p className="eyebrow">THE HEIST · MANCHE {heist.turnIndex + 1}/{heist.totalTurns}</p>
+      <p className="eyebrow">{state.settings.gameNames.heist.toUpperCase()} · MANCHE {heist.turnIndex + 1}/{heist.totalTurns}</p>
       <h1>ÉQUIPE {teamName}</h1>
       <div className="heist-clue-giver">
         {clueGiver && <PlayerAvatar avatar={clueGiver.avatar} size="large" />}
@@ -491,7 +491,7 @@ function TheHeistTurnScreen({ state }: { state: RoomState }) {
     >
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">THE HEIST · ÉQUIPE {teamName}</p>
+          <p className="eyebrow">{state.settings.gameNames.heist.toUpperCase()} · ÉQUIPE {teamName}</p>
           <strong>MANCHE {heist.turnIndex + 1}/{heist.totalTurns}</strong>
         </div>
         <div
@@ -555,7 +555,7 @@ function TheHeistScoreboard({ state }: { state: RoomState }) {
       exit={{ opacity: 0 }}
     >
       <div className="leaderboard-heading">
-        <p className="eyebrow">THE HEIST TERMINÉ</p>
+        <p className="eyebrow">{state.settings.gameNames.heist.toUpperCase()} TERMINÉ</p>
         <h1>Le coffre est ouvert</h1>
         <p>Prochaine étape : {state.theHeist.nextGame}.</p>
       </div>
@@ -609,7 +609,7 @@ function MostWantedTransitionScreen({ state }: { state: RoomState }) {
     >
       <div className="wanted-scanlines" aria-hidden="true" />
       <p className="eyebrow">PROCHAIN JEU</p>
-      <h1>MOST<br />WANTED</h1>
+      <h1>{state.settings.gameNames.wanted}</h1>
       <div className="transition-topic">IDENTIFIE LA CIBLE</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
       <p>Huit photos modifiées. Trente secondes. Tape le nom.</p>
@@ -644,7 +644,7 @@ function MostWantedScreen({ state }: { state: RoomState }) {
     >
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">MOST WANTED</p>
+          <p className="eyebrow">{state.settings.gameNames.wanted.toUpperCase()}</p>
           <strong>SUSPECT {wanted.roundIndex + 1}/{wanted.totalRounds}</strong>
         </div>
         <div
@@ -707,7 +707,7 @@ function MostWantedScoreboard({ state }: { state: RoomState }) {
       exit={{ opacity: 0 }}
     >
       <div className="leaderboard-heading">
-        <p className="eyebrow">MOST WANTED TERMINÉ</p>
+        <p className="eyebrow">{state.settings.gameNames.wanted.toUpperCase()} TERMINÉ</p>
         <h1>Scores des équipes</h1>
         <p>Prochaine étape : {state.mostWanted.nextGame}.</p>
       </div>
@@ -738,7 +738,7 @@ function VicePriceTransitionScreen({ state }: { state: RoomState }) {
     >
       <div className="drive-lanes" aria-hidden="true"><i /><i /><i /></div>
       <p className="eyebrow">PROCHAIN JEU</p>
-      <h1>VICE<br />PRICE</h1>
+      <h1>{state.settings.gameNames.price}</h1>
       <div className="transition-topic">LE PLUS PROCHE GAGNE</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
       <p>Six produits. Trente secondes. Ne dépasse pas le prix.</p>
@@ -777,7 +777,7 @@ function VicePriceScreen({ state }: { state: RoomState }) {
     >
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">VICE PRICE</p>
+          <p className="eyebrow">{state.settings.gameNames.price.toUpperCase()}</p>
           <strong>PRODUIT {price.roundIndex + 1}/{price.totalRounds}</strong>
         </div>
         <div
@@ -885,7 +885,7 @@ function VicePriceScoreboard({ state }: { state: RoomState }) {
       exit={{ opacity: 0 }}
     >
       <div className="leaderboard-heading">
-        <p className="eyebrow">VICE PRICE TERMINÉ</p>
+        <p className="eyebrow">{state.settings.gameNames.price.toUpperCase()} TERMINÉ</p>
         <h1>Scores des équipes</h1>
         <p>Prochaine étape : {state.vicePrice.nextGame}.</p>
       </div>
@@ -916,7 +916,7 @@ function StreetTransitionScreen({ state }: { state: RoomState }) {
     >
       <div className="drive-lanes" aria-hidden="true"><i /><i /><i /></div>
       <p className="eyebrow">PREMIER JEU EN ÉQUIPE</p>
-      <h1>STREET<br />SCRAMBLE</h1>
+      <h1>{state.settings.gameNames.street}</h1>
       <div className="transition-topic">DÉMÊLE LES MOTS</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
       <p>Dix mots. Trente secondes. Tape la réponse.</p>
@@ -949,7 +949,7 @@ function StreetScrambleScreen({ state }: { state: RoomState }) {
     >
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">STREET SCRAMBLE</p>
+          <p className="eyebrow">{state.settings.gameNames.street.toUpperCase()}</p>
           <strong>MOT {street.roundIndex + 1}/{street.totalRounds}</strong>
         </div>
         <div
@@ -1013,7 +1013,7 @@ function StreetScrambleScoreboard({ state }: { state: RoomState }) {
       exit={{ opacity: 0 }}
     >
       <div className="leaderboard-heading">
-        <p className="eyebrow">STREET SCRAMBLE TERMINÉ</p>
+        <p className="eyebrow">{state.settings.gameNames.street.toUpperCase()} TERMINÉ</p>
         <h1>Scores des équipes</h1>
         <p>Prochaine étape : {state.streetScramble.nextGame}.</p>
       </div>
@@ -1045,7 +1045,7 @@ function CityTransitionScreen({ state }: { state: RoomState }) {
     >
       <div className="drive-lanes" aria-hidden="true"><i /><i /><i /></div>
       <p className="eyebrow">PROCHAINE ÉTAPE</p>
-      <h1>EMOJI<br />GANG</h1>
+      <h1>{state.settings.gameNames.emoji}</h1>
       <div className="transition-topic">{emojiGang.topicLabel}</div>
       <div className="transition-countdown">{seconds}</div>
       <p>{emojiGang.instruction}</p>
@@ -1087,7 +1087,7 @@ function EmojiGangScreen({ state }: { state: RoomState }) {
     >
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">EMOJI GANG · {emojiGang.topicLabel.toUpperCase()}</p>
+          <p className="eyebrow">{state.settings.gameNames.emoji.toUpperCase()} · {emojiGang.topicLabel.toUpperCase()}</p>
           <strong>{emojiGang.itemLabel.toUpperCase()} {emojiGang.clueIndex + 1}/{emojiGang.totalClues}</strong>
         </div>
         <div
@@ -1148,7 +1148,7 @@ function EmojiGangScoreboard({ state }: { state: RoomState }) {
       exit={{ opacity: 0 }}
     >
       <div className="leaderboard-heading">
-        <p className="eyebrow">EMOJI GANG TERMINÉ</p>
+        <p className="eyebrow">{state.settings.gameNames.emoji.toUpperCase()} TERMINÉ</p>
         <h1>Scores des équipes</h1>
         <p>Prochain jeu : {state.emojiGang.nextGame}.</p>
       </div>
@@ -1185,19 +1185,19 @@ function CorrectPlayers({
   )
 }
 
-function segmentName(segment: RoomState['showFlow']['currentSegment']): string {
+function segmentName(state: RoomState, segment: RoomState['showFlow']['currentSegment']): string {
   switch (segment) {
-    case 'quiz': return 'Vice Quiz'
-    case 'emoji-films': return 'Emoji Gang · Films'
-    case 'street': return 'Street Scramble'
-    case 'emoji-places': return 'Emoji Gang · Lieux'
-    case 'price': return 'Vice Price'
-    case 'emoji-people': return 'Emoji Gang · Personnes célèbres'
-    case 'wanted': return 'Most Wanted'
-    case 'emoji-songs': return 'Emoji Gang · Chansons'
-    case 'heist': return 'The Heist'
-    case 'emoji-memes': return 'Emoji Gang · Mèmes'
-    case 'fm': return 'Vice FM'
+    case 'quiz': return state.settings.gameNames.quiz
+    case 'emoji-films': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.films}`
+    case 'street': return state.settings.gameNames.street
+    case 'emoji-places': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.places}`
+    case 'price': return state.settings.gameNames.price
+    case 'emoji-people': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.people}`
+    case 'wanted': return state.settings.gameNames.wanted
+    case 'emoji-songs': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.songs}`
+    case 'heist': return state.settings.gameNames.heist
+    case 'emoji-memes': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.memes}`
+    case 'fm': return state.settings.gameNames.fm
   }
 }
 
@@ -1242,7 +1242,7 @@ function LeaderboardScreen({ state }: { state: RoomState }) {
       exit={{ opacity: 0 }}
     >
       <div className="leaderboard-heading">
-        <p className="eyebrow">VICE QUIZ TERMINÉ</p>
+        <p className="eyebrow">{state.settings.gameNames.quiz.toUpperCase()} TERMINÉ</p>
         <h1>Classement final</h1>
         <p>Les quatre premiers affronteront les quatre derniers.</p>
       </div>
@@ -1270,7 +1270,7 @@ function TeamsScreen({ state }: { state: RoomState }) {
   const pink = state.players.filter((player) => player.team === 'pink')
   const cyan = state.players.filter((player) => player.team === 'cyan')
   const afterIntermission = state.showFlow.currentIndex > 1
-  const nextSegment = segmentName(state.showFlow.currentSegment)
+  const nextSegment = segmentName(state, state.showFlow.currentSegment)
 
   return (
     <motion.section

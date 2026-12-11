@@ -986,17 +986,17 @@ function nextSegmentLabel(segmentId: SegmentId): string {
 
 function segmentLabel(segmentId: SegmentId): string {
   switch (segmentId) {
-    case 'quiz': return 'Vice Quiz'
-    case 'emoji-films': return 'Emoji Gang · Films'
-    case 'street': return 'Street Scramble'
-    case 'emoji-places': return 'Emoji Gang · Lieux'
-    case 'price': return 'Vice Price'
-    case 'emoji-people': return 'Emoji Gang · Personnes célèbres'
-    case 'wanted': return 'Most Wanted'
-    case 'emoji-songs': return 'Emoji Gang · Chansons'
-    case 'heist': return 'The Heist'
-    case 'emoji-memes': return 'Emoji Gang · Mèmes'
-    case 'fm': return 'Vice FM'
+    case 'quiz': return showConfig.games.quiz.name
+    case 'emoji-films': return `${showConfig.games.emoji.name} · ${emojiGangTopics.films!.label}`
+    case 'street': return showConfig.games.street.name
+    case 'emoji-places': return `${showConfig.games.emoji.name} · ${emojiGangTopics.places!.label}`
+    case 'price': return showConfig.games.price.name
+    case 'emoji-people': return `${showConfig.games.emoji.name} · ${emojiGangTopics.people!.label}`
+    case 'wanted': return showConfig.games.wanted.name
+    case 'emoji-songs': return `${showConfig.games.emoji.name} · ${emojiGangTopics.songs!.label}`
+    case 'heist': return showConfig.games.heist.name
+    case 'emoji-memes': return `${showConfig.games.emoji.name} · ${emojiGangTopics.memes!.label}`
+    case 'fm': return showConfig.games.fm.name
   }
 }
 
