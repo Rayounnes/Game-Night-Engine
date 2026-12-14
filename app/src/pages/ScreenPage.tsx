@@ -1357,7 +1357,7 @@ function EmojiGangScreen({ state }: { state: RoomState }) {
         </div>
       </div>
 
-      <EmojiClueIcons className="emoji-clue-row" clueIcons={emojiGang.clue.icons} />
+      <EmojiClueIcons className="emoji-clue-row" emojis={emojiGang.clue.emojis} />
 
       {emojiGang.status === 'reveal' ? (
         <div className="emoji-reveal-block">

@@ -1,9 +1,9 @@
-import type { EmojiGangIconId, EmojiGangTopicId } from '../src/types.ts'
+import type { EmojiGangTopicId } from '../src/types.ts'
 
 export type EmojiGangClue = {
   id: string
   publicId: string
-  icons: EmojiGangIconId[]
+  emojis: string
   answer: string
   acceptedAnswers: string[]
 }
@@ -38,14 +38,14 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
       {
         id: 'titanic',
         publicId: 'clue-01',
-        icons: ['ship', 'snowflake', 'heart'],
+        emojis: '🚢 ❄️ ❤️',
         answer: 'Titanic',
         acceptedAnswers: ['titanic', 'le titanic'],
       },
       {
         id: 'harry-potter',
         publicId: 'clue-02',
-        icons: ['glasses', 'zap', 'castle'],
+        emojis: '👓 ⚡ 🏰',
         answer: 'Harry Potter',
         acceptedAnswers: [
           'harry potter',
@@ -71,14 +71,14 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
       {
         id: 'paris',
         publicId: 'clue-01',
-        icons: ['croissant', 'landmark', 'heart'],
+        emojis: '🥐 🗼 ❤️',
         answer: 'Paris',
         acceptedAnswers: ['paris', 'ville de paris'],
       },
       {
         id: 'miami',
         publicId: 'clue-02',
-        icons: ['tree-palm', 'waves', 'sun'],
+        emojis: '🌴 🌊 ☀️',
         answer: 'Miami',
         acceptedAnswers: ['miami', 'miami beach'],
       },
@@ -99,14 +99,14 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
       {
         id: 'albert-einstein',
         publicId: 'clue-01',
-        icons: ['brain', 'atom', 'lightbulb'],
+        emojis: '🧠 ⚛️ 💡',
         answer: 'Albert Einstein',
         acceptedAnswers: ['albert einstein', 'einstein'],
       },
       {
         id: 'michael-jackson',
         publicId: 'clue-02',
-        icons: ['music', 'moon', 'footprints'],
+        emojis: '🎵 🌙 👣',
         answer: 'Michael Jackson',
         acceptedAnswers: ['michael jackson', 'mike jackson', 'mj'],
       },
@@ -127,14 +127,14 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
       {
         id: 'blinding-lights',
         publicId: 'clue-01',
-        icons: ['eye-off', 'lightbulb', 'car-front'],
+        emojis: '🙈 💡 🚗',
         answer: 'Blinding Lights',
         acceptedAnswers: ['blinding lights', 'blinding light'],
       },
       {
         id: 'umbrella',
         publicId: 'clue-02',
-        icons: ['umbrella', 'cloud-rain', 'music'],
+        emojis: '☂️ 🌧️ 🎵',
         answer: 'Umbrella',
         acceptedAnswers: ['umbrella', 'under my umbrella'],
       },
@@ -155,14 +155,14 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
       {
         id: 'this-is-fine',
         publicId: 'clue-01',
-        icons: ['coffee', 'dog', 'flame'],
+        emojis: '☕ 🐶 🔥',
         answer: 'This Is Fine',
         acceptedAnswers: ['this is fine', 'thisisfine', 'tout va bien'],
       },
       {
         id: 'distracted-boyfriend',
         publicId: 'clue-02',
-        icons: ['users', 'eye', 'heart'],
+        emojis: '👫 👀 ❤️',
         answer: 'Distracted Boyfriend',
         acceptedAnswers: [
           'distracted boyfriend',

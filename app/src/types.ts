@@ -17,36 +17,6 @@ export type BuzzerContext = 'free' | 'emoji' | null
 export type QuizStatus = 'idle' | 'question' | 'reveal' | 'leaderboard' | 'teams'
 export type EmojiGangStatus = 'idle' | 'transition' | 'clue' | 'reveal' | 'scoreboard'
 export type EmojiGangTopicId = 'films' | 'places' | 'people' | 'songs' | 'memes'
-export const EMOJI_GANG_ICONS = [
-  'ship',
-  'snowflake',
-  'heart',
-  'glasses',
-  'zap',
-  'castle',
-  'croissant',
-  'landmark',
-  'tree-palm',
-  'waves',
-  'sun',
-  'brain',
-  'atom',
-  'lightbulb',
-  'music',
-  'moon',
-  'footprints',
-  'eye-off',
-  'car-front',
-  'umbrella',
-  'cloud-rain',
-  'coffee',
-  'dog',
-  'flame',
-  'eye',
-  'users',
-] as const
-
-export type EmojiGangIconId = (typeof EMOJI_GANG_ICONS)[number]
 export type StreetScrambleStatus =
   | 'idle'
   | 'transition'
@@ -135,7 +105,7 @@ export type QuizState = {
 
 export type PublicEmojiGangClue = {
   id: string
-  icons: EmojiGangIconId[]
+  emojis: string
 }
 
 export type EmojiGangResult = {

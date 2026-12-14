@@ -134,7 +134,7 @@ try {
   editedConfig.games.emoji.topics.films.clues.push({
     id: 'rehearsal-emoji-clue',
     publicId: 'rehearsal-emoji-public',
-    icons: ['heart'],
+    emojis: '🧪 🎉',
     answer: 'Test',
     acceptedAnswers: ['test'],
   })
@@ -203,6 +203,9 @@ try {
   if (!savedConfig.ok) throw new Error(`Admin config save failed: ${savedConfig.errors.join(' ')}`)
   if (savedConfig.config.games.heist.words.length !== 41) {
     throw new Error('Admin Heist word creation failed')
+  }
+  if (savedConfig.config.games.emoji.topics.films.clues.at(-1)?.emojis !== '🧪 🎉') {
+    throw new Error('Admin native emoji save failed')
   }
   await waitFor(
     () => state.settings.teams.pink.name === 'TEST VICE' &&

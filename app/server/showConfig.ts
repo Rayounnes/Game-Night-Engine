@@ -11,7 +11,7 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { EMOJI_GANG_ICONS, VICE_PRICE_ICONS } from '../src/types.ts'
+import { VICE_PRICE_ICONS } from '../src/types.ts'
 import { barOuPasBarRounds } from './barOuPasBarRounds.ts'
 import { emojiGangTopics } from './emojiGangTopics.ts'
 import { focusRounds } from './focusRounds.ts'
@@ -21,6 +21,35 @@ import { streetScrambleRounds } from './streetScrambleRounds.ts'
 import { theHeistWords } from './theHeistWords.ts'
 import { viceFmRounds } from './viceFmRounds.ts'
 import { vicePriceRounds } from './vicePriceRounds.ts'
+
+const LEGACY_EMOJI_MAP: Record<string, string> = {
+  ship: '🚢',
+  snowflake: '❄️',
+  heart: '❤️',
+  glasses: '👓',
+  zap: '⚡',
+  castle: '🏰',
+  croissant: '🥐',
+  landmark: '🏛️',
+  'tree-palm': '🌴',
+  waves: '🌊',
+  sun: '☀️',
+  brain: '🧠',
+  atom: '⚛️',
+  lightbulb: '💡',
+  music: '🎵',
+  moon: '🌙',
+  footprints: '👣',
+  'eye-off': '🙈',
+  'car-front': '🚗',
+  umbrella: '☂️',
+  'cloud-rain': '🌧️',
+  coffee: '☕',
+  dog: '🐶',
+  flame: '🔥',
+  eye: '👀',
+  users: '👫',
+}
 
 export const SEGMENT_IDS = [
   'quiz',
@@ -553,14 +582,7 @@ export function validateShowConfig(value: unknown): string[] {
         topic.clues.forEach((clue, index) => {
           const cluePath = `games.emoji.topics.${topicId}.clues[${index}]`
           validateAnswerItem(clue, cluePath, errors)
-          if (!isRecord(clue) || !Array.isArray(clue.icons) || clue.icons.length < 1) {
-            errors.push(`${cluePath}.icons doit contenir au moins une icône.`)
-          } else {
-            const invalidIcons = clue.icons.filter(
-              (icon) => !EMOJI_GANG_ICONS.some((allowed) => allowed === icon),
-            )
-            if (invalidIcons.length > 0) errors.push(`${cluePath}.icons contient une icône inconnue.`)
-          }
+          if (isRecord(clue)) validateText(clue.emojis, `${cluePath}.emojis`, 1, 80, errors)
         })
         validateUniqueIds(topic.clues, `games.emoji.topics.${topicId}.clues`, errors)
         validateUniquePublicIds(topic.clues, `games.emoji.topics.${topicId}.clues`, errors)
@@ -696,6 +718,17 @@ function migrateShowConfig(value: unknown): unknown {
       }
       if (typeof topic.tvPrompt === 'string' && topic.tvPrompt.includes('Tape ')) {
         topic.tvPrompt = 'Buzze sur ton téléphone.'
+      }
+      if (Array.isArray(topic.clues)) {
+        for (const clue of topic.clues) {
+          if (!isRecord(clue) || typeof clue.emojis === 'string') continue
+          const legacyIcons = Array.isArray(clue.icons) ? clue.icons : []
+          clue.emojis = legacyIcons
+            .map((icon) => typeof icon === 'string' ? LEGACY_EMOJI_MAP[icon] : undefined)
+            .filter((emoji): emoji is string => Boolean(emoji))
+            .join(' ') || '❓'
+          delete clue.icons
+        }
       }
     }
   }

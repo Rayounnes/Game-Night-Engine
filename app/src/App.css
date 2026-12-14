@@ -937,7 +937,7 @@
   margin: 15px 0 30px;
 }
 
-.emoji-clue-row > div {
+.emoji-clue-row > span {
   width: clamp(135px, 15vw, 220px);
   aspect-ratio: 1;
   display: grid;
@@ -947,12 +947,9 @@
   background: linear-gradient(145deg, rgba(8,20,43,.82), rgba(122,60,255,.55));
   box-shadow: 0 22px 55px rgba(8,20,43,.27), inset 0 0 40px rgba(245,41,184,.12);
   backdrop-filter: blur(18px);
-}
-
-.emoji-clue-row svg {
-  width: 52%;
-  height: 52%;
-  stroke-width: 1.8;
+  font-family: Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif;
+  font-size: clamp(4.4rem, 8vw, 8rem);
+  line-height: 1;
 }
 
 .emoji-instruction {
@@ -1040,7 +1037,7 @@
   gap: 10px;
   margin: 8px 0 14px;
 }
-.phone-emoji-clue > div {
+.phone-emoji-clue > span {
   width: 58px;
   height: 58px;
   display: grid;
@@ -1048,8 +1045,10 @@
   border: 1px solid rgba(255,255,255,.25);
   border-radius: 15px;
   background: rgba(8,20,43,.58);
+  font-family: Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif;
+  font-size: 2rem;
+  line-height: 1;
 }
-.phone-emoji-clue svg { width: 29px; height: 29px; }
 .emoji-answer-field {
   display: grid;
   gap: 8px;
@@ -2119,7 +2118,7 @@
 .admin-topic-fields span,
 .admin-answer-field > span,
 .admin-street-fields span,
-.admin-icon-picker legend { color: #aab7cf; font-size: .7rem; font-weight: 900; letter-spacing: .05em; }
+.admin-emoji-field > span { color: #aab7cf; font-size: .7rem; font-weight: 900; letter-spacing: .05em; }
 .admin-topic-fields input,
 .admin-answer-field input,
 .admin-answer-field textarea,
@@ -2130,11 +2129,10 @@
 .admin-clue-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 0 16px 16px; }
 .admin-clue-card { min-width: 0; padding: 15px; border-radius: 15px; background: rgba(8,20,43,.46); }
 .admin-clue-card .admin-answer-field { margin-bottom: 11px; }
-.admin-icon-picker { margin: 0; padding: 0; border: 0; }
-.admin-icon-picker legend { margin-bottom: 7px; }
-.admin-icon-picker > div { display: flex; flex-wrap: wrap; gap: 6px; }
-.admin-icon-picker button { border: 1px solid rgba(255,255,255,.12); border-radius: 999px; padding: 6px 9px; color: #9eacc5; background: rgba(255,255,255,.04); font-size: .68rem; cursor: pointer; }
-.admin-icon-picker button.selected { color: #06182b; border-color: var(--cyan); background: var(--cyan); font-weight: 1000; }
+.admin-emoji-field { display: grid; gap: 7px; }
+.admin-emoji-field > input { width: 100%; min-height: 52px; border: 1px solid rgba(255,255,255,.16); border-radius: 11px; padding: 9px 12px; color: #fff; background: rgba(8,20,43,.5); font-family: Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif; font-size: 1.55rem; }
+.admin-emoji-field > small { color: #8f9eba; font-size: .7rem; }
+.admin-emoji-preview { min-height: 92px; display: flex; align-items: center; justify-content: center; border: 1px solid rgba(24,217,209,.22); border-radius: 13px; background: rgba(24,217,209,.05); font-family: Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif; font-size: 3rem; letter-spacing: .1em; }
 .admin-add-round { display: flex; align-items: center; gap: 7px; margin: 0 16px 16px; }
 .admin-street-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .admin-street-card { padding: 16px; border-radius: 16px; background: rgba(255,255,255,.04); }

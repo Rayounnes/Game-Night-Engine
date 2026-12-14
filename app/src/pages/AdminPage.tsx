@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, Check, Copy, History, Image as ImageIcon, Music, Plus, RotateCcw, Save, Settings2, Trash2, Upload, X } from 'lucide-react'
 import { io, type Socket } from 'socket.io-client'
-import { EMOJI_GANG_ICONS, VICE_PRICE_ICONS } from '../types'
+import { VICE_PRICE_ICONS } from '../types'
 
 const segmentLabels: Record<string, string> = {
   quiz: 'Vice Quiz',
@@ -32,35 +32,6 @@ const ruleCards = [
 ] as const
 
 const emojiTopicIds = ['films', 'places', 'people', 'songs', 'memes'] as const
-
-const emojiIconLabels: Record<string, string> = {
-  ship: 'Bateau',
-  snowflake: 'Flocon',
-  heart: 'Cœur',
-  glasses: 'Lunettes',
-  zap: 'Éclair',
-  castle: 'Château',
-  croissant: 'Croissant',
-  landmark: 'Monument',
-  'tree-palm': 'Palmier',
-  waves: 'Vagues',
-  sun: 'Soleil',
-  brain: 'Cerveau',
-  atom: 'Atome',
-  lightbulb: 'Ampoule',
-  music: 'Musique',
-  moon: 'Lune',
-  footprints: 'Pas',
-  'eye-off': 'Yeux fermés',
-  'car-front': 'Voiture',
-  umbrella: 'Parapluie',
-  'cloud-rain': 'Pluie',
-  coffee: 'Café',
-  dog: 'Chien',
-  flame: 'Feu',
-  eye: 'Regard',
-  users: 'Couple',
-}
 
 const priceIconLabels: Record<string, string> = {
   coffee: 'Café',
@@ -256,7 +227,7 @@ export function AdminPage() {
       draft.games.emoji.topics[topicId].clues.push({
         id: `emoji-${id}`,
         publicId: `clue-${id}`,
-        icons: ['heart'],
+        emojis: '❤️',
         answer: 'Nouvelle réponse',
         acceptedAnswers: ['nouvelle réponse'],
       })
@@ -298,18 +269,6 @@ export function AdminPage() {
   function updateEmojiClue(topicId: string, index: number, field: string, value: unknown) {
     updateConfig((draft) => {
       draft.games.emoji.topics[topicId].clues[index][field] = value
-    })
-  }
-
-  function toggleEmojiIcon(topicId: string, clueIndex: number, iconId: string) {
-    updateConfig((draft) => {
-      const icons = draft.games.emoji.topics[topicId].clues[clueIndex].icons
-      const index = icons.indexOf(iconId)
-      if (index >= 0) {
-        if (icons.length > 1) icons.splice(index, 1)
-      } else {
-        icons.push(iconId)
-      }
     })
   }
 
@@ -923,16 +882,19 @@ export function AdminPage() {
                         </div>
                       </div>
                       <label className="admin-answer-field"><span>Réponse affichée</span><input maxLength={200} value={clue.answer} onChange={(event) => updateEmojiClue(topicId, clueIndex, 'answer', event.target.value)} /></label>
-                      <fieldset className="admin-icon-picker">
-                        <legend>Icônes affichées</legend>
-                        <div>
-                          {EMOJI_GANG_ICONS.map((iconId) => (
-                            <button className={clue.icons.includes(iconId) ? 'selected' : ''} key={iconId} onClick={() => toggleEmojiIcon(topicId, clueIndex, iconId)} type="button">
-                              {emojiIconLabels[iconId] ?? iconId}
-                            </button>
-                          ))}
-                        </div>
-                      </fieldset>
+                      <label className="admin-emoji-field">
+                        <span>Emojis affichés</span>
+                        <div className="admin-emoji-preview" aria-label={`Aperçu : ${clue.emojis}`}>{clue.emojis}</div>
+                        <input
+                          autoComplete="off"
+                          inputMode="text"
+                          maxLength={80}
+                          onChange={(event) => updateEmojiClue(topicId, clueIndex, 'emojis', event.target.value)}
+                          placeholder="🎬 💖 🌴"
+                          value={clue.emojis}
+                        />
+                        <small>Utilise ton clavier emoji. Sur Mac : Contrôle + Commande + Espace.</small>
+                      </label>
                     </article>
                   ))}
                 </div>

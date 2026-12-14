@@ -2171,7 +2171,7 @@ function EmojiGangPhone({
       <motion.section className="phone-quiz-card emoji-answer-card glass-panel" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }}>
         <p className="eyebrow">{state.settings.gameNames.emoji.toUpperCase()} · {emojiGang.topicLabel.toUpperCase()}</p>
         {emojiGang.clue && (
-          <EmojiClueIcons className="phone-emoji-clue" clueIcons={emojiGang.clue.icons} />
+          <EmojiClueIcons className="phone-emoji-clue" emojis={emojiGang.clue.emojis} />
         )}
         <h1>{emojiGang.status === 'reveal' ? emojiGang.revealedAnswer : 'Regarde le grand écran'}</h1>
         {emojiGang.status === 'clue' ? (

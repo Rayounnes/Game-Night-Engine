@@ -1171,7 +1171,7 @@ function getCurrentEmojiAnswer(playerId: string) {
 function toPublicEmojiGangClue(clue: EmojiGangClue): PublicEmojiGangClue {
   return {
     id: clue.publicId,
-    icons: [...clue.icons],
+    emojis: clue.emojis,
   }
 }
 
@@ -3038,7 +3038,7 @@ function publicState(): RoomState {
     emojiGang: {
       ...state.emojiGang,
       clue: state.emojiGang.clue
-        ? { ...state.emojiGang.clue, icons: [...state.emojiGang.clue.icons] }
+        ? { ...state.emojiGang.clue }
         : null,
       playedTopics: [...state.emojiGang.playedTopics],
       results: state.emojiGang.results.map((result) => ({ ...result })),
