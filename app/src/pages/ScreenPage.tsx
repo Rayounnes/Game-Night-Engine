@@ -14,11 +14,24 @@ import { useRoom } from '../useRoom'
 
 const optionLetters = ['A', 'B', 'C', 'D']
 
+function activeScreenTheme(state: RoomState) {
+  if (state.viceFm.status !== 'idle') return 'fm'
+  if (state.focus.status !== 'idle') return 'focus'
+  if (state.theHeist.status !== 'idle') return 'heist'
+  if (state.barOuPasBar.status !== 'idle') return 'bar'
+  if (state.mostWanted.status !== 'idle') return 'wanted'
+  if (state.vicePrice.status !== 'idle') return 'price'
+  if (state.streetScramble.status !== 'idle') return 'street'
+  if (state.emojiGang.status !== 'idle') return 'emoji'
+  if (state.quiz.status !== 'idle') return 'quiz'
+  return 'lobby'
+}
+
 export function ScreenPage() {
   const { state, connected } = useRoom('screen')
 
   return (
-    <main className="screen-page">
+    <main className={`screen-page theme-${activeScreenTheme(state)}`}>
       <MiamiBackdrop />
       <ScreenHeader connected={connected} title={state.settings.event.title} />
       <AnimatePresence mode="wait">
@@ -135,8 +148,9 @@ function ScreenHeader({ connected, title }: { connected: boolean; title: string 
   return (
     <header className="screen-header">
       <div className="event-mark">
-        <span className="event-kicker">GAME NIGHT</span>
+        <span className="event-kicker">VICE COUNTY · LIVE FEED</span>
         <strong>{title}</strong>
+        <small>PRIVATE EVENT / CHANNEL 06</small>
       </div>
       <span className={`live-pill ${connected ? 'is-live' : ''}`}>
         <i /> {connected ? 'LIVE' : 'CONNEXION'}
@@ -160,9 +174,10 @@ function LobbyScreen({ state }: { state: RoomState }) {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.7 }}
         >
-          <p className="eyebrow">{formatEventDate(state.settings.event.date)}</p>
-          <h1>La ville<br />vous attend.</h1>
-          <p className="lobby-subtitle">Scanne. Entre ton nom. Choisis ton style.</p>
+          <div className="lobby-edition"><span>ONE NIGHT ONLY</span><b>{formatEventDate(state.settings.event.date)}</b></div>
+          <h1 className="vice-lockup"><span>VICE</span><em>CITY</em><b>BABY</b></h1>
+          <p className="lobby-subtitle">Huit joueurs. Deux équipes. Une ville sans pitié.</p>
+          <div className="lobby-tags"><span>LIVE</span><span>NO RULES</span><span>ALL NIGHT</span></div>
         </motion.div>
 
         <motion.div
@@ -171,6 +186,7 @@ function LobbyScreen({ state }: { state: RoomState }) {
           animate={{ opacity: 1, scale: 1 }}
           transition={{ delay: 0.15, duration: 0.55 }}
         >
+          <div className="join-card-head"><span>JOIN THE CREW</span><b>01</b></div>
           <div className="qr-frame">
             {state.guestUrl ? (
               <QRCodeSVG value={state.guestUrl} size={196} level="M" />

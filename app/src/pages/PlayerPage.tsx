@@ -497,8 +497,9 @@ export function PlayerPage() {
         initial={{ opacity: 0, y: 30 }}
         animate={{ opacity: 1, y: 0 }}
       >
-        <p className="eyebrow">{formatEventDate(state.settings.event.date)}</p>
-        <h1>Entre dans<br />la ville.</h1>
+        <div className="phone-vice-logo"><span>VICE</span><b>CITY</b><em>BABY</em></div>
+        <p className="eyebrow">{formatEventDate(state.settings.event.date)} · PRIVATE LOBBY</p>
+        <h1>Prends ta<br />place.</h1>
 
         <label>
           <span>TON PRÉNOM</span>
