@@ -986,16 +986,17 @@ function QuizPhone({
         animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
         transition={{ duration: .34, ease: [0.22, 1, 0.36, 1] }}
       >
-        <div
-          aria-label={quiz.status === 'reveal' ? 'Réponse révélée' : `${seconds} secondes restantes`}
-          className={`phone-timer quiz-phone-timer ${quiz.status === 'reveal' ? 'timer-reveal' : ''} ${timerTone}`}
-          role="timer"
-          style={{ '--timer-progress': progress } as CSSProperties}
-        >
-          <strong>{quiz.status === 'reveal' ? <Check aria-hidden="true" /> : seconds}</strong>
-          <span>{quiz.status === 'reveal' ? 'RÉPONSE' : 'SECONDES'}</span>
-          <i aria-hidden="true"><b style={{ transform: `scaleX(${progress})` }} /></i>
-        </div>
+        {quiz.status === 'question' && (
+          <div
+            aria-label={`${seconds} secondes restantes`}
+            className={`phone-timer quiz-phone-timer ${timerTone}`}
+            role="timer"
+            style={{ '--timer-progress': progress } as CSSProperties}
+          >
+            <strong>{seconds}</strong>
+            <i aria-hidden="true"><b style={{ transform: `scaleX(${progress})` }} /></i>
+          </div>
+        )}
         <h1>{quiz.question.prompt}</h1>
         <div className="phone-options">
           {quiz.question.options.map((option, index) => {
