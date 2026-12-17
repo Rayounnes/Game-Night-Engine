@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { motion } from 'motion/react'
 import { BellRing, CarFront, Check, Coins, Flame, Headphones, KeyRound, Lock, LockKeyhole, Radio, ScanFace, ScanSearch, Shuffle, ThumbsDown, Trophy, X } from 'lucide-react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
@@ -844,6 +844,10 @@ function PlayerExperience({
     return <EmojiScoreboardPhone connected={connected} player={player} state={state} />
   }
 
+  if (quiz.status === 'transition') {
+    return <QuizTransitionPhone connected={connected} player={player} state={state} />
+  }
+
   if ((quiz.status === 'question' || quiz.status === 'reveal') && quiz.question) {
     const selectedIndex = selectedAnswers[answerKey(quiz.runId, quiz.question.id)]
     return (
@@ -851,6 +855,7 @@ function PlayerExperience({
         answerPending={answerPending}
         connected={connected}
         error={error}
+        key={quiz.question.id}
         onAnswer={(optionIndex) => onAnswer(quiz.question!.id, optionIndex)}
         player={player}
         selectedIndex={selectedIndex}
@@ -872,6 +877,55 @@ function PlayerExperience({
   }
 
   return <WaitingPhone connected={connected} player={player} state={state} />
+}
+
+function QuizTransitionPhone({
+  connected,
+  player,
+  state,
+}: {
+  connected: boolean
+  player: Player
+  state: RoomState
+}) {
+  const quiz = state.quiz
+  const remainingMs = useCountdown(
+    quiz.startedAt,
+    quiz.durationMs,
+    quiz.status === 'transition',
+    state.serverNow,
+  )
+  const progress = quiz.durationMs ? remainingMs / quiz.durationMs : 0
+
+  return (
+    <main className="phone-page phone-waiting quiz-transition-phone">
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label={state.settings.gameNames.quiz.toUpperCase()} />
+      <motion.section
+        className="quiz-transition-phone-card"
+        initial={{ opacity: 0, y: 24, scale: .96 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: 'spring', stiffness: 220, damping: 21 }}
+      >
+        <p className="eyebrow">PROCHAINE QUESTION</p>
+        <motion.strong
+          initial={{ opacity: 0, scale: .7 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ delay: .08, type: 'spring', stiffness: 260, damping: 18 }}
+        >
+          {String(quiz.questionIndex + 1).padStart(2, '0')}
+        </motion.strong>
+        <span>QUESTION</span>
+        <div className="quiz-transition-track" aria-hidden="true">
+          <i style={{ transform: `scaleX(${1 - progress})` }} />
+        </div>
+        <div className="quiz-transition-player">
+          <PlayerAvatar avatar={player.avatar} size="small" />
+          <b>{player.nickname}</b>
+        </div>
+      </motion.section>
+    </main>
+  )
 }
 
 function QuizPhone({
@@ -900,6 +954,12 @@ function QuizPhone({
     state.serverNow,
   )
   const seconds = Math.ceil(remainingMs / 1000)
+  const progress = quiz.durationMs ? remainingMs / quiz.durationMs : 0
+  const timerTone = isQuestion && seconds <= 5
+    ? 'is-urgent'
+    : isQuestion && seconds <= 10
+      ? 'is-warning'
+      : ''
   const locked = selectedIndex !== undefined || answerPending || !isQuestion || remainingMs === 0
 
   if (!quiz.question) return null
@@ -911,22 +971,30 @@ function QuizPhone({
         ? 'Aucune réponse.'
         : 'Mauvaise réponse.'
     : answerPending
-      ? 'Envoi en cours.'
+      ? 'Verrouillage…'
       : selectedIndex !== undefined
-        ? 'Réponse envoyée.'
+        ? 'Réponse verrouillée. Résultat à la fin.'
         : 'Choisis une réponse.'
 
   return (
     <main className="phone-page quiz-phone-page">
       <MiamiBackdrop />
       <PhoneTopbar connected={connected} label={`QUESTION ${quiz.questionIndex + 1}/${quiz.totalQuestions}`} />
-      <section className="phone-quiz-card glass-panel">
+      <motion.section
+        className="phone-quiz-card glass-panel"
+        initial={{ opacity: 0, x: 34, filter: 'blur(8px)' }}
+        animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
+        transition={{ duration: .34, ease: [0.22, 1, 0.36, 1] }}
+      >
         <div
           aria-label={quiz.status === 'reveal' ? 'Réponse révélée' : `${seconds} secondes restantes`}
-          className={`phone-timer ${quiz.status === 'reveal' ? 'timer-reveal' : ''}`}
+          className={`phone-timer quiz-phone-timer ${quiz.status === 'reveal' ? 'timer-reveal' : ''} ${timerTone}`}
           role="timer"
+          style={{ '--timer-progress': progress } as CSSProperties}
         >
-          {quiz.status === 'reveal' ? <Check aria-hidden="true" /> : seconds}
+          <strong>{quiz.status === 'reveal' ? <Check aria-hidden="true" /> : seconds}</strong>
+          <span>{quiz.status === 'reveal' ? 'RÉPONSE' : 'SECONDES'}</span>
+          <i aria-hidden="true"><b style={{ transform: `scaleX(${progress})` }} /></i>
         </div>
         <h1>{quiz.question.prompt}</h1>
         <div className="phone-options">
@@ -935,21 +1003,40 @@ function QuizPhone({
             const correct = quiz.status === 'reveal' && quiz.correctIndex === index
             const wrongSelection = quiz.status === 'reveal' && selected && !correct
             return (
-              <button
+              <motion.button
+                animate={selected && quiz.status === 'question'
+                  ? { scale: [1, .96, 1.025, 1] }
+                  : wrongSelection
+                    ? { x: [0, -7, 6, -4, 0] }
+                    : { scale: 1, x: 0 }}
                 aria-pressed={selected}
                 className={`${selected ? 'selected' : ''} ${correct ? 'correct' : ''} ${wrongSelection ? 'wrong' : ''}`}
                 disabled={locked}
                 key={option}
-                onClick={() => onAnswer(index)}
+                onClick={() => {
+                  navigator.vibrate?.(35)
+                  onAnswer(index)
+                }}
+                transition={{ duration: selected && quiz.status === 'question' ? .38 : .32 }}
                 type="button"
+                whileTap={{ scale: .965 }}
               >
                 <span>{optionLetters[index]}</span>
                 <strong>{option}</strong>
+                {selected && quiz.status === 'question' && (
+                  <motion.div
+                    className="answer-locked-icon"
+                    initial={{ opacity: 0, rotate: -20, scale: .4 }}
+                    animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                  >
+                    <Lock aria-hidden="true" />
+                  </motion.div>
+                )}
                 {correct && <Check aria-hidden="true" />}
                 {wrongSelection && <X aria-hidden="true" />}
                 {correct && <span className="sr-only">Bonne réponse</span>}
                 {wrongSelection && <span className="sr-only">Ta réponse est incorrecte</span>}
-              </button>
+              </motion.button>
             )
           })}
         </div>
@@ -958,7 +1045,7 @@ function QuizPhone({
           <span>{player.quizScore} PTS</span>
           <span>{selectedIndex !== undefined && quiz.status !== 'reveal' ? <Lock size={14} aria-hidden="true" /> : null}{answerStatus}</span>
         </div>
-      </section>
+      </motion.section>
     </main>
   )
 }

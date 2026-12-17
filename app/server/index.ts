@@ -72,6 +72,7 @@ let focusRounds = showConfig.games.focus.rounds
 let theHeistWords = showConfig.games.heist.words
 let viceFmRounds = showConfig.games.fm.rounds
 let quizDurationMs = showConfig.games.quiz.durationMs
+const quizTransitionMs = 1_800
 let emojiGangDurationMs = showConfig.games.emoji.durationMs
 let emojiGangTransitionMs = showConfig.games.emoji.transitionMs
 let streetScrambleDurationMs = showConfig.games.street.durationMs
@@ -631,7 +632,8 @@ function createEmptyBuzzerState(): RoomState['buzzer'] {
 }
 
 function canOpenBuzzer(): boolean {
-  return state.quiz.status !== 'question' &&
+  return state.quiz.status !== 'transition' &&
+    state.quiz.status !== 'question' &&
     state.quiz.status !== 'reveal' &&
     state.emojiGang.status === 'idle' &&
     state.streetScramble.status === 'idle' &&
@@ -733,7 +735,28 @@ function startQuiz() {
   state.showView = 'game'
   state.quiz.runId = randomUUID()
   state.quiz.ranking = []
-  openQuizQuestion(0)
+  prepareQuizQuestion(0)
+}
+
+function prepareQuizQuestion(index: number) {
+  const question = quizQuestions[index]
+  if (!question) return
+
+  clearQuizTimer()
+  currentAnswers.clear()
+  state.quiz = {
+    ...state.quiz,
+    status: 'transition',
+    questionIndex: index,
+    question: null,
+    startedAt: Date.now(),
+    durationMs: quizTransitionMs,
+    correctIndex: null,
+    answerCount: 0,
+    optionCounts: question.options.map(() => 0),
+  }
+  updateState()
+  quizTimer = setTimeout(() => openQuizQuestion(index), quizTransitionMs)
 }
 
 function openQuizQuestion(index: number) {
@@ -748,6 +771,7 @@ function openQuizQuestion(index: number) {
     questionIndex: index,
     question: toPublicQuestion(question),
     startedAt: Date.now(),
+    durationMs: quizDurationMs,
     correctIndex: null,
     answerCount: 0,
     optionCounts: question.options.map(() => 0),
@@ -828,7 +852,7 @@ function nextQuizQuestion() {
     showLeaderboard()
     return
   }
-  openQuizQuestion(nextIndex)
+  prepareQuizQuestion(nextIndex)
 }
 
 function showLeaderboard() {

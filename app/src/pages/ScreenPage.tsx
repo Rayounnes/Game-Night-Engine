@@ -99,8 +99,10 @@ export function ScreenPage() {
           <EmojiGangScreen key="emoji-clue" state={state} />
         ) : state.emojiGang.status === 'scoreboard' ? (
           <EmojiGangScoreboard key="emoji-scoreboard" state={state} />
+        ) : state.quiz.status === 'transition' ? (
+          <QuizTransitionScreen key={`quiz-transition-${state.quiz.questionIndex}`} state={state} />
         ) : state.quiz.status === 'question' || state.quiz.status === 'reveal' ? (
-          <QuizScreen key="quiz" state={state} />
+          <QuizScreen key={`quiz-question-${state.quiz.questionIndex}`} state={state} />
         ) : state.quiz.status === 'leaderboard' ? (
           <LeaderboardScreen key="leaderboard" state={state} />
         ) : state.quiz.status === 'teams' ? (
@@ -213,6 +215,49 @@ function LobbyScreen({ state }: { state: RoomState }) {
   )
 }
 
+function QuizTransitionScreen({ state }: { state: RoomState }) {
+  const quiz = state.quiz
+  const remainingMs = useCountdown(
+    quiz.startedAt,
+    quiz.durationMs,
+    quiz.status === 'transition',
+    state.serverNow,
+  )
+  const progress = quiz.durationMs ? remainingMs / quiz.durationMs : 0
+
+  return (
+    <motion.section
+      className="screen-content quiz-transition-screen"
+      initial={{ opacity: 0, scale: 1.04 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: .97 }}
+      transition={{ duration: .32 }}
+    >
+      <motion.p
+        className="eyebrow"
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: .12 }}
+      >
+        {state.settings.gameNames.quiz.toUpperCase()}
+      </motion.p>
+      <motion.div
+        className="quiz-transition-number"
+        initial={{ opacity: 0, y: 28, scale: .9 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: 'spring', stiffness: 220, damping: 20 }}
+      >
+        <span>QUESTION</span>
+        <strong>{String(quiz.questionIndex + 1).padStart(2, '0')}</strong>
+      </motion.div>
+      <div className="quiz-transition-track" aria-hidden="true">
+        <i style={{ transform: `scaleX(${1 - progress})` }} />
+      </div>
+      <p>Préparez vos téléphones.</p>
+    </motion.section>
+  )
+}
+
 function QuizScreen({ state }: { state: RoomState }) {
   const quiz = state.quiz
   const isQuestion = quiz.status === 'question'
@@ -224,6 +269,11 @@ function QuizScreen({ state }: { state: RoomState }) {
   )
   const seconds = Math.ceil(remainingMs / 1000)
   const progress = quiz.durationMs ? remainingMs / quiz.durationMs : 0
+  const timerTone = isQuestion && seconds <= 5
+    ? 'is-urgent'
+    : isQuestion && seconds <= 10
+      ? 'is-warning'
+      : ''
   const rankedPlayers = quiz.ranking
     .map((playerId) => state.players.find((player) => player.id === playerId))
     .filter((player): player is Player => Boolean(player))
@@ -233,9 +283,10 @@ function QuizScreen({ state }: { state: RoomState }) {
   return (
     <motion.section
       className="screen-content quiz-screen"
-      initial={{ opacity: 0, x: 80 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: -80 }}
+      initial={{ opacity: 0, x: 110, filter: 'blur(10px)' }}
+      animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
+      exit={{ opacity: 0, x: -90, filter: 'blur(8px)' }}
+      transition={{ duration: .42, ease: [0.22, 1, 0.36, 1] }}
     >
       <div className="quiz-topline">
         <div>
@@ -243,11 +294,18 @@ function QuizScreen({ state }: { state: RoomState }) {
           <strong>QUESTION {quiz.questionIndex + 1}/{quiz.totalQuestions}</strong>
         </div>
         <div
-          className={`tv-timer ${quiz.status === 'reveal' ? 'timer-reveal' : ''}`}
+          aria-label={quiz.status === 'reveal' ? 'Réponse révélée' : `${seconds} secondes restantes`}
+          className={`tv-timer ${quiz.status === 'reveal' ? 'timer-reveal' : ''} ${timerTone}`}
           style={{ '--timer-progress': progress } as CSSProperties}
+          role="timer"
         >
-          {quiz.status === 'reveal' ? '✓' : seconds}
+          <strong>{quiz.status === 'reveal' ? '✓' : seconds}</strong>
+          <span>{quiz.status === 'reveal' ? 'RÉPONSE' : 'SECONDES'}</span>
         </div>
+      </div>
+
+      <div className={`quiz-time-rail ${timerTone}`} aria-hidden="true">
+        <i style={{ transform: `scaleX(${progress})` }} />
       </div>
 
       <h1 className="quiz-question">{quiz.question.prompt}</h1>
@@ -258,9 +316,14 @@ function QuizScreen({ state }: { state: RoomState }) {
           const isWrong = quiz.status === 'reveal' && quiz.correctIndex !== index
           return (
             <motion.article
+              animate={isCorrect
+                ? { opacity: 1, y: 0, scale: [1, 1.035, 1] }
+                : { opacity: 1, y: 0, scale: 1 }}
               className={`tv-option option-${index} ${isCorrect ? 'is-correct' : ''} ${isWrong ? 'is-wrong' : ''}`}
+              initial={{ opacity: 0, y: 24 }}
               key={option}
               layout
+              transition={{ delay: index * .055, duration: .36 }}
             >
               <span className="option-letter">{optionLetters[index]}</span>
               <strong>{option}</strong>

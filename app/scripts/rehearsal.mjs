@@ -311,6 +311,7 @@ try {
     if (index === 0) {
       await waitFor(() => state.players.length === 1, 'single player')
       host.emit('host:quiz-start')
+      await waitFor(() => state.quiz.status === 'transition', 'single-player quiz transition')
       await waitFor(() => state.quiz.status === 'question', 'single-player quiz start')
       const answer = await acknowledge(socket, 'player:quiz-answer', 0)
       if (!answer.ok) throw new Error(answer.error)
@@ -327,14 +328,33 @@ try {
   passed('eight players joined')
 
   host.emit('host:quiz-start')
+  await waitFor(() => state.quiz.status === 'transition', 'quiz opening transition')
   for (let index = 0; index < state.quiz.totalQuestions; index += 1) {
     await waitFor(
       () => state.quiz.status === 'question' && state.quiz.questionIndex === index,
       `quiz ${index + 1}`,
     )
+    if (index === 0) {
+      const hiddenAnswer = await acknowledge(players[0], 'player:quiz-answer', 0)
+      if (!hiddenAnswer.ok || 'correct' in hiddenAnswer) {
+        throw new Error('Quiz answer leaked correctness before reveal')
+      }
+      await waitFor(() => state.quiz.answerCount === 1, 'hidden quiz answer')
+      if (state.quiz.status !== 'question' || state.quiz.correctIndex !== null) {
+        throw new Error('Quiz revealed before every player answered')
+      }
+    }
     host.emit('host:quiz-reveal')
     await waitFor(() => state.quiz.status === 'reveal', `quiz reveal ${index + 1}`)
-    host.emit(index === state.quiz.totalQuestions - 1 ? 'host:quiz-show-leaderboard' : 'host:quiz-next')
+    if (index === state.quiz.totalQuestions - 1) {
+      host.emit('host:quiz-show-leaderboard')
+    } else {
+      host.emit('host:quiz-next')
+      await waitFor(
+        () => state.quiz.status === 'transition' && state.quiz.questionIndex === index + 1,
+        `quiz transition ${index + 2}`,
+      )
+    }
   }
   await waitFor(() => state.quiz.status === 'leaderboard', 'quiz leaderboard')
   host.emit('host:quiz-form-teams')

@@ -18,7 +18,7 @@ export function HostPage() {
   const remainingMs = useCountdown(
     quiz.startedAt,
     quiz.durationMs,
-    quiz.status === 'question',
+    quiz.status === 'transition' || quiz.status === 'question',
     state.serverNow,
   )
   const seconds = Math.ceil(remainingMs / 1000)
@@ -91,6 +91,7 @@ export function HostPage() {
   const finalFmRound = viceFm.roundIndex === viceFm.totalRounds - 1
   const connectedPlayers = state.players.filter((player) => player.connected).length
   const canOpenBuzzer = connectedPlayers > 0 &&
+    quiz.status !== 'transition' &&
     quiz.status !== 'question' &&
     quiz.status !== 'reveal' &&
     emojiGang.status === 'idle' &&
@@ -254,7 +255,7 @@ export function HostPage() {
         <article className="host-panel quiz-control-panel">
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.quiz}</h2>
-            <span>{quiz.status === 'question' ? `${seconds}s` : quizLabel(quiz.status)}</span>
+            <span>{quiz.status === 'transition' || quiz.status === 'question' ? `${seconds}s` : quizLabel(quiz.status)}</span>
           </div>
 
           {quiz.status === 'idle' && (
@@ -269,6 +270,13 @@ export function HostPage() {
                 Démarrer {state.settings.gameNames.quiz}
               </button>
             </>
+          )}
+
+          {quiz.status === 'transition' && (
+            <div className="host-question-summary">
+              <span>QUESTION {quiz.questionIndex + 1}/{quiz.totalQuestions}</span>
+              <strong>La question arrive…</strong>
+            </div>
           )}
 
           {(quiz.status === 'question' || quiz.status === 'reveal') && quiz.question && (
@@ -1026,6 +1034,7 @@ function emojiGangLabel(status: string): string {
 function quizLabel(status: string): string {
   switch (status) {
     case 'idle': return 'Lobby'
+    case 'transition': return 'Question suivante'
     case 'question': return 'Question active'
     case 'reveal': return 'Réponse affichée'
     case 'leaderboard': return 'Classement'
