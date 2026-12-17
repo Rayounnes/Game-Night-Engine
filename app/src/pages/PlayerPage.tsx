@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
-import { BellRing, CarFront, Check, Coins, Flame, Headphones, KeyRound, Lock, LockKeyhole, Radio, ScanFace, ScanSearch, Shuffle, ThumbsDown, Trophy, X } from 'lucide-react'
+import { motion } from 'motion/react'
+import { BellRing, CarFront, Check, Coins, Flame, Headphones, KeyRound, Lock, LockKeyhole, Radio, ScanFace, ScanSearch, Shuffle, ThumbsDown, Trophy, Tv, X } from 'lucide-react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
 import { MiamiBackdrop } from '../components/MiamiBackdrop'
 import { PlayerAvatar } from '../components/PlayerAvatar'
@@ -977,6 +977,30 @@ function QuizPhone({
         ? 'Regarde l’écran.'
         : 'Choisis une réponse.'
 
+  if (waitingForReveal) {
+    return (
+      <main className="phone-page quiz-look-up-page">
+        <MiamiBackdrop />
+        <motion.section
+          animate={{ opacity: 1, scale: 1 }}
+          className="quiz-look-up-full"
+          initial={{ opacity: 0, scale: 1.025 }}
+          transition={{ duration: .3, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <motion.div
+            animate={{ y: [0, -6, 0] }}
+            className="quiz-tv-icon"
+            transition={{ duration: 1.4, ease: 'easeInOut', repeat: Infinity }}
+          >
+            <Tv aria-hidden="true" />
+          </motion.div>
+          <h1>Regarde la TV.</h1>
+          <div className="quiz-look-up-pulse" aria-hidden="true"><i /></div>
+        </motion.section>
+      </main>
+    )
+  }
+
   return (
     <main className="phone-page quiz-phone-page">
       <MiamiBackdrop />
@@ -987,37 +1011,14 @@ function QuizPhone({
         animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
         transition={{ duration: .34, ease: [0.22, 1, 0.36, 1] }}
       >
-        <AnimatePresence mode="wait" initial={false}>
-          {waitingForReveal ? (
-            <motion.div
-              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-              className="quiz-look-up"
-              exit={{ opacity: 0, y: -18, filter: 'blur(6px)' }}
-              initial={{ opacity: 0, y: 20, filter: 'blur(6px)' }}
-              key="look-up"
-              transition={{ duration: .28, ease: [0.22, 1, 0.36, 1] }}
-            >
-              <motion.div
-                animate={{ y: [0, -7, 0] }}
-                className="quiz-look-up-icon"
-                transition={{ duration: 1.4, ease: 'easeInOut', repeat: Infinity }}
-              >
-                <ScanSearch aria-hidden="true" />
-              </motion.div>
-              <p className="eyebrow">{answerPending ? 'VERROUILLAGE…' : 'RÉPONSE VERROUILLÉE'}</p>
-              <h1>Regarde l’écran.</h1>
-              <p>Le résultat arrive sur la télévision.</p>
-              <div className="quiz-look-up-pulse" aria-hidden="true"><i /></div>
-            </motion.div>
-          ) : (
-            <motion.div
-              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-              className="quiz-answer-stage"
-              exit={{ opacity: 0, y: -18, filter: 'blur(6px)' }}
-              initial={{ opacity: 0, y: 18, filter: 'blur(6px)' }}
-              key={quiz.status === 'reveal' ? 'reveal' : 'question'}
-              transition={{ duration: .3, ease: [0.22, 1, 0.36, 1] }}
-            >
+        <motion.div
+          animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+          className="quiz-answer-stage"
+          exit={{ opacity: 0, y: -18, filter: 'blur(6px)' }}
+          initial={{ opacity: 0, y: 18, filter: 'blur(6px)' }}
+          key={quiz.status === 'reveal' ? 'reveal' : 'question'}
+          transition={{ duration: .3, ease: [0.22, 1, 0.36, 1] }}
+        >
               {quiz.status === 'question' && (
                 <div
                   aria-label={`${seconds} secondes restantes`}
@@ -1073,9 +1074,7 @@ function QuizPhone({
                   )
                 })}
               </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        </motion.div>
         {error && <p className="phone-answer-error" role="alert">{error}</p>}
         <div className="phone-quiz-footer" aria-live="polite">
           <span>{player.quizScore} PTS</span>
