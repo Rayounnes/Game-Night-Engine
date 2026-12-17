@@ -713,12 +713,10 @@ function closeBuzzer() {
 }
 
 function startQuiz() {
-  const eightPlayersReady =
-    state.players.length === 8 && state.players.every((player) => player.connected)
   if (
     state.quiz.status !== 'idle' ||
     !canStartSegment('quiz') ||
-    !eightPlayersReady
+    !hasConnectedPlayers()
   ) return
 
   clearQuizTimer()
@@ -968,9 +966,7 @@ function startEmojiGang(topicId: unknown) {
   ) return
 
   const topic = emojiGangTopics[topicId]
-  const teamsReady =
-    state.players.length === 8 &&
-    state.players.every((player) => player.team && player.connected)
+  const teamsReady = connectedPlayersHaveTeams()
   const playedTopics = state.emojiGang.playedTopics
   const segmentId = `emoji-${topicId}` as SegmentId
   if (
@@ -1196,6 +1192,20 @@ function canStartSegment(segmentId: SegmentId): boolean {
   return state.buzzer.status === 'idle' && state.showFlow.currentSegment === segmentId
 }
 
+function hasConnectedPlayers(): boolean {
+  return state.players.some((player) => player.connected)
+}
+
+function connectedPlayersHaveTeams(): boolean {
+  const connectedPlayers = state.players.filter((player) => player.connected)
+  return connectedPlayers.length > 0 && connectedPlayers.every((player) => player.team)
+}
+
+function everyConnectedPlayer(check: (player: Player) => boolean): boolean {
+  const connectedPlayers = state.players.filter((player) => player.connected)
+  return connectedPlayers.length > 0 && connectedPlayers.every(check)
+}
+
 function advanceShowFlow(completedSegment: SegmentId) {
   if (state.showFlow.currentSegment !== completedSegment) return
   const nextIndex = state.showFlow.currentIndex + 1
@@ -1277,9 +1287,7 @@ function createEmptyStreetScrambleState(completed = false): RoomState['streetScr
 }
 
 function startStreetScramble() {
-  const teamsReady =
-    state.players.length === 8 &&
-    state.players.every((player) => player.team && player.connected)
+  const teamsReady = connectedPlayersHaveTeams()
   if (
     state.quiz.status !== 'teams' ||
     state.emojiGang.status !== 'idle' ||
@@ -1441,10 +1449,7 @@ function finishStreetScramble() {
 
 function maybeRevealStreetScrambleWhenEveryoneAnswered() {
   if (state.streetScramble.status !== 'round') return
-  if (
-    state.players.length === 8 &&
-    state.players.every((player) => currentStreetAnswers.has(player.id))
-  ) {
+  if (everyConnectedPlayer((player) => currentStreetAnswers.has(player.id))) {
     revealStreetScramble()
   }
 }
@@ -1491,9 +1496,7 @@ function createEmptyVicePriceState(completed = false): RoomState['vicePrice'] {
 }
 
 function startVicePrice() {
-  const teamsReady =
-    state.players.length === 8 &&
-    state.players.every((player) => player.team && player.connected)
+  const teamsReady = connectedPlayersHaveTeams()
   if (
     state.quiz.status !== 'teams' ||
     state.emojiGang.status !== 'idle' ||
@@ -1681,10 +1684,7 @@ function finishVicePrice() {
 
 function maybeRevealVicePriceWhenEveryoneAnswered() {
   if (state.vicePrice.status !== 'round') return
-  if (
-    state.players.length === 8 &&
-    state.players.every((player) => currentVicePriceGuesses.has(player.id))
-  ) {
+  if (everyConnectedPlayer((player) => currentVicePriceGuesses.has(player.id))) {
     revealVicePrice()
   }
 }
@@ -1759,9 +1759,7 @@ function createEmptyBarOuPasBarState(completed = false): RoomState['barOuPasBar'
 }
 
 function startBarOuPasBar() {
-  const teamsReady =
-    state.players.length === 8 &&
-    state.players.every((player) => player.team && player.connected)
+  const teamsReady = connectedPlayersHaveTeams()
   if (
     state.quiz.status !== 'teams' ||
     state.emojiGang.status !== 'idle' ||
@@ -1905,10 +1903,9 @@ function finishBarOuPasBar() {
 
 function maybeRevealBarOuPasBarWhenEveryoneVoted() {
   if (state.barOuPasBar.status !== 'round') return
-  if (
-    state.players.length === 8 &&
-    state.players.every((player) => currentBarVotes.has(player.id))
-  ) revealBarOuPasBar()
+  if (everyConnectedPlayer((player) => currentBarVotes.has(player.id))) {
+    revealBarOuPasBar()
+  }
 }
 
 function getCurrentBarVote(playerId: string) {
@@ -1952,9 +1949,7 @@ function createEmptyMostWantedState(completed = false): RoomState['mostWanted'] 
 }
 
 function startMostWanted() {
-  const teamsReady =
-    state.players.length === 8 &&
-    state.players.every((player) => player.team && player.connected)
+  const teamsReady = connectedPlayersHaveTeams()
   if (
     state.quiz.status !== 'teams' ||
     state.emojiGang.status !== 'idle' ||
@@ -2120,10 +2115,7 @@ function finishMostWanted() {
 
 function maybeRevealMostWantedWhenEveryoneAnswered() {
   if (state.mostWanted.status !== 'round') return
-  if (
-    state.players.length === 8 &&
-    state.players.every((player) => currentMostWantedAnswers.has(player.id))
-  ) {
+  if (everyConnectedPlayer((player) => currentMostWantedAnswers.has(player.id))) {
     revealMostWanted()
   }
 }
@@ -2176,9 +2168,7 @@ function createEmptyFocusState(completed = false): RoomState['focus'] {
 }
 
 function startFocus() {
-  const teamsReady =
-    state.players.length === 8 &&
-    state.players.every((player) => player.team && player.connected)
+  const teamsReady = connectedPlayersHaveTeams()
   if (
     state.quiz.status !== 'teams' ||
     state.emojiGang.status !== 'idle' ||
@@ -2368,9 +2358,7 @@ function createEmptyTheHeistState(completed = false): RoomState['theHeist'] {
 }
 
 function startTheHeist() {
-  const teamsReady =
-    state.players.length === 8 &&
-    state.players.every((player) => player.team && player.connected)
+  const teamsReady = connectedPlayersHaveTeams()
   if (
     state.quiz.status !== 'teams' ||
     state.emojiGang.status !== 'idle' ||
@@ -2397,9 +2385,10 @@ function startTheHeist() {
 }
 
 function prepareTheHeistTurn(turnIndex: number) {
-  const currentTeam = turnIndex % 2 === 0 ? 'pink' : 'cyan'
-  const clueGiver = getTheHeistClueGiver(currentTeam, turnIndex)
-  if (!clueGiver) return
+  const scheduledTeam = turnIndex % 2 === 0 ? 'pink' : 'cyan'
+  const clueGiver = getTheHeistClueGiver(scheduledTeam, turnIndex)
+  if (!clueGiver?.team) return
+  const currentTeam = clueGiver.team
 
   clearTheHeistTimer()
   state.theHeist = {
@@ -2517,9 +2506,15 @@ function getTheHeistClueGiver(
   team: 'pink' | 'cyan',
   turnIndex: number,
 ): Player | undefined {
-  const teamPlayers = state.players.filter((player) => player.team === team)
+  const connectedTeamPlayers = state.players.filter(
+    (player) => player.team === team && player.connected,
+  )
+  const availablePlayers = connectedTeamPlayers.length > 0
+    ? connectedTeamPlayers
+    : state.players.filter((player) => player.team && player.connected)
+  if (availablePlayers.length === 0) return undefined
   const teamTurnIndex = Math.floor(turnIndex / 2)
-  return teamPlayers[teamTurnIndex % teamPlayers.length]
+  return availablePlayers[teamTurnIndex % availablePlayers.length]
 }
 
 function getTheHeistWord(turnIndex: number, wordIndex: number): string | undefined {
@@ -2574,9 +2569,7 @@ function createEmptyViceFmState(completed = false): RoomState['viceFm'] {
 }
 
 function startViceFm() {
-  const teamsReady =
-    state.players.length === 8 &&
-    state.players.every((player) => player.team && player.connected)
+  const teamsReady = connectedPlayersHaveTeams()
   if (
     state.quiz.status !== 'teams' ||
     state.emojiGang.status !== 'idle' ||
@@ -2745,10 +2738,7 @@ function showViceFmWinner() {
 
 function maybeRevealViceFmWhenEveryoneAnswered() {
   if (state.viceFm.status !== 'round') return
-  if (
-    state.players.length === 8 &&
-    state.players.every((player) => currentViceFmAnswers.has(player.id))
-  ) {
+  if (everyConnectedPlayer((player) => currentViceFmAnswers.has(player.id))) {
     revealViceFm()
   }
 }
@@ -2787,10 +2777,7 @@ function clearViceFmTimer() {
 
 function maybeRevealWhenEveryoneAnswered() {
   if (state.quiz.status !== 'question') return
-  if (
-    state.players.length === 8 &&
-    state.players.every((player) => currentAnswers.has(player.id))
-  ) {
+  if (everyConnectedPlayer((player) => currentAnswers.has(player.id))) {
     revealQuiz()
   }
 }

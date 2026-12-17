@@ -307,6 +307,21 @@ try {
     players.push(socket)
     playerIds.push(joined.playerId)
     playerSessions.push(joined)
+
+    if (index === 0) {
+      await waitFor(() => state.players.length === 1, 'single player')
+      host.emit('host:quiz-start')
+      await waitFor(() => state.quiz.status === 'question', 'single-player quiz start')
+      const answer = await acknowledge(socket, 'player:quiz-answer', 0)
+      if (!answer.ok) throw new Error(answer.error)
+      await waitFor(() => state.quiz.status === 'reveal', 'single-player auto reveal')
+      host.emit('host:quiz-reset')
+      await waitFor(
+        () => state.quiz.status === 'idle' && state.roomOpen,
+        'single-player quiz reset',
+      )
+      passed('quiz starts and advances with one connected player')
+    }
   }
   await waitFor(() => state.players.length === 8, 'eight players')
   passed('eight players joined')

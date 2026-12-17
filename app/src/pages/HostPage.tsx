@@ -101,7 +101,7 @@ export function HostPage() {
     focus.status === 'idle' &&
     theHeist.status === 'idle' &&
     viceFm.status === 'idle'
-  const canStart = state.players.length === 8 && connectedPlayers === 8 && buzzer.status === 'idle'
+  const canStart = connectedPlayers > 0 && buzzer.status === 'idle'
   const heistClueGiver = state.players.find(
     (player) => player.id === theHeist.clueGiverId,
   )
@@ -259,7 +259,7 @@ export function HostPage() {
 
           {quiz.status === 'idle' && (
             <>
-              <p className="host-note">{quiz.totalQuestions} questions. Les 8 joueurs doivent être connectés.</p>
+              <p className="host-note">{quiz.totalQuestions} questions. Un joueur connecté suffit pour commencer.</p>
               <button
                 className="primary-button host-main-action"
                 disabled={!canStart || state.showFlow.currentSegment !== 'quiz'}
@@ -333,7 +333,7 @@ export function HostPage() {
               <p className="host-note">Les joueurs buzzent, puis répondent à voix haute. +{emojiGang.awardPoints} si correct, −{emojiGang.deductPoints} si pénalisé.</p>
               <button
                 className="primary-button host-main-action"
-                disabled={connectedPlayers !== 8 || buzzer.status !== 'idle'}
+                disabled={!canStart}
                 onClick={() => socket.emit('host:emoji-start', emojiGang.topic)}
                 type="button"
               >
@@ -420,7 +420,7 @@ export function HostPage() {
               <p className="host-note">Dix mots. Trente secondes. Jusqu'à 100 points par réponse.</p>
               <button
                 className="primary-button host-main-action"
-                disabled={connectedPlayers !== 8 || buzzer.status !== 'idle'}
+                disabled={!canStart}
                 onClick={() => socket.emit('host:street-start')}
                 type="button"
               >
@@ -492,7 +492,7 @@ export function HostPage() {
               <p className="host-note">Six produits. Le plus proche sans dépasser gagne.</p>
               <button
                 className="primary-button host-main-action"
-                disabled={connectedPlayers !== 8 || buzzer.status !== 'idle'}
+                disabled={!canStart}
                 onClick={() => socket.emit('host:price-start')}
                 type="button"
               >
@@ -557,7 +557,7 @@ export function HostPage() {
             !barOuPasBar.completed && (
             <>
               <p className="host-note">Les joueurs votent Bar ou Pas Bar.</p>
-              <button className="primary-button host-main-action" disabled={connectedPlayers !== 8 || buzzer.status !== 'idle'} onClick={() => socket.emit('host:bar-start')} type="button">
+              <button className="primary-button host-main-action" disabled={!canStart} onClick={() => socket.emit('host:bar-start')} type="button">
                 Démarrer {state.settings.gameNames.bar}
               </button>
             </>
@@ -612,7 +612,7 @@ export function HostPage() {
               <p className="host-note">Huit suspects. Trente secondes. Jusqu'à 100 points.</p>
               <button
                 className="primary-button host-main-action"
-                disabled={connectedPlayers !== 8 || buzzer.status !== 'idle'}
+                disabled={!canStart}
                 onClick={() => socket.emit('host:wanted-start')}
                 type="button"
               >
@@ -681,7 +681,7 @@ export function HostPage() {
             !focus.completed && (
             <>
               <p className="host-note">L’image devient nette. Le premier joueur peut buzzer.</p>
-              <button className="primary-button host-main-action" disabled={connectedPlayers !== 8 || buzzer.status !== 'idle'} onClick={() => socket.emit('host:focus-start')} type="button">
+              <button className="primary-button host-main-action" disabled={!canStart} onClick={() => socket.emit('host:focus-start')} type="button">
                 Démarrer {state.settings.gameNames.focus}
               </button>
             </>
@@ -748,7 +748,7 @@ export function HostPage() {
               <p className="host-note">Quatre manches. Dix mots. Cent points par mot.</p>
               <button
                 className="primary-button host-main-action"
-                disabled={connectedPlayers !== 8 || buzzer.status !== 'idle'}
+                disabled={!canStart}
                 onClick={() => socket.emit('host:heist-start')}
                 type="button"
               >
@@ -844,7 +844,7 @@ export function HostPage() {
               <p className="host-note">Dix pistes. Soixante secondes. La finale vaut double.</p>
               <button
                 className="primary-button host-main-action"
-                disabled={connectedPlayers !== 8 || buzzer.status !== 'idle'}
+                disabled={!canStart}
                 onClick={() => socket.emit('host:fm-start')}
                 type="button"
               >
