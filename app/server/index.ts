@@ -73,6 +73,8 @@ let theHeistWords = showConfig.games.heist.words
 let viceFmRounds = showConfig.games.fm.rounds
 let quizDurationMs = showConfig.games.quiz.durationMs
 const quizTransitionMs = 1_800
+// Temporary test hold for checking the solo-player locked-answer screen.
+const quizTestRevealDelayMs = 2_500
 let emojiGangDurationMs = showConfig.games.emoji.durationMs
 let emojiGangTransitionMs = showConfig.games.emoji.transitionMs
 let streetScrambleDurationMs = showConfig.games.street.durationMs
@@ -2802,7 +2804,8 @@ function clearViceFmTimer() {
 function maybeRevealWhenEveryoneAnswered() {
   if (state.quiz.status !== 'question') return
   if (everyConnectedPlayer((player) => currentAnswers.has(player.id))) {
-    revealQuiz()
+    clearQuizTimer()
+    quizTimer = setTimeout(revealQuiz, quizTestRevealDelayMs)
   }
 }
 

@@ -315,6 +315,10 @@ try {
       await waitFor(() => state.quiz.status === 'question', 'single-player quiz start')
       const answer = await acknowledge(socket, 'player:quiz-answer', 0)
       if (!answer.ok) throw new Error(answer.error)
+      await sleep(1_000)
+      if (state.quiz.status !== 'question') {
+        throw new Error('Quiz did not hold the solo-player answer before reveal')
+      }
       await waitFor(() => state.quiz.status === 'reveal', 'single-player auto reveal')
       host.emit('host:quiz-reset')
       await waitFor(

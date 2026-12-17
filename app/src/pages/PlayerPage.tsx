@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
-import { motion } from 'motion/react'
+import { AnimatePresence, motion } from 'motion/react'
 import { BellRing, CarFront, Check, Coins, Flame, Headphones, KeyRound, Lock, LockKeyhole, Radio, ScanFace, ScanSearch, Shuffle, ThumbsDown, Trophy, X } from 'lucide-react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
 import { MiamiBackdrop } from '../components/MiamiBackdrop'
@@ -961,6 +961,7 @@ function QuizPhone({
       ? 'is-warning'
       : ''
   const locked = selectedIndex !== undefined || answerPending || !isQuestion || remainingMs === 0
+  const waitingForReveal = isQuestion && (selectedIndex !== undefined || answerPending)
 
   if (!quiz.question) return null
 
@@ -973,7 +974,7 @@ function QuizPhone({
     : answerPending
       ? 'Verrouillage…'
       : selectedIndex !== undefined
-        ? 'Réponse verrouillée. Résultat à la fin.'
+        ? 'Regarde l’écran.'
         : 'Choisis une réponse.'
 
   return (
@@ -986,61 +987,95 @@ function QuizPhone({
         animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
         transition={{ duration: .34, ease: [0.22, 1, 0.36, 1] }}
       >
-        {quiz.status === 'question' && (
-          <div
-            aria-label={`${seconds} secondes restantes`}
-            className={`phone-timer quiz-phone-timer ${timerTone}`}
-            role="timer"
-            style={{ '--timer-progress': progress } as CSSProperties}
-          >
-            <strong>{seconds}</strong>
-            <i aria-hidden="true"><b style={{ transform: `scaleX(${progress})` }} /></i>
-          </div>
-        )}
-        <h1>{quiz.question.prompt}</h1>
-        <div className="phone-options">
-          {quiz.question.options.map((option, index) => {
-            const selected = selectedIndex === index
-            const correct = quiz.status === 'reveal' && quiz.correctIndex === index
-            const wrongSelection = quiz.status === 'reveal' && selected && !correct
-            return (
-              <motion.button
-                animate={selected && quiz.status === 'question'
-                  ? { scale: [1, .96, 1.025, 1] }
-                  : wrongSelection
-                    ? { x: [0, -7, 6, -4, 0] }
-                    : { scale: 1, x: 0 }}
-                aria-pressed={selected}
-                className={`${selected ? 'selected' : ''} ${correct ? 'correct' : ''} ${wrongSelection ? 'wrong' : ''}`}
-                disabled={locked}
-                key={option}
-                onClick={() => {
-                  navigator.vibrate?.(35)
-                  onAnswer(index)
-                }}
-                transition={{ duration: selected && quiz.status === 'question' ? .38 : .32 }}
-                type="button"
-                whileTap={{ scale: .965 }}
+        <AnimatePresence mode="wait" initial={false}>
+          {waitingForReveal ? (
+            <motion.div
+              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+              className="quiz-look-up"
+              exit={{ opacity: 0, y: -18, filter: 'blur(6px)' }}
+              initial={{ opacity: 0, y: 20, filter: 'blur(6px)' }}
+              key="look-up"
+              transition={{ duration: .28, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <motion.div
+                animate={{ y: [0, -7, 0] }}
+                className="quiz-look-up-icon"
+                transition={{ duration: 1.4, ease: 'easeInOut', repeat: Infinity }}
               >
-                <span>{optionLetters[index]}</span>
-                <strong>{option}</strong>
-                {selected && quiz.status === 'question' && (
-                  <motion.div
-                    className="answer-locked-icon"
-                    initial={{ opacity: 0, rotate: -20, scale: .4 }}
-                    animate={{ opacity: 1, rotate: 0, scale: 1 }}
-                  >
-                    <Lock aria-hidden="true" />
-                  </motion.div>
-                )}
-                {correct && <Check aria-hidden="true" />}
-                {wrongSelection && <X aria-hidden="true" />}
-                {correct && <span className="sr-only">Bonne réponse</span>}
-                {wrongSelection && <span className="sr-only">Ta réponse est incorrecte</span>}
-              </motion.button>
-            )
-          })}
-        </div>
+                <ScanSearch aria-hidden="true" />
+              </motion.div>
+              <p className="eyebrow">{answerPending ? 'VERROUILLAGE…' : 'RÉPONSE VERROUILLÉE'}</p>
+              <h1>Regarde l’écran.</h1>
+              <p>Le résultat arrive sur la télévision.</p>
+              <div className="quiz-look-up-pulse" aria-hidden="true"><i /></div>
+            </motion.div>
+          ) : (
+            <motion.div
+              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+              className="quiz-answer-stage"
+              exit={{ opacity: 0, y: -18, filter: 'blur(6px)' }}
+              initial={{ opacity: 0, y: 18, filter: 'blur(6px)' }}
+              key={quiz.status === 'reveal' ? 'reveal' : 'question'}
+              transition={{ duration: .3, ease: [0.22, 1, 0.36, 1] }}
+            >
+              {quiz.status === 'question' && (
+                <div
+                  aria-label={`${seconds} secondes restantes`}
+                  className={`phone-timer quiz-phone-timer ${timerTone}`}
+                  role="timer"
+                  style={{ '--timer-progress': progress } as CSSProperties}
+                >
+                  <strong>{seconds}</strong>
+                  <i aria-hidden="true"><b style={{ transform: `scaleX(${progress})` }} /></i>
+                </div>
+              )}
+              <h1>{quiz.question.prompt}</h1>
+              <div className="phone-options">
+                {quiz.question.options.map((option, index) => {
+                  const selected = selectedIndex === index
+                  const correct = quiz.status === 'reveal' && quiz.correctIndex === index
+                  const wrongSelection = quiz.status === 'reveal' && selected && !correct
+                  return (
+                    <motion.button
+                      animate={selected && quiz.status === 'question'
+                        ? { scale: [1, .96, 1.025, 1] }
+                        : wrongSelection
+                          ? { x: [0, -7, 6, -4, 0] }
+                          : { scale: 1, x: 0 }}
+                      aria-pressed={selected}
+                      className={`${selected ? 'selected' : ''} ${correct ? 'correct' : ''} ${wrongSelection ? 'wrong' : ''}`}
+                      disabled={locked}
+                      key={option}
+                      onClick={() => {
+                        navigator.vibrate?.(35)
+                        onAnswer(index)
+                      }}
+                      transition={{ duration: selected && quiz.status === 'question' ? .38 : .32 }}
+                      type="button"
+                      whileTap={{ scale: .965 }}
+                    >
+                      <span>{optionLetters[index]}</span>
+                      <strong>{option}</strong>
+                      {selected && quiz.status === 'question' && (
+                        <motion.div
+                          className="answer-locked-icon"
+                          initial={{ opacity: 0, rotate: -20, scale: .4 }}
+                          animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                        >
+                          <Lock aria-hidden="true" />
+                        </motion.div>
+                      )}
+                      {correct && <Check aria-hidden="true" />}
+                      {wrongSelection && <X aria-hidden="true" />}
+                      {correct && <span className="sr-only">Bonne réponse</span>}
+                      {wrongSelection && <span className="sr-only">Ta réponse est incorrecte</span>}
+                    </motion.button>
+                  )
+                })}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
         {error && <p className="phone-answer-error" role="alert">{error}</p>}
         <div className="phone-quiz-footer" aria-live="polite">
           <span>{player.quizScore} PTS</span>
