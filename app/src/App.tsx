@@ -14,6 +14,9 @@ const PlayerPage = lazy(() =>
 const ScreenPage = lazy(() =>
   import('./pages/ScreenPage').then((module) => ({ default: module.ScreenPage })),
 )
+const TestPage = lazy(() =>
+  import('./pages/TestPage').then((module) => ({ default: module.TestPage })),
+)
 
 function App() {
   return (
@@ -30,6 +33,7 @@ function CurrentPage() {
 
   if (path === '/play') return <PlayerPage />
   if (path === '/screen') return <ScreenPage />
+  if (path === '/test') return <TestPage />
   if (path === '/admin') return <AdminPage />
   if (path === '/host' || path === '/') return <HostPage />
 

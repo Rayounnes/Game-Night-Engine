@@ -1,0 +1,271 @@
+import { useState } from 'react'
+import { ChevronRight, Eye, EyeOff, RotateCcw } from 'lucide-react'
+import type { Socket } from 'socket.io-client'
+import type { RoomState } from '../types'
+
+type TestAction = {
+  disabled?: boolean
+  event: string
+  label: string
+  payload?: unknown
+  tone?: 'primary' | 'danger' | 'secondary'
+}
+
+type TestControlDockProps = {
+  socket: Socket
+  state: RoomState
+}
+
+export function TestControlDock({ socket, state }: TestControlDockProps) {
+  const [collapsed, setCollapsed] = useState(false)
+  const actions = getTestActions(state)
+  const connectedPlayers = state.players.filter((player) => player.connected).length
+
+  function send(action: TestAction) {
+    if (action.payload === undefined) socket.emit(action.event)
+    else socket.emit(action.event, action.payload)
+  }
+
+  function resetShow() {
+    if (window.confirm('Recommencer le test depuis le lobby ?')) {
+      socket.emit('host:quiz-reset')
+    }
+  }
+
+  if (collapsed) {
+    return (
+      <button
+        className="test-dock-tab"
+        onClick={() => setCollapsed(false)}
+        type="button"
+      >
+        <Eye aria-hidden="true" />
+        <span>COMMANDES</span>
+      </button>
+    )
+  }
+
+  return (
+    <aside className="test-control-dock">
+      <header>
+        <div>
+          <span>MODE TEST</span>
+          <strong>{currentStageLabel(state)}</strong>
+        </div>
+        <button
+          aria-label="Masquer les commandes"
+          onClick={() => setCollapsed(true)}
+          type="button"
+        >
+          <EyeOff aria-hidden="true" />
+        </button>
+      </header>
+
+      <div className="test-dock-meta">
+        <span>{connectedPlayers} joueur{connectedPlayers === 1 ? '' : 's'} en ligne</span>
+        <span>{state.showFlow.currentIndex + 1}/{state.settings.sequence.length}</span>
+      </div>
+
+      <div className="test-dock-actions">
+        {actions.length === 0 ? (
+          <p>La transition est en cours.</p>
+        ) : actions.map((action) => (
+          <button
+            className={`test-action test-action-${action.tone ?? 'primary'}`}
+            disabled={action.disabled}
+            key={`${action.event}-${action.label}`}
+            onClick={() => send(action)}
+            type="button"
+          >
+            <span>{action.label}</span>
+            <ChevronRight aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+
+      <footer>
+        <button onClick={resetShow} type="button">
+          <RotateCcw aria-hidden="true" />
+          Recommencer
+        </button>
+        <a href="/screen">Quitter le test</a>
+      </footer>
+    </aside>
+  )
+}
+
+function getTestActions(state: RoomState): TestAction[] {
+  const connectedPlayers = state.players.filter((player) => player.connected).length
+  const canStart = connectedPlayers > 0 && state.buzzer.status === 'idle'
+  const segment = state.showFlow.currentSegment
+
+  if (segment === 'quiz') {
+    const quiz = state.quiz
+    if (quiz.status === 'idle') {
+      return [{ event: 'host:quiz-start', label: 'Démarrer le quiz', disabled: !canStart }]
+    }
+    if (quiz.status === 'question') {
+      return [{ event: 'host:quiz-reveal', label: 'Révéler la réponse', tone: 'danger' }]
+    }
+    if (quiz.status === 'reveal') {
+      return quiz.questionIndex === quiz.totalQuestions - 1
+        ? [{ event: 'host:quiz-show-leaderboard', label: 'Afficher le classement' }]
+        : [{ event: 'host:quiz-next', label: 'Question suivante' }]
+    }
+    if (quiz.status === 'leaderboard') {
+      return [{ event: 'host:quiz-form-teams', label: 'Former les équipes' }]
+    }
+    return []
+  }
+
+  if (segment.startsWith('emoji-')) {
+    const game = state.emojiGang
+    if (game.status === 'idle') {
+      return [{
+        event: 'host:emoji-start',
+        label: `Démarrer · ${game.topicLabel}`,
+        payload: game.topic,
+        disabled: !canStart,
+      }]
+    }
+    if (game.status === 'clue') {
+      if (state.buzzer.status === 'buzzed') {
+        return [
+          { event: 'host:emoji-award', label: 'Bonne réponse' },
+          { event: 'host:emoji-deduct', label: 'Retirer des points', tone: 'danger' },
+          { event: 'host:emoji-retry', label: 'Rouvrir sans pénalité', tone: 'secondary' },
+        ]
+      }
+      if (state.buzzer.status === 'idle') {
+        return [
+          { event: 'host:emoji-open-buzzer', label: 'Ouvrir les buzzers' },
+          { event: 'host:emoji-reveal', label: 'Révéler', tone: 'danger' },
+        ]
+      }
+      return [{ event: 'host:emoji-reveal', label: 'Révéler', tone: 'danger' }]
+    }
+    if (game.status === 'reveal') {
+      return game.clueIndex === game.totalClues - 1
+        ? [{ event: 'host:emoji-scoreboard', label: 'Afficher les scores' }]
+        : [{ event: 'host:emoji-next', label: 'Indice suivant' }]
+    }
+    if (game.status === 'scoreboard') {
+      return [{ event: 'host:emoji-finish', label: `Continuer vers ${game.nextGame}` }]
+    }
+    return []
+  }
+
+  if (segment === 'street') {
+    const game = state.streetScramble
+    if (game.status === 'idle') return [{ event: 'host:street-start', label: 'Démarrer Street Scramble', disabled: !canStart }]
+    if (game.status === 'round') return [{ event: 'host:street-reveal', label: 'Révéler le mot', tone: 'danger' }]
+    if (game.status === 'reveal') {
+      return game.roundIndex === game.totalRounds - 1
+        ? [{ event: 'host:street-scoreboard', label: 'Afficher les scores' }]
+        : [{ event: 'host:street-next', label: 'Mot suivant' }]
+    }
+    if (game.status === 'scoreboard') return [{ event: 'host:street-finish', label: `Continuer vers ${game.nextGame}` }]
+    return []
+  }
+
+  if (segment === 'price') {
+    const game = state.vicePrice
+    if (game.status === 'idle') return [{ event: 'host:price-start', label: 'Démarrer Vice Price', disabled: !canStart }]
+    if (game.status === 'round') return [{ event: 'host:price-reveal', label: 'Révéler le prix', tone: 'danger' }]
+    if (game.status === 'reveal') {
+      return game.roundIndex === game.totalRounds - 1
+        ? [{ event: 'host:price-scoreboard', label: 'Afficher les scores' }]
+        : [{ event: 'host:price-next', label: 'Produit suivant' }]
+    }
+    if (game.status === 'scoreboard') return [{ event: 'host:price-finish', label: `Continuer vers ${game.nextGame}` }]
+    return []
+  }
+
+  if (segment === 'bar') {
+    const game = state.barOuPasBar
+    if (game.status === 'idle') return [{ event: 'host:bar-start', label: 'Démarrer Bar ou pas Bar', disabled: !canStart }]
+    if (game.status === 'round') return [{ event: 'host:bar-reveal', label: 'Révéler le verdict', tone: 'danger' }]
+    if (game.status === 'reveal') {
+      return game.roundIndex === game.totalRounds - 1
+        ? [{ event: 'host:bar-scoreboard', label: 'Afficher les scores' }]
+        : [{ event: 'host:bar-next', label: 'Phrase suivante' }]
+    }
+    if (game.status === 'scoreboard') return [{ event: 'host:bar-finish', label: `Continuer vers ${game.nextGame}` }]
+    return []
+  }
+
+  if (segment === 'wanted') {
+    const game = state.mostWanted
+    if (game.status === 'idle') return [{ event: 'host:wanted-start', label: 'Démarrer Most Wanted', disabled: !canStart }]
+    if (game.status === 'round') return [{ event: 'host:wanted-reveal', label: 'Révéler le suspect', tone: 'danger' }]
+    if (game.status === 'reveal') {
+      return game.roundIndex === game.totalRounds - 1
+        ? [{ event: 'host:wanted-scoreboard', label: 'Afficher les scores' }]
+        : [{ event: 'host:wanted-next', label: 'Suspect suivant' }]
+    }
+    if (game.status === 'scoreboard') return [{ event: 'host:wanted-finish', label: `Continuer vers ${game.nextGame}` }]
+    return []
+  }
+
+  if (segment === 'focus') {
+    const game = state.focus
+    if (game.status === 'idle') return [{ event: 'host:focus-start', label: 'Démarrer Vice Focus', disabled: !canStart }]
+    if (game.status === 'round') return [{ event: 'host:focus-reveal', label: 'Révéler l’image', tone: 'danger' }]
+    if (game.status === 'buzzed') {
+      return [
+        { event: 'host:focus-correct', label: 'Bonne réponse' },
+        { event: 'host:focus-wrong', label: 'Mauvaise réponse', tone: 'danger' },
+      ]
+    }
+    if (game.status === 'reveal') {
+      return game.roundIndex === game.totalRounds - 1
+        ? [{ event: 'host:focus-scoreboard', label: 'Afficher les scores' }]
+        : [{ event: 'host:focus-next', label: 'Image suivante' }]
+    }
+    if (game.status === 'scoreboard') return [{ event: 'host:focus-finish', label: `Continuer vers ${game.nextGame}` }]
+    return []
+  }
+
+  if (segment === 'heist') {
+    const game = state.theHeist
+    if (game.status === 'idle') return [{ event: 'host:heist-start', label: 'Démarrer The Heist', disabled: !canStart }]
+    if (game.status === 'setup') return [{ event: 'host:heist-start-turn', label: 'Lancer la manche' }]
+    if (game.status === 'turn') {
+      return [
+        { event: 'host:heist-correct', label: 'Mot trouvé' },
+        { event: 'host:heist-pass', label: 'Passer', tone: 'secondary' },
+        { event: 'host:heist-end-turn', label: 'Terminer la manche', tone: 'danger' },
+      ]
+    }
+    if (game.status === 'summary') return [{ event: 'host:heist-next', label: 'Manche suivante' }]
+    if (game.status === 'scoreboard') return [{ event: 'host:heist-finish', label: `Continuer vers ${game.nextGame}` }]
+    return []
+  }
+
+  if (segment === 'fm') {
+    const game = state.viceFm
+    if (game.status === 'idle') return [{ event: 'host:fm-start', label: 'Démarrer Vice FM', disabled: !canStart }]
+    if (game.status === 'round') return [{ event: 'host:fm-reveal', label: 'Révéler la chanson', tone: 'danger' }]
+    if (game.status === 'reveal') {
+      return game.roundIndex === game.totalRounds - 1
+        ? [{ event: 'host:fm-scoreboard', label: 'Afficher les scores finaux' }]
+        : [{ event: 'host:fm-next', label: 'Piste suivante' }]
+    }
+    if (game.status === 'scoreboard') return [{ event: 'host:fm-winner', label: 'Afficher le gagnant' }]
+  }
+
+  return []
+}
+
+function currentStageLabel(state: RoomState): string {
+  const segment = state.showFlow.currentSegment
+  if (segment === 'quiz') return state.settings.gameNames.quiz
+  if (segment.startsWith('emoji-')) return `${state.settings.gameNames.emoji} · ${state.emojiGang.topicLabel}`
+  if (segment === 'street') return state.settings.gameNames.street
+  if (segment === 'price') return state.settings.gameNames.price
+  if (segment === 'bar') return state.settings.gameNames.bar
+  if (segment === 'wanted') return state.settings.gameNames.wanted
+  if (segment === 'focus') return state.settings.gameNames.focus
+  if (segment === 'heist') return state.settings.gameNames.heist
+  return state.settings.gameNames.fm
+}

@@ -64,6 +64,13 @@ try {
   await waitFor(() => output.includes('Host controls:'), 'server start')
   passed('isolated local server')
 
+  const testPageResponse = await fetch(`${hostUrl}/test`)
+  const guestTestPageResponse = await fetch(`${playerUrl}/test`)
+  if (!testPageResponse.ok || guestTestPageResponse.status !== 404) {
+    throw new Error('Test dashboard access boundaries failed')
+  }
+  passed('local-only TV test dashboard')
+
   const host = io(hostUrl, { auth: { role: 'host' } })
   const screen = io(hostUrl, { auth: { role: 'screen' } })
   sockets.push(host, screen)

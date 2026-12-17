@@ -164,6 +164,7 @@ export function HostPage() {
             <div><dt>Étape</dt><dd>{showLabel(state, quiz.status, emojiGang.status, streetScramble.status, vicePrice.status, barOuPasBar.status, mostWanted.status, focus.status, theHeist.status, viceFm.status)}</dd></div>
           </dl>
           <div className="host-page-links">
+            <a className="primary-button" href="/test" target="_blank">Ouvrir le mode test</a>
             <a className="secondary-button" href="/screen" target="_blank">Ouvrir le grand écran</a>
             <a className="secondary-button" href="/admin" target="_blank">Modifier la soirée</a>
           </div>
