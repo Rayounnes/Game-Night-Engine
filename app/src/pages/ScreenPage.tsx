@@ -5,6 +5,7 @@ import type { CSSProperties } from 'react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
 import { MiamiBackdrop } from '../components/MiamiBackdrop'
 import { PlayerAvatar } from '../components/PlayerAvatar'
+import { PlayerIdCard } from '../components/PlayerIdCard'
 import { VicePriceIcon } from '../components/VicePriceIcon'
 import { formatPrice } from '../formatPrice'
 import { formatEventDate } from '../formatEventDate'
@@ -148,9 +149,9 @@ function ScreenHeader({ connected, title }: { connected: boolean; title: string 
   return (
     <header className="screen-header">
       <div className="event-mark">
-        <span className="event-kicker">VICE COUNTY · LIVE FEED</span>
+        <span className="event-kicker">GAME NIGHT</span>
         <strong>{title}</strong>
-        <small>PRIVATE EVENT / CHANNEL 06</small>
+        <small>PRIVATE EVENT</small>
       </div>
       <span className={`live-pill ${connected ? 'is-live' : ''}`}>
         <i /> {connected ? 'LIVE' : 'CONNEXION'}
@@ -162,7 +163,7 @@ function ScreenHeader({ connected, title }: { connected: boolean; title: string 
 function LobbyScreen({ state }: { state: RoomState }) {
   return (
     <motion.div
-      className="screen-content lobby-content"
+      className={`screen-content lobby-content ${state.players.length ? 'has-players' : ''}`}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0, y: -20 }}
@@ -170,23 +171,28 @@ function LobbyScreen({ state }: { state: RoomState }) {
       <section className="lobby-stage">
         <motion.div
           className="lobby-copy"
-          initial={{ opacity: 0, y: 32 }}
+          initial={{ opacity: 0, y: 24 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.7 }}
+          transition={{ duration: 0.55 }}
         >
-          <div className="lobby-edition"><span>ONE NIGHT ONLY</span><b>{formatEventDate(state.settings.event.date)}</b></div>
-          <h1 className="vice-lockup"><span>VICE</span><em>CITY</em><b>BABY</b></h1>
-          <p className="lobby-subtitle">Huit joueurs. Deux équipes. Une ville sans pitié.</p>
-          <div className="lobby-tags"><span>LIVE</span><span>NO RULES</span><span>ALL NIGHT</span></div>
+          <p className="eyebrow">VICE COUNTY PRESENTS</p>
+          <h1 className="lobby-title">
+            <span>GAME NIGHT</span>
+            <strong>VICE CITY BABY</strong>
+          </h1>
+          <div className="lobby-meta">
+            <span>{formatEventDate(state.settings.event.date)}</span>
+            <span>8 JOUEURS · 2 ÉQUIPES</span>
+          </div>
         </motion.div>
 
         <motion.div
-          className="join-card glass-panel"
-          initial={{ opacity: 0, scale: 0.92 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ delay: 0.15, duration: 0.55 }}
+          className="join-card"
+          initial={{ opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.12, duration: 0.45 }}
         >
-          <div className="join-card-head"><span>JOIN THE CREW</span><b>01</b></div>
+          <div className="join-card-head"><span>REJOINS LA PARTIE</span><b>{state.players.length}/8</b></div>
           <div className="qr-frame">
             {state.guestUrl ? (
               <QRCodeSVG value={state.guestUrl} size={196} level="M" />
@@ -195,14 +201,14 @@ function LobbyScreen({ state }: { state: RoomState }) {
             )}
           </div>
           <div className="room-code-block">
-            <span>CODE DE LA SALLE</span>
+            <span>CODE</span>
             <strong>{state.roomCode || '------'}</strong>
           </div>
-          <p>{state.roomOpen ? 'Salle ouverte' : 'Salle fermée'}</p>
+          <p>{state.roomOpen ? 'Scanne pour créer ton Vice ID' : 'Salle fermée'}</p>
         </motion.div>
       </section>
 
-      <PlayerDock players={state.players} />
+      <PlayerDock date={state.settings.event.date} players={state.players} />
     </motion.div>
   )
 }
@@ -1598,32 +1604,43 @@ function TeamCard({ name, players, team }: { name: string; players: Player[]; te
   )
 }
 
-function PlayerDock({ players }: { players: Player[] }) {
+function PlayerDock({ date, players }: { date: string; players: Player[] }) {
   return (
-    <section className="player-dock">
+    <section className="player-dock player-id-dock">
       <div className="player-dock-heading">
-        <span>JOUEURS</span>
+        <div>
+          <span>VICE COUNTY REGISTRY</span>
+          <small>Les cartes apparaissent dès validation.</small>
+        </div>
         <strong>{players.length}/8</strong>
       </div>
-      <div className="player-list">
+      <div className="player-id-grid">
         <AnimatePresence mode="popLayout">
           {players.map((player) => (
-            <motion.article
-              className="player-chip"
+            <motion.div
+              className="player-id-entry"
               key={player.id}
               layout
-              initial={{ opacity: 0, y: 18, scale: 0.9 }}
-              animate={{ opacity: player.connected ? 1 : 0.45, y: 0, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.8 }}
+              initial={{ opacity: 0, y: 28, rotate: -2, scale: 0.92 }}
+              animate={{ opacity: player.connected ? 1 : 0.55, y: 0, rotate: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 18, scale: 0.9 }}
+              transition={{ type: 'spring', stiffness: 260, damping: 24 }}
             >
-              <PlayerAvatar avatar={player.avatar} size="small" />
-              <span>{player.nickname}</span>
-            </motion.article>
+              <PlayerIdCard
+                avatar={player.avatar}
+                compact
+                connected={player.connected}
+                date={date}
+                nickname={player.nickname}
+                playerId={player.id}
+              />
+            </motion.div>
           ))}
         </AnimatePresence>
         {Array.from({ length: Math.max(0, 8 - players.length) }).map((_, index) => (
-          <div className="player-chip player-chip-empty" key={`empty-${index}`}>
-            <span>+</span>
+          <div className="player-id-empty" key={`empty-${index}`}>
+            <span>{String(players.length + index + 1).padStart(2, '0')}</span>
+            <b>EN ATTENTE</b>
           </div>
         ))}
       </div>

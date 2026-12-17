@@ -4,8 +4,8 @@ import { BellRing, CarFront, Check, Coins, Flame, Headphones, KeyRound, Lock, Lo
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
 import { MiamiBackdrop } from '../components/MiamiBackdrop'
 import { PlayerAvatar } from '../components/PlayerAvatar'
+import { PlayerIdCard } from '../components/PlayerIdCard'
 import { VicePriceIcon } from '../components/VicePriceIcon'
-import { formatEventDate } from '../formatEventDate'
 import { formatPrice } from '../formatPrice'
 import {
   AVATARS,
@@ -497,56 +497,67 @@ export function PlayerPage() {
         initial={{ opacity: 0, y: 30 }}
         animate={{ opacity: 1, y: 0 }}
       >
-        <div className="phone-vice-logo"><span>VICE</span><b>CITY</b><em>BABY</em></div>
-        <p className="eyebrow">{formatEventDate(state.settings.event.date)} · PRIVATE LOBBY</p>
-        <h1>Prends ta<br />place.</h1>
+        <div className="profile-create-heading">
+          <p className="eyebrow">VICE COUNTY ID OFFICE</p>
+          <h1>Crée ton ID</h1>
+          <p>Choisis ton nom et ton portrait.</p>
+        </div>
 
-        <label>
-          <span>TON PRÉNOM</span>
-          <input
-            autoComplete="nickname"
-            maxLength={24}
-            onChange={(event) => setNickname(event.target.value)}
-            placeholder="Ex: Rayan"
-            required
-            value={nickname}
-          />
-        </label>
+        <PlayerIdCard
+          avatar={avatar}
+          connected={connected}
+          date={state.settings.event.date}
+          nickname={nickname}
+        />
 
-        <fieldset>
-          <legend>TON STYLE</legend>
-          <div className="avatar-grid">
-            {AVATARS.map((option) => (
-              <button
-                aria-label={option.label}
-                aria-pressed={avatar === option.id}
-                className={avatar === option.id ? 'selected' : ''}
-                key={option.id}
-                onClick={() => setAvatar(option.id)}
-                type="button"
-              >
-                <PlayerAvatar avatar={option.id} size="medium" />
-              </button>
-            ))}
-          </div>
-        </fieldset>
+        <div className="profile-fields">
+          <label>
+            <span>TON PRÉNOM</span>
+            <input
+              autoComplete="nickname"
+              maxLength={24}
+              onChange={(event) => setNickname(event.target.value)}
+              placeholder="Ex: Rayan"
+              required
+              value={nickname}
+            />
+          </label>
 
-        <label>
-          <span>CODE DE LA SALLE</span>
-          <input
-            autoCapitalize="characters"
-            maxLength={8}
-            onChange={(event) => setRoomCode(event.target.value.toUpperCase())}
-            placeholder="VICE27"
-            required
-            value={effectiveRoomCode}
-          />
-        </label>
+          <fieldset>
+            <legend>TON PORTRAIT</legend>
+            <div className="avatar-grid">
+              {AVATARS.map((option) => (
+                <button
+                  aria-label={option.label}
+                  aria-pressed={avatar === option.id}
+                  className={avatar === option.id ? 'selected' : ''}
+                  key={option.id}
+                  onClick={() => setAvatar(option.id)}
+                  type="button"
+                >
+                  <PlayerAvatar avatar={option.id} size="medium" />
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <label>
+            <span>CODE DE LA SALLE</span>
+            <input
+              autoCapitalize="characters"
+              maxLength={8}
+              onChange={(event) => setRoomCode(event.target.value.toUpperCase())}
+              placeholder="VICE27"
+              required
+              value={effectiveRoomCode}
+            />
+          </label>
+        </div>
 
         {error && <p className="form-error" role="alert">{error}</p>}
 
         <button className="primary-button" disabled={!connected || joining} type="submit">
-          {joining ? 'CONNEXION…' : 'REJOINDRE LA PARTIE'}
+          {joining ? 'CRÉATION…' : 'VALIDER MON PROFIL'}
         </button>
       </motion.form>
     </main>
@@ -860,7 +871,7 @@ function PlayerExperience({
     return <TeamPhone connected={connected} player={player} state={state} teamScore={teamScore} />
   }
 
-  return <WaitingPhone connected={connected} player={player} title={state.settings.event.title} />
+  return <WaitingPhone connected={connected} player={player} state={state} />
 }
 
 function QuizPhone({
@@ -2235,17 +2246,25 @@ function ConnectingPhone({ connected, title }: { connected: boolean; title: stri
   )
 }
 
-function WaitingPhone({ connected, player, title }: { connected: boolean; player: Player; title: string }) {
+function WaitingPhone({ connected, player, state }: { connected: boolean; player: Player; state: RoomState }) {
   return (
-    <main className="phone-page phone-waiting">
+    <main className="phone-page phone-waiting profile-ready-page">
       <MiamiBackdrop />
-      <PhoneTopbar connected={connected} label={title} />
-      <motion.section className="waiting-card glass-panel" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }}>
-        <PlayerAvatar avatar={player.avatar} size="large" />
-        <p className="eyebrow">BIENVENUE À VICE CITY</p>
-        <h1>{player.nickname}</h1>
-        <p className="waiting-message">Regarde le grand écran.<br />Le jeu va bientôt commencer.</p>
-        <div className="pulse-line"><span /></div>
+      <PhoneTopbar connected={connected} label="PROFIL VALIDÉ" />
+      <motion.section className="profile-ready" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }}>
+        <div className="profile-ready-copy">
+          <p className="eyebrow">VICE COUNTY ID OFFICE</p>
+          <h1>Ton ID est prêt.</h1>
+          <p>Ta carte vient d'apparaître sur le grand écran.</p>
+        </div>
+        <PlayerIdCard
+          avatar={player.avatar}
+          connected={connected}
+          date={state.settings.event.date}
+          nickname={player.nickname}
+          playerId={player.id}
+        />
+        <p className="profile-ready-status"><span /> En attente du host</p>
       </motion.section>
     </main>
   )
