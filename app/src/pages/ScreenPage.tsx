@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { BellRing, Check, Disc3, Flame, LockKeyhole, Radio, ScanSearch, ThumbsDown, ThumbsUp, Trophy, Volume2, X } from 'lucide-react'
+import { ArrowLeftRight, BellRing, BriefcaseBusiness, Check, Disc3, Flame, LockKeyhole, Radio, ScanSearch, ThumbsDown, ThumbsUp, Trophy, Volume2, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import type { CSSProperties } from 'react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
@@ -17,6 +17,7 @@ const optionLetters = ['A', 'B', 'C', 'D']
 
 function activeScreenTheme(state: RoomState) {
   if (state.viceFm.status !== 'idle') return 'fm'
+  if (state.theSwitch.status !== 'idle') return 'switch'
   if (state.focus.status !== 'idle') return 'focus'
   if (state.theHeist.status !== 'idle') return 'heist'
   if (state.barOuPasBar.status !== 'idle') return 'bar'
@@ -36,7 +37,13 @@ export function ScreenPage() {
       <MiamiBackdrop />
       <ScreenHeader connected={connected} title={state.settings.event.title} />
       <AnimatePresence mode="wait">
-        {state.viceFm.status === 'transition' ? (
+        {state.theSwitch.status === 'transition' ? (
+          <TheSwitchTransitionScreen key="switch-transition" state={state} />
+        ) : ['setup', 'bluff', 'decision', 'result'].includes(state.theSwitch.status) ? (
+          <TheSwitchRoundScreen key={`switch-${state.theSwitch.roundIndex}-${state.theSwitch.status}`} state={state} />
+        ) : state.theSwitch.status === 'scoreboard' ? (
+          <TheSwitchScoreboard key="switch-scoreboard" state={state} />
+        ) : state.viceFm.status === 'transition' ? (
           <ViceFmTransitionScreen key="fm-transition" state={state} />
         ) : state.viceFm.status === 'round' || state.viceFm.status === 'reveal' ? (
           <ViceFmRoundScreen key={`fm-${state.viceFm.round?.id ?? 'round'}`} state={state} />
@@ -353,6 +360,84 @@ function QuizScreen({ state }: { state: RoomState }) {
           ))}
         </div>
       )}
+    </motion.section>
+  )
+}
+
+function TheSwitchTransitionScreen({ state }: { state: RoomState }) {
+  const game = state.theSwitch
+  const remainingMs = useCountdown(game.startedAt, game.durationMs, true, state.serverNow)
+  return (
+    <motion.section className="screen-content switch-transition-screen" initial={{ opacity: 0, scale: 1.04 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
+      <div className="switch-case-mark"><BriefcaseBusiness aria-hidden="true" /></div>
+      <p className="eyebrow">DERNIER COUP</p>
+      <h1>{state.settings.gameNames.switch}</h1>
+      <p>UN SAC CONTIENT $50K. L’AUTRE EST VIDE.</p>
+      <strong className="transition-countdown">{Math.ceil(remainingMs / 1000)}</strong>
+    </motion.section>
+  )
+}
+
+function TheSwitchRoundScreen({ state }: { state: RoomState }) {
+  const game = state.theSwitch
+  const insider = state.players.find((player) => player.id === game.insiderId)
+  const decider = state.players.find((player) => player.id === game.deciderId)
+  const moneyHolder = state.players.find((player) => player.id === game.moneyHolderId)
+  const remainingMs = useCountdown(game.startedAt, game.durationMs, game.status === 'bluff', state.serverNow)
+  const insiderHasMoney = game.status === 'result' && game.moneyHolderId === game.insiderId
+  const deciderHasMoney = game.status === 'result' && game.moneyHolderId === game.deciderId
+
+  const headline = game.status === 'setup'
+    ? 'L’initié consulte son sac'
+    : game.status === 'bluff'
+      ? `${insider?.nickname ?? 'L’initié'} doit convaincre son adversaire`
+      : game.status === 'decision'
+        ? `${decider?.nickname ?? 'Le décideur'} tranche maintenant`
+        : `${moneyHolder?.nickname ?? 'Un joueur'} repart avec $50K`
+
+  return (
+    <motion.section className={`screen-content switch-round-screen switch-${game.status}`} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -18 }}>
+      <div className="screen-game-topline">
+        <div><p className="eyebrow">{state.settings.gameNames.switch.toUpperCase()}</p><strong>DUEL {game.roundIndex + 1}/{game.totalRounds}</strong></div>
+        {game.status === 'bluff' && <div className="tv-timer">{Math.ceil(remainingMs / 1000)}</div>}
+        {game.status === 'decision' && <div className="tv-timer timer-reveal"><ArrowLeftRight aria-hidden="true" /></div>}
+        {game.status === 'result' && <div className="tv-timer timer-reveal"><Check aria-hidden="true" /></div>}
+      </div>
+
+      <div className="switch-duel-copy">
+        <p>{game.status === 'result' ? (game.choice === 'keep' ? 'LES SACS SONT GARDÉS' : 'LES SACS SONT ÉCHANGÉS') : game.status === 'decision' ? 'GARDER OU ÉCHANGER ?' : 'UN SAC. UN BLUFF. UNE DÉCISION.'}</p>
+        <h1>{headline}</h1>
+      </div>
+
+      <div className="switch-player-stage">
+        <article className={`switch-player-card team-${insider?.team ?? 'none'}`}>
+          {insider && <PlayerAvatar avatar={insider.avatar} size="large" />}
+          <span>INITIÉ</span><strong>{insider?.nickname ?? 'Joueur'}</strong>
+          <div className={`switch-bag ${game.status === 'result' ? (insiderHasMoney ? 'has-money' : 'is-empty') : ''}`}><BriefcaseBusiness aria-hidden="true" /><b>{game.status === 'result' ? (insiderHasMoney ? '$50K' : 'VIDE') : '?'}</b></div>
+        </article>
+        <ArrowLeftRight className={`switch-arrow ${game.choice === 'switch' ? 'did-switch' : ''}`} aria-hidden="true" />
+        <article className={`switch-player-card team-${decider?.team ?? 'none'}`}>
+          {decider && <PlayerAvatar avatar={decider.avatar} size="large" />}
+          <span>DÉCIDEUR</span><strong>{decider?.nickname ?? 'Joueur'}</strong>
+          <div className={`switch-bag ${game.status === 'result' ? (deciderHasMoney ? 'has-money' : 'is-empty') : ''}`}><BriefcaseBusiness aria-hidden="true" /><b>{game.status === 'result' ? (deciderHasMoney ? '$50K' : 'VIDE') : '?'}</b></div>
+        </article>
+      </div>
+
+      {game.status === 'setup' && <p className="switch-instruction">Regardez les téléphones. Le bluff commence sur ordre de l’hôte.</p>}
+      {game.status === 'bluff' && <p className="switch-instruction">{decider?.nickname}, écoute bien. Tu décideras à la fin du chrono.</p>}
+      {game.status === 'decision' && <p className="switch-instruction">{decider?.nickname}, choisis GARDER ou ÉCHANGER sur ton téléphone.</p>}
+      {game.status === 'result' && <p className="switch-result-points">+{game.pointsAwarded} POINTS · ÉQUIPE {game.winnerTeam ? state.settings.teams[game.winnerTeam].name.toUpperCase() : ''}</p>}
+      <TeamScoresBar state={state} />
+    </motion.section>
+  )
+}
+
+function TheSwitchScoreboard({ state }: { state: RoomState }) {
+  return (
+    <motion.section className="screen-content teams-screen switch-scoreboard-screen" initial={{ opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
+      <div className="section-heading"><div><p className="eyebrow">{state.settings.gameNames.switch.toUpperCase()} TERMINÉ</p><h1>Les sacs sont fermés</h1></div><BriefcaseBusiness aria-hidden="true" /></div>
+      <TeamScoresBar state={state} />
+      <p>Prochaine étape : {state.theSwitch.nextGame}.</p>
     </motion.section>
   )
 }
@@ -1549,7 +1634,7 @@ function segmentName(state: RoomState, segment: RoomState['showFlow']['currentSe
     case 'focus': return state.settings.gameNames.focus
     case 'emoji-songs': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.songs}`
     case 'heist': return state.settings.gameNames.heist
-    case 'emoji-memes': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.memes}`
+    case 'switch': return state.settings.gameNames.switch
     case 'fm': return state.settings.gameNames.fm
   }
 }

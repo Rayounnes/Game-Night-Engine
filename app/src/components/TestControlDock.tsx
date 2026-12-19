@@ -242,6 +242,23 @@ function getTestActions(state: RoomState): TestAction[] {
     return []
   }
 
+  if (segment === 'switch') {
+    const game = state.theSwitch
+    const pinkPlayers = state.players.filter((player) => player.connected && player.team === 'pink').length
+    const cyanPlayers = state.players.filter((player) => player.connected && player.team === 'cyan').length
+    const teamsReady = pinkPlayers > 0 && pinkPlayers === cyanPlayers
+    if (game.status === 'idle') return [{ event: 'host:switch-start', label: 'Démarrer The Switch', disabled: !canStart || !teamsReady }]
+    if (game.status === 'setup') return [{ event: 'host:switch-start-bluff', label: 'Lancer le bluff' }]
+    if (game.status === 'bluff') return [{ event: 'host:switch-end-bluff', label: 'Passer à la décision', tone: 'danger' }]
+    if (game.status === 'decision') return [
+      { event: 'host:switch-decide', label: 'Tester : garder', payload: 'keep' },
+      { event: 'host:switch-decide', label: 'Tester : échanger', payload: 'switch', tone: 'secondary' },
+    ]
+    if (game.status === 'result') return [{ event: 'host:switch-next', label: game.roundIndex === game.totalRounds - 1 ? 'Afficher les scores' : 'Duel suivant' }]
+    if (game.status === 'scoreboard') return [{ event: 'host:switch-finish', label: `Continuer vers ${game.nextGame}` }]
+    return []
+  }
+
   if (segment === 'fm') {
     const game = state.viceFm
     if (game.status === 'idle') return [{ event: 'host:fm-start', label: 'Démarrer Vice FM', disabled: !canStart }]
@@ -267,5 +284,6 @@ function currentStageLabel(state: RoomState): string {
   if (segment === 'wanted') return state.settings.gameNames.wanted
   if (segment === 'focus') return state.settings.gameNames.focus
   if (segment === 'heist') return state.settings.gameNames.heist
+  if (segment === 'switch') return state.settings.gameNames.switch
   return state.settings.gameNames.fm
 }

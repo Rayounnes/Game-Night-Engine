@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { motion } from 'motion/react'
-import { BellRing, CarFront, Check, Coins, Flame, Headphones, KeyRound, Lock, LockKeyhole, Radio, ScanFace, ScanSearch, Shuffle, ThumbsDown, Trophy, Tv, X } from 'lucide-react'
+import { ArrowLeftRight, BellRing, BriefcaseBusiness, CarFront, Check, Coins, Flame, Headphones, KeyRound, Lock, LockKeyhole, Radio, ScanFace, ScanSearch, Shuffle, ThumbsDown, Trophy, Tv, X } from 'lucide-react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
 import { MiamiBackdrop } from '../components/MiamiBackdrop'
 import { PlayerAvatar } from '../components/PlayerAvatar'
@@ -20,6 +20,9 @@ import {
   type Player,
   type RoomState,
   type StreetAnswerResult,
+  type SwitchBagContent,
+  type SwitchChoice,
+  type SwitchChoiceResult,
   type ViceFmAnswerResult,
   type VicePriceGuessResult,
 } from '../types'
@@ -68,15 +71,21 @@ export function PlayerPage() {
     () => readDrafts(FM_DRAFTS_KEY),
   )
   const [heistSecret, setHeistSecret] = useState<string | null>(null)
+  const [switchBag, setSwitchBag] = useState<SwitchBagContent | null>(null)
   const resuming = useRef(false)
 
   useEffect(() => {
     const onHeistSecret = (secret: unknown) => {
       setHeistSecret(typeof secret === 'string' ? secret : null)
     }
+    const onSwitchBag = (bag: unknown) => {
+      setSwitchBag(bag === 'money' || bag === 'empty' ? bag : null)
+    }
     socket.on('player:heist-secret', onHeistSecret)
+    socket.on('player:switch-bag', onSwitchBag)
     return () => {
       socket.off('player:heist-secret', onHeistSecret)
+      socket.off('player:switch-bag', onSwitchBag)
     }
   }, [socket])
 
@@ -108,9 +117,10 @@ export function PlayerPage() {
   const currentFocusBuzzKey = focusRoundId
     ? focusBuzzKey(state.focus.runId, focusRoundId)
     : ''
+  const currentSwitchChoiceKey = state.theSwitch.status === 'decision' ? `switch-${state.theSwitch.runId}-${state.theSwitch.roundIndex}` : ''
   const currentBuzzerKey = state.buzzer.runId ? `buzzer-${state.buzzer.runId}` : ''
   const currentAnswerKey =
-    currentBuzzerKey || currentFmAnswerKey || currentFocusBuzzKey || currentWantedAnswerKey || currentBarVoteKey || currentPriceGuessKey || currentStreetAnswerKey || quizAnswerKey
+    currentBuzzerKey || currentSwitchChoiceKey || currentFmAnswerKey || currentFocusBuzzKey || currentWantedAnswerKey || currentBarVoteKey || currentPriceGuessKey || currentStreetAnswerKey || quizAnswerKey
   const currentAnswerError = answerError?.key === currentAnswerKey ? answerError.message : ''
 
   useEffect(() => {
@@ -204,6 +214,7 @@ export function PlayerPage() {
       }))
     }
     setHeistSecret(result.currentHeistSecret)
+    setSwitchBag(result.currentSwitchBag)
     if (result.currentViceFmAnswer) {
       const key = fmAnswerKey(
         result.state.viceFm.runId,
@@ -405,6 +416,25 @@ export function PlayerPage() {
     )
   }
 
+  function chooseSwitch(choice: SwitchChoice) {
+    const key = `switch-${state.theSwitch.runId}-${state.theSwitch.roundIndex}`
+    if (answerPendingKey === key) return
+    setAnswerError(null)
+    setAnswerPendingKey(key)
+    socket.timeout(3_000).emit(
+      'player:switch-choice',
+      choice,
+      (timeoutError: Error | null, result?: SwitchChoiceResult) => {
+        setAnswerPendingKey((pendingKey) => pendingKey === key ? '' : pendingKey)
+        if (timeoutError || !result) {
+          setAnswerError({ key, message: 'Connexion perdue. Réessaie.' })
+          return
+        }
+        if (!result.ok) setAnswerError({ key, message: result.error })
+      },
+    )
+  }
+
   function answerViceFm(roundId: string, answerValue: string) {
     const key = fmAnswerKey(state.viceFm.runId, roundId)
     if (fmAnswers[key] !== undefined || answerPendingKey === key) return
@@ -471,6 +501,7 @@ export function PlayerPage() {
         onPriceGuess={guessPrice}
         onStreetAnswer={answerStreet}
         onStreetDraftChange={updateStreetDraft}
+        onSwitchChoice={chooseSwitch}
         onWantedAnswer={answerWanted}
         onWantedDraftChange={updateWantedDraft}
         player={player}
@@ -478,6 +509,7 @@ export function PlayerPage() {
         priceGuesses={priceGuesses}
         selectedAnswers={selectedAnswers}
         state={state}
+        switchBag={switchBag}
         streetAnswers={streetAnswers}
         streetDrafts={streetDrafts}
         wantedAnswers={wantedAnswers}
@@ -582,6 +614,7 @@ function PlayerExperience({
   onPriceGuess,
   onStreetAnswer,
   onStreetDraftChange,
+  onSwitchChoice,
   onWantedAnswer,
   onWantedDraftChange,
   player,
@@ -589,6 +622,7 @@ function PlayerExperience({
   priceGuesses,
   selectedAnswers,
   state,
+  switchBag,
   streetAnswers,
   streetDrafts,
   wantedAnswers,
@@ -611,6 +645,7 @@ function PlayerExperience({
   onPriceGuess: (roundId: string, guess: string) => void
   onStreetAnswer: (roundId: string, answer: string) => void
   onStreetDraftChange: (key: string, draft: string) => void
+  onSwitchChoice: (choice: SwitchChoice) => void
   onWantedAnswer: (roundId: string, answer: string) => void
   onWantedDraftChange: (key: string, draft: string) => void
   player: Player
@@ -618,6 +653,7 @@ function PlayerExperience({
   priceGuesses: Record<string, string>
   selectedAnswers: Record<string, number>
   state: RoomState
+  switchBag: SwitchBagContent | null
   streetAnswers: Record<string, string>
   streetDrafts: Record<string, string>
   wantedAnswers: Record<string, string>
@@ -631,6 +667,7 @@ function PlayerExperience({
   const wanted = state.mostWanted
   const focus = state.focus
   const heist = state.theHeist
+  const switchGame = state.theSwitch
   const fm = state.viceFm
 
   if (state.buzzer.status !== 'idle') {
@@ -644,6 +681,28 @@ function PlayerExperience({
         state={state}
       />
     )
+  }
+
+  if (switchGame.status === 'transition') {
+    return <TheSwitchTransitionPhone connected={connected} player={player} state={state} />
+  }
+
+  if (['setup', 'bluff', 'decision', 'result'].includes(switchGame.status)) {
+    return (
+      <TheSwitchRoundPhone
+        answerPending={answerPending}
+        bag={switchBag}
+        connected={connected}
+        error={error}
+        onChoice={onSwitchChoice}
+        player={player}
+        state={state}
+      />
+    )
+  }
+
+  if (switchGame.status === 'scoreboard') {
+    return <TheSwitchScoreboardPhone connected={connected} player={player} state={state} />
   }
 
   if (fm.status === 'transition') {
@@ -1080,6 +1139,95 @@ function QuizPhone({
           <span>{player.quizScore} PTS</span>
           <span>{selectedIndex !== undefined && quiz.status !== 'reveal' ? <Lock size={14} aria-hidden="true" /> : null}{answerStatus}</span>
         </div>
+      </motion.section>
+    </main>
+  )
+}
+
+function TheSwitchTransitionPhone({ connected, state }: { connected: boolean; player: Player; state: RoomState }) {
+  return (
+    <main className="phone-page phone-waiting switch-transition-phone">
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label="DERNIER COUP" />
+      <motion.section className="waiting-card switch-phone-card glass-panel" initial={{ opacity: 0, scale: .9 }} animate={{ opacity: 1, scale: 1 }}>
+        <BriefcaseBusiness aria-hidden="true" />
+        <p className="eyebrow">{state.settings.gameNames.switch.toUpperCase()}</p>
+        <h1>Un sac contient $50K</h1>
+        <p className="waiting-message">L’autre est vide. Prépare ton meilleur bluff.</p>
+      </motion.section>
+    </main>
+  )
+}
+
+function TheSwitchRoundPhone({ answerPending, bag, connected, error, onChoice, player, state }: {
+  answerPending: boolean
+  bag: SwitchBagContent | null
+  connected: boolean
+  error: string
+  onChoice: (choice: SwitchChoice) => void
+  player: Player
+  state: RoomState
+}) {
+  const game = state.theSwitch
+  const insider = state.players.find((candidate) => candidate.id === game.insiderId)
+  const decider = state.players.find((candidate) => candidate.id === game.deciderId)
+  const moneyHolder = state.players.find((candidate) => candidate.id === game.moneyHolderId)
+  const isInsider = player.id === game.insiderId
+  const isDecider = player.id === game.deciderId
+  const wonMoney = player.id === game.moneyHolderId
+  const remainingMs = useCountdown(game.startedAt, game.durationMs, game.status === 'bluff', state.serverNow)
+
+  let title = `Duel ${game.roundIndex + 1}/${game.totalRounds}`
+  let message = 'Regarde le grand écran.'
+  if (game.status === 'setup' || game.status === 'bluff') {
+    if (isInsider) {
+      title = bag === 'money' ? 'TON SAC CONTIENT $50K' : bag === 'empty' ? 'TON SAC EST VIDE' : 'OUVERTURE DU SAC…'
+      message = game.status === 'bluff' ? 'Bluffe. Convaincs ton adversaire de garder ou d’échanger.' : 'Mémorise ton sac. Ne montre pas ton écran.'
+    } else if (isDecider) {
+      title = `${insider?.nickname ?? 'Ton adversaire'} connaît son sac`
+      message = game.status === 'bluff' ? `Écoute son bluff. Décision dans ${Math.ceil(remainingMs / 1000)} secondes.` : 'Prépare-toi à écouter son bluff.'
+    }
+  } else if (game.status === 'decision') {
+    title = isDecider ? 'À TOI DE CHOISIR' : `${decider?.nickname ?? 'Le décideur'} choisit`
+    message = isDecider ? 'Garde les sacs en place ou échange-les.' : 'La décision arrive.'
+  } else if (game.status === 'result') {
+    title = wonMoney ? 'TU REPARS AVEC $50K' : `${moneyHolder?.nickname ?? 'Un joueur'} A LES $50K`
+    message = wonMoney ? `+${game.pointsAwarded} points pour ton équipe.` : `Équipe ${game.winnerTeam ? state.settings.teams[game.winnerTeam].name : ''} : +${game.pointsAwarded} points.`
+  }
+
+  return (
+    <main className={`phone-page phone-waiting switch-round-phone team-phone-${player.team ?? 'none'}`}>
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label={`DUEL ${game.roundIndex + 1}/${game.totalRounds}`} />
+      <motion.section className={`waiting-card switch-phone-card glass-panel ${wonMoney ? 'is-winner' : ''}`} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }}>
+        <div className={`switch-phone-bag ${isInsider && bag ? `bag-${bag}` : ''}`}>
+          {wonMoney ? <Coins aria-hidden="true" /> : game.status === 'decision' && isDecider ? <ArrowLeftRight aria-hidden="true" /> : <BriefcaseBusiness aria-hidden="true" />}
+        </div>
+        <p className="eyebrow">{state.settings.gameNames.switch.toUpperCase()}</p>
+        <h1>{title}</h1>
+        <p className="waiting-message">{message}</p>
+        {game.status === 'bluff' && (isInsider || isDecider) && <strong className="switch-phone-timer">{Math.ceil(remainingMs / 1000)}</strong>}
+        {game.status === 'decision' && isDecider && (
+          <div className="switch-choice-buttons">
+            <button className="primary-button" disabled={answerPending} onClick={() => onChoice('keep')} type="button">GARDER</button>
+            <button className="secondary-button" disabled={answerPending} onClick={() => onChoice('switch')} type="button">ÉCHANGER</button>
+          </div>
+        )}
+        {error && <p className="form-error" role="alert">{error}</p>}
+      </motion.section>
+    </main>
+  )
+}
+
+function TheSwitchScoreboardPhone({ connected, player, state }: { connected: boolean; player: Player; state: RoomState }) {
+  return (
+    <main className={`phone-page phone-waiting team-phone-${player.team ?? 'none'}`}>
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label={`${state.settings.gameNames.switch.toUpperCase()} TERMINÉ`} />
+      <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: .9 }} animate={{ opacity: 1, scale: 1 }}>
+        <BriefcaseBusiness aria-hidden="true" />
+        <h1>Les sacs sont fermés</h1>
+        <p className="waiting-message">Prochaine étape : {state.theSwitch.nextGame}.</p>
       </motion.section>
     </main>
   )
@@ -2517,7 +2665,7 @@ function segmentName(state: RoomState, segment: RoomState['showFlow']['currentSe
     case 'focus': return state.settings.gameNames.focus
     case 'emoji-songs': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.songs}`
     case 'heist': return state.settings.gameNames.heist
-    case 'emoji-memes': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.memes}`
+    case 'switch': return state.settings.gameNames.switch
     case 'fm': return state.settings.gameNames.fm
   }
 }

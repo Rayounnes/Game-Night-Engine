@@ -184,6 +184,9 @@ try {
     acceptedAnswers: ['test focus'],
   })
   editedConfig.games.heist.words.push('Mot de répétition')
+  editedConfig.games.switch.name = 'LE DERNIER ÉCHANGE'
+  editedConfig.games.switch.bluffDurationMs = 23_000
+  editedConfig.games.switch.points = 650
   editedConfig.games.fm.rounds.push({
     id: 'rehearsal-fm-round',
     publicId: 'rehearsal-fm-public',
@@ -229,6 +232,8 @@ try {
       state.barOuPasBar.totalRounds === 13 &&
       state.mostWanted.totalRounds === 9 &&
       state.focus.totalRounds === 9 &&
+      state.settings.gameNames.switch === 'LE DERNIER ÉCHANGE' &&
+      state.theSwitch.durationMs === 23_000 &&
       state.viceFm.totalRounds === 11,
     'admin config applied',
   )
@@ -278,6 +283,8 @@ try {
       state.barOuPasBar.totalRounds === 12 &&
       state.mostWanted.totalRounds === 8 &&
       state.focus.totalRounds === 8 &&
+      state.settings.gameNames.switch === 'The Switch' &&
+      state.theSwitch.durationMs === 20_000 &&
       state.viceFm.totalRounds === 10,
     'admin config reset applied',
   )
@@ -298,11 +305,13 @@ try {
   const playerSessions = []
   const playerStates = new Map()
   const playerSecrets = new Map()
+  const playerSwitchBags = new Map()
 
   for (let index = 0; index < 8; index += 1) {
     const socket = io(playerUrl)
     socket.on('room:state', (next) => { playerStates.set(index, next) })
     socket.on('player:heist-secret', (secret) => { playerSecrets.set(index, secret) })
+    socket.on('player:switch-bag', (bag) => { playerSwitchBags.set(index, bag) })
     sockets.push(socket)
     await waitFor(() => socket.connected, `player ${index + 1} connect`)
     const joined = await acknowledge(socket, 'player:join', {
@@ -322,10 +331,6 @@ try {
       await waitFor(() => state.quiz.status === 'question', 'single-player quiz start')
       const answer = await acknowledge(socket, 'player:quiz-answer', 0)
       if (!answer.ok) throw new Error(answer.error)
-      await sleep(1_000)
-      if (state.quiz.status !== 'question') {
-        throw new Error('Quiz did not hold the solo-player answer before reveal')
-      }
       await waitFor(() => state.quiz.status === 'reveal', 'single-player auto reveal')
       host.emit('host:quiz-reset')
       await waitFor(
@@ -668,6 +673,9 @@ try {
       replacement.on('player:heist-secret', (secret) => {
         playerSecrets.set(clueGiverIndex, secret)
       })
+      replacement.on('player:switch-bag', (bag) => {
+        playerSwitchBags.set(clueGiverIndex, bag)
+      })
       sockets.push(replacement)
       await waitFor(() => replacement.connected, 'heist reconnect socket')
       const session = playerSessions[clueGiverIndex]
@@ -705,13 +713,66 @@ try {
   await waitFor(() => state.theHeist.status === 'scoreboard', 'heist scoreboard')
   host.emit('host:heist-finish')
   await waitFor(
-    () => state.theHeist.completed && state.emojiGang.topic === 'memes',
+    () => state.theHeist.completed && state.showFlow.currentSegment === 'switch',
     'heist finish',
   )
   passed('The Heist secrecy and reconnection')
 
-  await playEmoji('memes')
   passed('all Emoji Gang intermissions')
+
+  const switchParticipants = new Set()
+  host.emit('host:switch-start')
+  for (let roundIndex = 0; roundIndex < 4; roundIndex += 1) {
+    await waitFor(
+      () => state.theSwitch.status === 'setup' && state.theSwitch.roundIndex === roundIndex,
+      `switch setup ${roundIndex + 1}`,
+      10_000,
+    )
+    const insiderIndex = playerIds.indexOf(state.theSwitch.insiderId)
+    const deciderIndex = playerIds.indexOf(state.theSwitch.deciderId)
+    if (insiderIndex < 0 || deciderIndex < 0) throw new Error('Switch pair missing')
+    switchParticipants.add(state.theSwitch.insiderId)
+    switchParticipants.add(state.theSwitch.deciderId)
+    await waitFor(
+      () => playerSwitchBags.get(insiderIndex) === 'money' || playerSwitchBags.get(insiderIndex) === 'empty',
+      `switch secret ${roundIndex + 1}`,
+    )
+    if (state.theSwitch.insiderBag !== null || screenState?.theSwitch.insiderBag !== null) {
+      throw new Error('Switch bag leaked to host or TV')
+    }
+    await waitFor(
+      () => players.every((_socket, playerIndex) =>
+        playerIndex === insiderIndex || playerSwitchBags.get(playerIndex) == null),
+      `switch private bag ${roundIndex + 1}`,
+    )
+    host.emit('host:switch-start-bluff')
+    await waitFor(() => state.theSwitch.status === 'bluff', `switch bluff ${roundIndex + 1}`)
+    host.emit('host:switch-end-bluff')
+    await waitFor(() => state.theSwitch.status === 'decision', `switch decision ${roundIndex + 1}`)
+    const rejectedChoice = await acknowledge(players[insiderIndex], 'player:switch-choice', 'keep')
+    if (rejectedChoice.ok) throw new Error('Switch accepted choice from non-decider')
+    const scoresBefore = new Map(state.players.map((player) => [player.id, player.teamScore]))
+    const choice = roundIndex % 2 === 0 ? 'keep' : 'switch'
+    const acceptedChoice = await acknowledge(players[deciderIndex], 'player:switch-choice', choice)
+    if (!acceptedChoice.ok) throw new Error(acceptedChoice.error)
+    await waitFor(() => state.theSwitch.status === 'result', `switch result ${roundIndex + 1}`)
+    if (!state.theSwitch.moneyHolderId || !state.theSwitch.winnerTeam || state.theSwitch.pointsAwarded !== 500) {
+      throw new Error('Switch result or scoring failed')
+    }
+    const holder = state.players.find((player) => player.id === state.theSwitch.moneyHolderId)
+    if (!holder || holder.teamScore !== (scoresBefore.get(holder.id) ?? 0) + 500) {
+      throw new Error('Switch points were not awarded')
+    }
+    host.emit('host:switch-next')
+  }
+  await waitFor(() => state.theSwitch.status === 'scoreboard', 'switch scoreboard')
+  if (switchParticipants.size !== 8) throw new Error('Switch did not use every player exactly once')
+  host.emit('host:switch-finish')
+  await waitFor(
+    () => state.theSwitch.completed && state.showFlow.currentSegment === 'fm',
+    'switch finish',
+  )
+  passed('The Switch pairing, secrecy, choice, and scoring')
 
   const fmAnswers = [
     'Flashback',

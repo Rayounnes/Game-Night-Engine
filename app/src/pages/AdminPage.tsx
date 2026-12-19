@@ -15,7 +15,7 @@ const segmentLabels: Record<string, string> = {
   focus: 'Vice Focus',
   'emoji-songs': 'Emoji Gang · Chansons',
   heist: 'The Heist',
-  'emoji-memes': 'Emoji Gang · Mèmes',
+  switch: 'The Switch',
   fm: 'Vice FM',
 }
 
@@ -28,10 +28,11 @@ const ruleCards = [
   { key: 'wanted', scoreFields: ['base', 'speedBonus'], transition: true },
   { key: 'focus', scoreFields: ['base', 'speedBonus'], transition: true },
   { key: 'heist', scoreFields: ['pointsPerWord'], transition: true },
+  { key: 'switch', scoreFields: ['points'], transition: true },
   { key: 'fm', scoreFields: ['base', 'speedBonus'], transition: true },
 ] as const
 
-const emojiTopicIds = ['films', 'places', 'people', 'songs', 'memes'] as const
+const emojiTopicIds = ['films', 'places', 'people', 'songs'] as const
 
 const priceIconLabels: Record<string, string> = {
   coffee: 'Café',
@@ -51,7 +52,29 @@ const scoreLabels: Record<string, string> = {
   first: 'Meilleur prix',
   second: 'Deuxième prix',
   pointsPerWord: 'Points par mot',
+  points: 'Points par sac gagné',
 }
+
+const adminSections = [
+  { id: 'event', label: 'Soirée' },
+  { id: 'order', label: 'Ordre' },
+  { id: 'rules', label: 'Temps et points' },
+  { id: 'quiz', label: 'Quiz' },
+  { id: 'emoji', label: 'Emoji Gang' },
+  { id: 'street', label: 'Street Scramble' },
+  { id: 'price', label: 'Vice Price' },
+  { id: 'bar', label: 'Bar ou pas Bar' },
+  { id: 'wanted', label: 'Most Wanted' },
+  { id: 'focus', label: 'Vice Focus' },
+  { id: 'heist', label: 'The Heist' },
+  { id: 'switch', label: 'The Switch' },
+  { id: 'fm', label: 'Vice FM' },
+  { id: 'media', label: 'Médias' },
+  { id: 'history', label: 'Versions' },
+  { id: 'advanced', label: 'Avancé' },
+] as const
+
+type AdminSectionId = (typeof adminSections)[number]['id']
 
 type AdminConfig = Record<string, any>
 type AdminResult =
@@ -90,6 +113,7 @@ export function AdminPage() {
   })
   const [backups, setBackups] = useState<AdminBackup[]>([])
   const [uploading, setUploading] = useState(false)
+  const [activeSection, setActiveSection] = useState<AdminSectionId>('event')
 
   useEffect(() => {
     const onConnect = () => {
@@ -735,6 +759,33 @@ export function AdminPage() {
         </button>
       </div>
 
+      <nav className="admin-section-nav" aria-label="Sections de l’éditeur">
+        <label>
+          <span>Modifier</span>
+          <select
+            onChange={(event) => setActiveSection(event.target.value as AdminSectionId)}
+            value={activeSection}
+          >
+            {adminSections.map((section) => (
+              <option key={section.id} value={section.id}>{section.label}</option>
+            ))}
+          </select>
+        </label>
+        <div>
+          {adminSections.map((section) => (
+            <button
+              aria-current={activeSection === section.id ? 'page' : undefined}
+              className={activeSection === section.id ? 'is-active' : ''}
+              key={section.id}
+              onClick={() => setActiveSection(section.id)}
+              type="button"
+            >
+              {section.label}
+            </button>
+          ))}
+        </div>
+      </nav>
+
       {notice && <p className="admin-notice"><Check size={18} /> {notice}</p>}
       {errors.length > 0 && (
         <section className="admin-errors" role="alert">
@@ -743,7 +794,7 @@ export function AdminPage() {
         </section>
       )}
 
-      <section className="admin-section">
+      <section className="admin-section" hidden={activeSection !== 'event'}>
         <div className="admin-section-heading">
           <div><span>01</span><h2>Soirée et équipes</h2></div>
           <p>Ces valeurs apparaissent sur tous les écrans.</p>
@@ -758,7 +809,7 @@ export function AdminPage() {
         </div>
       </section>
 
-      <section className="admin-section">
+      <section className="admin-section" hidden={activeSection !== 'order'}>
         <div className="admin-section-heading">
           <div><span>02</span><h2>Ordre de la soirée</h2></div>
           <p>{config.games.quiz.name} reste premier. {config.games.fm.name} reste dernier.</p>
@@ -786,7 +837,7 @@ export function AdminPage() {
         )}
       </section>
 
-      <section className="admin-section">
+      <section className="admin-section" hidden={activeSection !== 'rules'}>
         <div className="admin-section-heading">
           <div><span>03</span><h2>Temps et points</h2></div>
           <p>Les changements prennent effet au prochain démarrage.</p>
@@ -798,11 +849,12 @@ export function AdminPage() {
               <article className="admin-rule-card" key={card.key}>
                 <h3>{game.name}</h3>
                 <label className="admin-game-name"><span>Nom du jeu</span><input maxLength={40} value={game.name} onChange={(event) => updateText(['games', card.key, 'name'], event.target.value)} /></label>
-                <label><span>Temps de réponse</span><div><input min="3" max="300" type="number" value={game.durationMs / 1000} onChange={(event) => updateNumber(['games', card.key, 'durationMs'], event.target.value, 1000)} /><em>sec</em></div></label>
+                <label><span>{card.key === 'switch' ? 'Temps de bluff' : 'Temps de réponse'}</span><div><input min={card.key === 'switch' ? 5 : 3} max={card.key === 'switch' ? 120 : 300} type="number" value={(card.key === 'switch' ? game.bluffDurationMs : game.durationMs) / 1000} onChange={(event) => updateNumber(['games', card.key, card.key === 'switch' ? 'bluffDurationMs' : 'durationMs'], event.target.value, 1000)} /><em>sec</em></div></label>
                 {'transition' in card && card.transition && <label><span>Transition</span><div><input min="0" max="15" type="number" value={game.transitionMs / 1000} onChange={(event) => updateNumber(['games', card.key, 'transitionMs'], event.target.value, 1000)} /><em>sec</em></div></label>}
-                {card.scoreFields.map((field) => (
-                  <label key={field}><span>{scoreLabels[field]}</span><div><input min="0" max="10000" type="number" value={field === 'pointsPerWord' ? game[field] : game.scoring[field]} onChange={(event) => updateNumber(field === 'pointsPerWord' ? ['games', card.key, field] : ['games', card.key, 'scoring', field], event.target.value)} /><em>pts</em></div></label>
-                ))}
+                {card.scoreFields.map((field) => {
+                  const directField = field === 'pointsPerWord' || field === 'points'
+                  return <label key={field}><span>{scoreLabels[field]}</span><div><input min="0" max="10000" type="number" value={directField ? game[field] : game.scoring[field]} onChange={(event) => updateNumber(directField ? ['games', card.key, field] : ['games', card.key, 'scoring', field], event.target.value)} /><em>pts</em></div></label>
+                })}
                 {card.key === 'focus' && (
                   <label><span>Flou maximum</span><div><input min="5" max="100" type="number" value={game.maxBlurPx} onChange={(event) => updateNumber(['games', 'focus', 'maxBlurPx'], event.target.value)} /><em>px</em></div></label>
                 )}
@@ -818,7 +870,7 @@ export function AdminPage() {
         </div>
       </section>
 
-      <section className="admin-section">
+      <section className="admin-section" hidden={activeSection !== 'quiz'}>
         <div className="admin-section-heading">
           <div><span>04</span><h2>Questions du Quiz</h2></div>
           <button className="primary-button admin-add-question" onClick={addQuizQuestion} type="button"><Plus size={17} /> Ajouter une question</button>
@@ -852,7 +904,7 @@ export function AdminPage() {
         </div>
       </section>
 
-      <section className="admin-section">
+      <section className="admin-section" hidden={activeSection !== 'emoji'}>
         <div className="admin-section-heading">
           <div><span>05</span><h2>Indices Emoji Gang</h2></div>
           <p>Modifie chaque thème, ses icônes et ses réponses.</p>
@@ -905,7 +957,7 @@ export function AdminPage() {
         </div>
       </section>
 
-      <section className="admin-section">
+      <section className="admin-section" hidden={activeSection !== 'street'}>
         <div className="admin-section-heading">
           <div><span>06</span><h2>Manches Street Scramble</h2></div>
           <button className="primary-button admin-add-question" onClick={addStreetRound} type="button"><Plus size={17} /> Ajouter un mot</button>
@@ -932,7 +984,7 @@ export function AdminPage() {
         </div>
       </section>
 
-      <section className="admin-section">
+      <section className="admin-section" hidden={activeSection !== 'price'}>
         <div className="admin-section-heading">
           <div><span>07</span><h2>Produits Vice Price</h2></div>
           <button className="primary-button admin-add-question" onClick={addPriceRound} type="button"><Plus size={17} /> Ajouter un produit</button>
@@ -966,7 +1018,7 @@ export function AdminPage() {
         </div>
       </section>
 
-      <section className="admin-section">
+      <section className="admin-section" hidden={activeSection !== 'bar'}>
         <div className="admin-section-heading">
           <div><span>08</span><h2>Punchlines Bar ou pas Bar</h2></div>
           <button className="primary-button admin-add-question" onClick={addBarRound} type="button"><Plus size={17} /> Ajouter une punchline</button>
@@ -993,7 +1045,7 @@ export function AdminPage() {
         </div>
       </section>
 
-      <section className="admin-section">
+      <section className="admin-section" hidden={activeSection !== 'wanted'}>
         <div className="admin-section-heading">
           <div><span>09</span><h2>Photos Most Wanted</h2></div>
           <button className="primary-button admin-add-question" disabled={media.mostWanted.length === 0} onClick={addWantedRound} type="button"><Plus size={17} /> Ajouter une personne</button>
@@ -1025,7 +1077,7 @@ export function AdminPage() {
         </div>
       </section>
 
-      <section className="admin-section">
+      <section className="admin-section" hidden={activeSection !== 'focus'}>
         <div className="admin-section-heading">
           <div><span>10</span><h2>Images Vice Focus</h2></div>
           <button className="primary-button admin-add-question" disabled={media.mostWanted.length === 0} onClick={addFocusRound} type="button"><Plus size={17} /> Ajouter une image</button>
@@ -1055,7 +1107,7 @@ export function AdminPage() {
         </div>
       </section>
 
-      <section className="admin-section">
+      <section className="admin-section" hidden={activeSection !== 'heist'}>
         <div className="admin-section-heading">
           <div><span>11</span><h2>Mots The Heist</h2></div>
           <button className="primary-button admin-add-question" onClick={addHeistWord} type="button"><Plus size={17} /> Ajouter un mot</button>
@@ -1080,9 +1132,23 @@ export function AdminPage() {
         </div>
       </section>
 
-      <section className="admin-section">
+      <section className="admin-section" hidden={activeSection !== 'switch'}>
         <div className="admin-section-heading">
-          <div><span>12</span><h2>Pistes Vice FM</h2></div>
+          <div><span>12</span><h2>The Switch</h2></div>
+          <p>Le jeu crée automatiquement les duels entre les deux équipes.</p>
+        </div>
+        <div className="admin-switch-overview">
+          <article><b>01</b><strong>Le sac</strong><span>L’initié voit si son sac contient $50K ou s’il est vide.</span></article>
+          <article><b>02</b><strong>Le bluff</strong><span>Il dispose de {config.games.switch.bluffDurationMs / 1000} secondes pour convaincre son adversaire.</span></article>
+          <article><b>03</b><strong>La décision</strong><span>Le décideur choisit de garder les sacs ou de les échanger.</span></article>
+          <article><b>04</b><strong>Le gain</strong><span>Le détenteur des $50K rapporte {config.games.switch.points} points à son équipe.</span></article>
+        </div>
+        <p className="admin-switch-note">Le temps de bluff, le nom du jeu et les points se règlent dans « Temps et points ».</p>
+      </section>
+
+      <section className="admin-section" hidden={activeSection !== 'fm'}>
+        <div className="admin-section-heading">
+          <div><span>13</span><h2>Pistes Vice FM</h2></div>
           <button className="primary-button admin-add-question" onClick={addFmRound} type="button"><Plus size={17} /> Ajouter une piste</button>
         </div>
         <div className="admin-fm-list">
@@ -1119,9 +1185,9 @@ export function AdminPage() {
         </div>
       </section>
 
-      <section className="admin-section">
+      <section className="admin-section" hidden={activeSection !== 'media'}>
         <div className="admin-section-heading">
-          <div><span>13</span><h2>Bibliothèque locale</h2></div>
+          <div><span>14</span><h2>Bibliothèque locale</h2></div>
           <p>Les fichiers restent sur ce Mac.</p>
         </div>
         <div className="admin-media-uploaders">
@@ -1188,9 +1254,9 @@ export function AdminPage() {
         </div>
       </section>
 
-      <section className="admin-section">
+      <section className="admin-section" hidden={activeSection !== 'history'}>
         <div className="admin-section-heading">
-          <div><span>14</span><h2>Versions sauvegardées</h2></div>
+          <div><span>15</span><h2>Versions sauvegardées</h2></div>
           <button className="secondary-button admin-history-refresh" onClick={refreshHistory} type="button"><History size={17} /> Actualiser</button>
         </div>
         {backups.length === 0 ? (
@@ -1207,9 +1273,9 @@ export function AdminPage() {
         )}
       </section>
 
-      <section className="admin-section admin-advanced-section">
+      <section className="admin-section admin-advanced-section" hidden={activeSection !== 'advanced'}>
         <div className="admin-section-heading">
-          <div><span>15</span><h2>Contenu avancé</h2></div>
+          <div><span>16</span><h2>Contenu avancé</h2></div>
           <p>Questions, réponses, manches, mots, images et pistes audio.</p>
         </div>
         <details>

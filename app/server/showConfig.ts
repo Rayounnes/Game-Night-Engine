@@ -63,7 +63,7 @@ export const SEGMENT_IDS = [
   'focus',
   'emoji-songs',
   'heist',
-  'emoji-memes',
+  'switch',
   'fm',
 ] as const
 
@@ -144,6 +144,12 @@ export type ShowConfig = {
       pointsPerWord: number
       words: string[]
     }
+    switch: {
+      name: string
+      bluffDurationMs: number
+      transitionMs: number
+      points: number
+    }
     fm: {
       name: string
       durationMs: number
@@ -164,6 +170,7 @@ export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' |
     wanted: string
     focus: string
     heist: string
+    switch: string
     fm: string
   }
   emojiTopicNames: Record<'films' | 'places' | 'people' | 'songs' | 'memes', string>
@@ -253,6 +260,12 @@ export const defaultShowConfig: ShowConfig = {
       pointsPerWord: 100,
       words: [...theHeistWords],
     },
+    switch: {
+      name: 'The Switch',
+      bluffDurationMs: 20_000,
+      transitionMs: 4_000,
+      points: 500,
+    },
     fm: {
       name: 'Vice FM',
       durationMs: 60_000,
@@ -285,6 +298,7 @@ export function getPublicShowSettings(): PublicShowSettings {
       wanted: currentConfig.games.wanted.name,
       focus: currentConfig.games.focus.name,
       heist: currentConfig.games.heist.name,
+      switch: currentConfig.games.switch.name,
       fm: currentConfig.games.fm.name,
     },
     emojiTopicNames: {
@@ -658,6 +672,16 @@ export function validateShowConfig(value: unknown): string[] {
     }
   }
 
+  const switchGame = isRecord(games.switch) ? games.switch : null
+  if (!switchGame) {
+    errors.push('games.switch doit être un objet.')
+  } else {
+    validateText(switchGame.name, 'games.switch.name', 1, 40, errors)
+    validateInteger(switchGame.bluffDurationMs, 'games.switch.bluffDurationMs', 5_000, 120_000, errors)
+    validateInteger(switchGame.transitionMs, 'games.switch.transitionMs', 0, 15_000, errors)
+    validateInteger(switchGame.points, 'games.switch.points', 0, 10_000, errors)
+  }
+
   validateTimedGame(games.fm, 'games.fm', errors, true)
   validateRoundList(games.fm, 'rounds', 'games.fm.rounds', errors, (round, path, list) => {
     validateAnswerItem(round, path, list)
@@ -734,12 +758,14 @@ function migrateShowConfig(value: unknown): unknown {
   }
   if (!isRecord(migrated.games.bar)) migrated.games.bar = structuredClone(defaultShowConfig.games.bar)
   if (!isRecord(migrated.games.focus)) migrated.games.focus = structuredClone(defaultShowConfig.games.focus)
+  if (!isRecord(migrated.games.switch)) migrated.games.switch = structuredClone(defaultShowConfig.games.switch)
   if (isRecord(migrated.games.price) && Array.isArray(migrated.games.price.rounds)) {
     for (const round of migrated.games.price.rounds) {
       if (isRecord(round) && !('image' in round)) round.image = null
     }
   }
   if (Array.isArray(migrated.sequence)) {
+    migrated.sequence = migrated.sequence.filter((segment) => segment !== 'emoji-memes')
     if (!migrated.sequence.includes('bar')) {
       const priceIndex = migrated.sequence.indexOf('price')
       migrated.sequence.splice(priceIndex >= 0 ? priceIndex + 1 : 1, 0, 'bar')
@@ -747,6 +773,10 @@ function migrateShowConfig(value: unknown): unknown {
     if (!migrated.sequence.includes('focus')) {
       const wantedIndex = migrated.sequence.indexOf('wanted')
       migrated.sequence.splice(wantedIndex >= 0 ? wantedIndex + 1 : migrated.sequence.length - 1, 0, 'focus')
+    }
+    if (!migrated.sequence.includes('switch')) {
+      const fmIndex = migrated.sequence.indexOf('fm')
+      migrated.sequence.splice(fmIndex >= 0 ? fmIndex : migrated.sequence.length, 0, 'switch')
     }
   }
   return migrated

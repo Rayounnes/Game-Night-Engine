@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -26,6 +26,8 @@ import {
   type PublicVicePriceRound,
   type RoomState,
   type StreetAnswerResult,
+  type SwitchBagContent,
+  type SwitchChoiceResult,
   type StreetScrambleRound,
   type ViceFmAnswerResult,
   type PublicViceFmRound,
@@ -70,11 +72,11 @@ let barOuPasBarRounds = showConfig.games.bar.rounds
 let mostWantedRounds = showConfig.games.wanted.rounds
 let focusRounds = showConfig.games.focus.rounds
 let theHeistWords = showConfig.games.heist.words
+let theSwitchBluffDurationMs = showConfig.games.switch.bluffDurationMs
+let theSwitchTransitionMs = showConfig.games.switch.transitionMs
 let viceFmRounds = showConfig.games.fm.rounds
 let quizDurationMs = showConfig.games.quiz.durationMs
 const quizTransitionMs = 1_800
-// Temporary test hold for checking the solo-player locked-answer screen.
-const quizTestRevealDelayMs = 2_500
 let emojiGangDurationMs = showConfig.games.emoji.durationMs
 let emojiGangTransitionMs = showConfig.games.emoji.transitionMs
 let streetScrambleDurationMs = showConfig.games.street.durationMs
@@ -127,6 +129,7 @@ const state: RoomState = {
   mostWanted: createEmptyMostWantedState(),
   focus: createEmptyFocusState(),
   theHeist: createEmptyTheHeistState(),
+  theSwitch: createEmptyTheSwitchState(),
   viceFm: createEmptyViceFmState(),
   updatedAt: Date.now(),
   serverNow: Date.now(),
@@ -180,6 +183,7 @@ const currentVicePriceGuesses = new Map<string, StoredVicePriceGuess>()
 const currentBarVotes = new Map<string, StoredBarVote>()
 const currentMostWantedAnswers = new Map<string, StoredMostWantedAnswer>()
 const currentViceFmAnswers = new Map<string, StoredViceFmAnswer>()
+let switchPairs: Array<{ insiderId: string; deciderId: string }> = []
 const playerQuizStats = new Map<string, PlayerQuizStats>()
 const resumeTokens = new Map<string, string>()
 const playerSocketIds = new Map<string, Set<string>>()
@@ -191,6 +195,7 @@ let barOuPasBarTimer: ReturnType<typeof setTimeout> | undefined
 let mostWantedTimer: ReturnType<typeof setTimeout> | undefined
 let focusTimer: ReturnType<typeof setTimeout> | undefined
 let theHeistTimer: ReturnType<typeof setTimeout> | undefined
+let theSwitchTimer: ReturnType<typeof setTimeout> | undefined
 let viceFmTimer: ReturnType<typeof setTimeout> | undefined
 
 const hostApp = express()
@@ -377,6 +382,7 @@ hostIo.on('connection', (socket) => {
       state.mostWanted.status !== 'idle' ||
       state.focus.status !== 'idle' ||
       state.theHeist.status !== 'idle' ||
+      state.theSwitch.status !== 'idle' ||
       state.viceFm.status !== 'idle'
     ) return
     updateState({ roomOpen })
@@ -394,6 +400,7 @@ hostIo.on('connection', (socket) => {
       state.mostWanted.status !== 'idle' ||
       state.focus.status !== 'idle' ||
       state.theHeist.status !== 'idle' ||
+      state.theSwitch.status !== 'idle' ||
       state.viceFm.status !== 'idle'
     ) return
     const player = state.players.find((candidate) => candidate.id === playerId)
@@ -465,6 +472,12 @@ hostIo.on('connection', (socket) => {
   socket.on('host:heist-end-turn', endTheHeistTurn)
   socket.on('host:heist-next', nextTheHeistTurn)
   socket.on('host:heist-finish', finishTheHeist)
+  socket.on('host:switch-start', startTheSwitch)
+  socket.on('host:switch-start-bluff', startTheSwitchBluff)
+  socket.on('host:switch-end-bluff', openTheSwitchDecision)
+  socket.on('host:switch-decide', (choice: unknown) => resolveTheSwitchChoice(undefined, choice))
+  socket.on('host:switch-next', nextTheSwitchRound)
+  socket.on('host:switch-finish', finishTheSwitch)
   socket.on('host:fm-start', startViceFm)
   socket.on('host:fm-reveal', revealViceFm)
   socket.on('host:fm-next', nextViceFmRound)
@@ -531,6 +544,7 @@ function registerPlayerSocket(io: Server) {
           currentBarVote: getCurrentBarVote(joinedPlayerId),
           currentMostWantedAnswer: getCurrentMostWantedAnswer(joinedPlayerId),
           currentHeistSecret: getCurrentHeistSecret(joinedPlayerId),
+          currentSwitchBag: getCurrentSwitchBag(joinedPlayerId),
           currentViceFmAnswer: getCurrentViceFmAnswer(joinedPlayerId),
           state: publicState(),
         })
@@ -602,6 +616,14 @@ function registerPlayerSocket(io: Server) {
     )
 
     socket.on(
+      'player:switch-choice',
+      (choice: unknown, acknowledge: (result: SwitchChoiceResult) => void) => {
+        if (typeof acknowledge !== 'function') return
+        acknowledge(resolveTheSwitchChoice(joinedPlayerId, choice))
+      },
+    )
+
+    socket.on(
       'player:fm-answer',
       (answer: unknown, acknowledge: (result: ViceFmAnswerResult) => void) => {
         if (typeof acknowledge !== 'function') return
@@ -644,6 +666,7 @@ function canOpenBuzzer(): boolean {
     state.mostWanted.status === 'idle' &&
     state.focus.status === 'idle' &&
     state.theHeist.status === 'idle' &&
+    state.theSwitch.status === 'idle' &&
     state.viceFm.status === 'idle'
 }
 
@@ -894,6 +917,7 @@ function formTeams() {
   state.mostWanted = createEmptyMostWantedState()
   state.focus = createEmptyFocusState()
   state.theHeist = createEmptyTheHeistState()
+  state.theSwitch = createEmptyTheSwitchState()
   state.viceFm = createEmptyViceFmState()
   updateState()
 }
@@ -907,6 +931,8 @@ function resetQuiz() {
   clearMostWantedTimer()
   clearFocusTimer()
   clearTheHeistTimer()
+  clearTheSwitchTimer()
+  switchPairs = []
   clearViceFmTimer()
   currentAnswers.clear()
   currentEmojiAnswers.clear()
@@ -949,6 +975,7 @@ function resetQuiz() {
   state.mostWanted = createEmptyMostWantedState()
   state.focus = createEmptyFocusState()
   state.theHeist = createEmptyTheHeistState()
+  state.theSwitch = createEmptyTheSwitchState()
   state.viceFm = createEmptyViceFmState()
   updateState()
 }
@@ -1256,7 +1283,6 @@ function emojiTopicForSegment(segmentId: SegmentId): EmojiGangTopicId | null {
     case 'emoji-places': return 'places'
     case 'emoji-people': return 'people'
     case 'emoji-songs': return 'songs'
-    case 'emoji-memes': return 'memes'
     default: return null
   }
 }
@@ -1280,7 +1306,7 @@ function segmentLabel(segmentId: SegmentId): string {
     case 'focus': return showConfig.games.focus.name
     case 'emoji-songs': return `${showConfig.games.emoji.name} · ${emojiGangTopics.songs!.label}`
     case 'heist': return showConfig.games.heist.name
-    case 'emoji-memes': return `${showConfig.games.emoji.name} · ${emojiGangTopics.memes!.label}`
+    case 'switch': return showConfig.games.switch.name
     case 'fm': return showConfig.games.fm.name
   }
 }
@@ -2575,6 +2601,195 @@ function clearTheHeistTimer() {
   theHeistTimer = undefined
 }
 
+function createEmptyTheSwitchState(completed = false): RoomState['theSwitch'] {
+  return {
+    status: 'idle',
+    runId: null,
+    completed,
+    nextGame: nextSegmentLabel('switch'),
+    roundIndex: 0,
+    totalRounds: 0,
+    insiderId: null,
+    deciderId: null,
+    startedAt: null,
+    durationMs: theSwitchBluffDurationMs,
+    choice: null,
+    insiderBag: null,
+    moneyHolderId: null,
+    winnerTeam: null,
+    pointsAwarded: 0,
+  }
+}
+
+function startTheSwitch() {
+  if (
+    state.quiz.status !== 'teams' ||
+    !canStartSegment('switch') ||
+    state.theSwitch.status !== 'idle' ||
+    state.theSwitch.completed
+  ) return
+
+  const pinkPlayers = shuffledTeamPlayers('pink')
+  const cyanPlayers = shuffledTeamPlayers('cyan')
+  if (pinkPlayers.length === 0 || pinkPlayers.length !== cyanPlayers.length) return
+
+  switchPairs = pinkPlayers.map((pinkPlayer, index) => index % 2 === 0
+    ? { insiderId: pinkPlayer.id, deciderId: cyanPlayers[index]!.id }
+    : { insiderId: cyanPlayers[index]!.id, deciderId: pinkPlayer.id })
+  clearTheSwitchTimer()
+  state.showView = 'game'
+  state.theSwitch = {
+    ...createEmptyTheSwitchState(),
+    status: 'transition',
+    runId: randomUUID(),
+    totalRounds: switchPairs.length,
+    startedAt: Date.now(),
+    durationMs: theSwitchTransitionMs,
+  }
+  updateState()
+  emitTheSwitchBag()
+  theSwitchTimer = setTimeout(() => prepareTheSwitchRound(0), theSwitchTransitionMs)
+}
+
+function prepareTheSwitchRound(roundIndex: number) {
+  const pair = switchPairs[roundIndex]
+  if (!pair) return
+  clearTheSwitchTimer()
+  state.theSwitch = {
+    ...state.theSwitch,
+    status: 'setup',
+    roundIndex,
+    insiderId: pair.insiderId,
+    deciderId: pair.deciderId,
+    startedAt: null,
+    durationMs: theSwitchBluffDurationMs,
+    choice: null,
+    insiderBag: randomInt(2) === 0 ? 'money' : 'empty',
+    moneyHolderId: null,
+    winnerTeam: null,
+    pointsAwarded: 0,
+  }
+  updateState()
+  emitTheSwitchBag()
+}
+
+function startTheSwitchBluff() {
+  if (state.theSwitch.status !== 'setup' || !state.theSwitch.insiderId) return
+  clearTheSwitchTimer()
+  state.theSwitch.status = 'bluff'
+  state.theSwitch.startedAt = Date.now()
+  state.theSwitch.durationMs = theSwitchBluffDurationMs
+  updateState()
+  emitTheSwitchBag()
+  theSwitchTimer = setTimeout(openTheSwitchDecision, theSwitchBluffDurationMs)
+}
+
+function openTheSwitchDecision() {
+  if (state.theSwitch.status !== 'bluff') return
+  clearTheSwitchTimer()
+  state.theSwitch.status = 'decision'
+  state.theSwitch.startedAt = null
+  updateState()
+  emitTheSwitchBag()
+}
+
+function resolveTheSwitchChoice(
+  playerId: string | undefined,
+  rawChoice: unknown,
+): SwitchChoiceResult {
+  if (rawChoice !== 'keep' && rawChoice !== 'switch') {
+    return { ok: false, error: 'Choix invalide.' }
+  }
+  if (state.theSwitch.status !== 'decision') {
+    return { ok: false, error: 'La décision n’est pas ouverte.' }
+  }
+  if (playerId && playerId !== state.theSwitch.deciderId) {
+    return { ok: false, error: 'Seul le décideur peut choisir.' }
+  }
+  if (!state.theSwitch.insiderId || !state.theSwitch.deciderId || !state.theSwitch.insiderBag) {
+    return { ok: false, error: 'Manche incomplète.' }
+  }
+
+  const insiderStartsWithMoney = state.theSwitch.insiderBag === 'money'
+  const insiderKeepsBag = rawChoice === 'keep'
+  const moneyHolderId = insiderStartsWithMoney === insiderKeepsBag
+    ? state.theSwitch.insiderId
+    : state.theSwitch.deciderId
+  const moneyHolder = state.players.find((player) => player.id === moneyHolderId)
+  if (!moneyHolder?.team) return { ok: false, error: 'Joueur introuvable.' }
+
+  moneyHolder.teamScore += showConfig.games.switch.points
+  state.theSwitch.status = 'result'
+  state.theSwitch.choice = rawChoice
+  state.theSwitch.moneyHolderId = moneyHolderId
+  state.theSwitch.winnerTeam = moneyHolder.team
+  state.theSwitch.pointsAwarded = showConfig.games.switch.points
+  updateState()
+  emitTheSwitchBag()
+  return { ok: true, choice: rawChoice }
+}
+
+function nextTheSwitchRound() {
+  if (state.theSwitch.status !== 'result') return
+  const nextRoundIndex = state.theSwitch.roundIndex + 1
+  if (nextRoundIndex >= state.theSwitch.totalRounds) {
+    state.theSwitch.status = 'scoreboard'
+    state.theSwitch.insiderId = null
+    state.theSwitch.deciderId = null
+    state.theSwitch.insiderBag = null
+    state.theSwitch.moneyHolderId = null
+    updateState()
+    emitTheSwitchBag()
+    return
+  }
+  prepareTheSwitchRound(nextRoundIndex)
+}
+
+function finishTheSwitch() {
+  if (state.theSwitch.status !== 'scoreboard') return
+  advanceShowFlow('switch')
+  state.theSwitch = createEmptyTheSwitchState(true)
+  switchPairs = []
+  state.showView = 'teams'
+  updateState()
+  emitTheSwitchBag()
+}
+
+function shuffledTeamPlayers(team: 'pink' | 'cyan'): Player[] {
+  const players = state.players.filter((player) => player.team === team && player.connected)
+  for (let index = players.length - 1; index > 0; index -= 1) {
+    const swapIndex = randomInt(index + 1)
+    ;[players[index], players[swapIndex]] = [players[swapIndex]!, players[index]!]
+  }
+  return players
+}
+
+function getCurrentSwitchBag(playerId: string): SwitchBagContent | null {
+  if (
+    state.theSwitch.insiderId !== playerId ||
+    !['setup', 'bluff', 'decision'].includes(state.theSwitch.status)
+  ) return null
+  return state.theSwitch.insiderBag
+}
+
+function emitTheSwitchBag() {
+  for (const io of playerIos) io.emit('player:switch-bag', null)
+  if (!state.theSwitch.insiderId) return
+  const bag = getCurrentSwitchBag(state.theSwitch.insiderId)
+  if (!bag) return
+  const socketIds = playerSocketIds.get(state.theSwitch.insiderId)
+  for (const socketId of socketIds ?? []) {
+    for (const io of playerIos) {
+      io.sockets.sockets.get(socketId)?.emit('player:switch-bag', bag)
+    }
+  }
+}
+
+function clearTheSwitchTimer() {
+  if (theSwitchTimer) clearTimeout(theSwitchTimer)
+  theSwitchTimer = undefined
+}
+
 function createEmptyViceFmState(completed = false): RoomState['viceFm'] {
   return {
     status: 'idle',
@@ -2804,8 +3019,7 @@ function clearViceFmTimer() {
 function maybeRevealWhenEveryoneAnswered() {
   if (state.quiz.status !== 'question') return
   if (everyConnectedPlayer((player) => currentAnswers.has(player.id))) {
-    clearQuizTimer()
-    quizTimer = setTimeout(revealQuiz, quizTestRevealDelayMs)
+    revealQuiz()
   }
 }
 
@@ -2935,6 +3149,7 @@ function canEditShowConfiguration(): boolean {
     state.mostWanted.status === 'idle' &&
     state.focus.status === 'idle' &&
     state.theHeist.status === 'idle' &&
+    state.theSwitch.status === 'idle' &&
     state.viceFm.status === 'idle'
 }
 
@@ -2967,6 +3182,8 @@ function applyShowConfig(nextConfig: ShowConfig) {
   theHeistTransitionMs = showConfig.games.heist.transitionMs
   theHeistTurns = showConfig.games.heist.turns
   theHeistWordsPerTurn = showConfig.games.heist.wordsPerTurn
+  theSwitchBluffDurationMs = showConfig.games.switch.bluffDurationMs
+  theSwitchTransitionMs = showConfig.games.switch.transitionMs
   viceFmDurationMs = showConfig.games.fm.durationMs
   viceFmTransitionMs = showConfig.games.fm.transitionMs
   firstEmojiTopic = emojiGangTopics.films!
@@ -2998,6 +3215,7 @@ function applyShowConfig(nextConfig: ShowConfig) {
   state.mostWanted = createEmptyMostWantedState()
   state.focus = createEmptyFocusState()
   state.theHeist = createEmptyTheHeistState()
+  state.theSwitch = createEmptyTheSwitchState()
   state.viceFm = createEmptyViceFmState()
 }
 
@@ -3028,6 +3246,10 @@ function hostState(includeHostSecrets: boolean): RoomState {
       ...state.theHeist,
       secretWord: includeHostSecrets ? state.theHeist.secretWord : null,
       wordOutcomes: [...state.theHeist.wordOutcomes],
+    },
+    theSwitch: {
+      ...state.theSwitch,
+      insiderBag: state.theSwitch.status === 'result' ? state.theSwitch.insiderBag : null,
     },
   }
 }
@@ -3090,6 +3312,10 @@ function publicState(): RoomState {
       ...state.theHeist,
       secretWord: null,
       wordOutcomes: [...state.theHeist.wordOutcomes],
+    },
+    theSwitch: {
+      ...state.theSwitch,
+      insiderBag: state.theSwitch.status === 'result' ? state.theSwitch.insiderBag : null,
     },
     viceFm: {
       ...state.viceFm,

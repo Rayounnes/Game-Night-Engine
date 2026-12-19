@@ -14,6 +14,7 @@ export function HostPage() {
   const mostWanted = state.mostWanted
   const focus = state.focus
   const theHeist = state.theHeist
+  const theSwitch = state.theSwitch
   const viceFm = state.viceFm
   const remainingMs = useCountdown(
     quiz.startedAt,
@@ -73,6 +74,13 @@ export function HostPage() {
     state.serverNow,
   )
   const heistSeconds = Math.ceil(heistRemainingMs / 1000)
+  const switchRemainingMs = useCountdown(
+    theSwitch.startedAt,
+    theSwitch.durationMs,
+    theSwitch.status === 'transition' || theSwitch.status === 'bluff',
+    state.serverNow,
+  )
+  const switchSeconds = Math.ceil(switchRemainingMs / 1000)
   const fmRemainingMs = useCountdown(
     viceFm.startedAt,
     viceFm.durationMs,
@@ -88,6 +96,7 @@ export function HostPage() {
   const finalWantedRound = mostWanted.roundIndex === mostWanted.totalRounds - 1
   const finalFocusRound = focus.roundIndex === focus.totalRounds - 1
   const finalHeistTurn = theHeist.turnIndex === theHeist.totalTurns - 1
+  const finalSwitchRound = theSwitch.roundIndex === theSwitch.totalRounds - 1
   const finalFmRound = viceFm.roundIndex === viceFm.totalRounds - 1
   const connectedPlayers = state.players.filter((player) => player.connected).length
   const canOpenBuzzer = connectedPlayers > 0 &&
@@ -101,8 +110,15 @@ export function HostPage() {
     mostWanted.status === 'idle' &&
     focus.status === 'idle' &&
     theHeist.status === 'idle' &&
+    theSwitch.status === 'idle' &&
     viceFm.status === 'idle'
   const canStart = connectedPlayers > 0 && buzzer.status === 'idle'
+  const switchPinkPlayers = state.players.filter((player) => player.connected && player.team === 'pink').length
+  const switchCyanPlayers = state.players.filter((player) => player.connected && player.team === 'cyan').length
+  const switchCanStart = canStart && switchPinkPlayers > 0 && switchPinkPlayers === switchCyanPlayers
+  const switchInsider = state.players.find((player) => player.id === theSwitch.insiderId)
+  const switchDecider = state.players.find((player) => player.id === theSwitch.deciderId)
+  const switchMoneyHolder = state.players.find((player) => player.id === theSwitch.moneyHolderId)
   const heistClueGiver = state.players.find(
     (player) => player.id === theHeist.clueGiverId,
   )
@@ -150,6 +166,7 @@ export function HostPage() {
                 mostWanted.status !== 'idle' ||
                 focus.status !== 'idle' ||
                 theHeist.status !== 'idle' ||
+                theSwitch.status !== 'idle' ||
                 viceFm.status !== 'idle'
               }
               onClick={() => socket.emit('host:set-room-open', !state.roomOpen)}
@@ -161,7 +178,7 @@ export function HostPage() {
           <dl className="room-details">
             <div><dt>Adresse joueurs</dt><dd>{state.guestUrl || 'Chargement…'}</dd></div>
             <div><dt>Joueurs</dt><dd>{state.players.length}/8</dd></div>
-            <div><dt>Étape</dt><dd>{showLabel(state, quiz.status, emojiGang.status, streetScramble.status, vicePrice.status, barOuPasBar.status, mostWanted.status, focus.status, theHeist.status, viceFm.status)}</dd></div>
+            <div><dt>Étape</dt><dd>{showLabel(state, quiz.status, emojiGang.status, streetScramble.status, vicePrice.status, barOuPasBar.status, mostWanted.status, focus.status, theHeist.status, theSwitch.status, viceFm.status)}</dd></div>
           </dl>
           <div className="host-page-links">
             <a className="primary-button" href="/test" target="_blank">Ouvrir le mode test</a>
@@ -195,6 +212,7 @@ export function HostPage() {
                   vicePrice.status === 'idle' &&
                   mostWanted.status === 'idle' &&
                   theHeist.status === 'idle' &&
+                  theSwitch.status === 'idle' &&
                   viceFm.status === 'idle' && (
                   <button
                     aria-label={`Retirer ${player.nickname}`}
@@ -835,6 +853,78 @@ export function HostPage() {
             <p className="host-note">{state.settings.gameNames.heist} terminé. Les scores sont conservés.</p>
           )}
         </article>
+        <article className="host-panel switch-control-panel">
+          <div className="panel-title-row">
+            <h2>{state.settings.gameNames.switch}</h2>
+            <span>{theSwitch.status === 'transition' || theSwitch.status === 'bluff' ? `${switchSeconds}s` : theSwitchLabel(theSwitch.status)}</span>
+          </div>
+
+          {quiz.status === 'teams' && state.showFlow.currentSegment === 'switch' && theSwitch.status === 'idle' && !theSwitch.completed && (
+            <>
+              <p className="host-note">Un duel par paire adverse. Chaque joueur passe une fois.</p>
+              {!switchCanStart && <p className="host-note">Il faut le même nombre de joueurs connectés dans chaque équipe.</p>}
+              <button className="primary-button host-main-action" disabled={!switchCanStart} onClick={() => socket.emit('host:switch-start')} type="button">Démarrer {state.settings.gameNames.switch}</button>
+            </>
+          )}
+
+          {theSwitch.status === 'transition' && <p className="host-note">Préparation des sacs et des duels…</p>}
+
+          {theSwitch.status === 'setup' && (
+            <>
+              <div className="host-question-summary">
+                <span>DUEL {theSwitch.roundIndex + 1}/{theSwitch.totalRounds}</span>
+                <strong>{switchInsider?.nickname} face à {switchDecider?.nickname}</strong>
+                <small>L’initié consulte son sac sur son téléphone.</small>
+              </div>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:switch-start-bluff')} type="button">Lancer le bluff</button>
+            </>
+          )}
+
+          {theSwitch.status === 'bluff' && (
+            <>
+              <div className="host-question-summary">
+                <span>BLUFF · {switchSeconds} SECONDES</span>
+                <strong>{switchInsider?.nickname} doit convaincre {switchDecider?.nickname}</strong>
+                <small>Un sac contient $50K. L’autre est vide.</small>
+              </div>
+              <button className="danger-button host-main-action" onClick={() => socket.emit('host:switch-end-bluff')} type="button">Passer à la décision</button>
+            </>
+          )}
+
+          {theSwitch.status === 'decision' && (
+            <>
+              <div className="host-question-summary">
+                <span>DÉCISION</span>
+                <strong>{switchDecider?.nickname} choisit sur son téléphone</strong>
+                <small>Commandes de secours :</small>
+              </div>
+              <div className="heist-host-actions">
+                <button className="primary-button" onClick={() => socket.emit('host:switch-decide', 'keep')} type="button">Garder</button>
+                <button className="secondary-button" onClick={() => socket.emit('host:switch-decide', 'switch')} type="button">Échanger</button>
+              </div>
+            </>
+          )}
+
+          {theSwitch.status === 'result' && (
+            <>
+              <div className="host-question-summary">
+                <span>{theSwitch.choice === 'keep' ? 'SACS GARDÉS' : 'SACS ÉCHANGÉS'}</span>
+                <strong>{switchMoneyHolder?.nickname} repart avec $50K</strong>
+                <small>+{theSwitch.pointsAwarded} points pour l’équipe {theSwitch.winnerTeam ? state.settings.teams[theSwitch.winnerTeam].name : ''}</small>
+              </div>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:switch-next')} type="button">{finalSwitchRound ? 'Afficher les scores' : 'Duel suivant'}</button>
+            </>
+          )}
+
+          {theSwitch.status === 'scoreboard' && (
+            <>
+              <p className="host-note">{state.settings.gameNames.switch} terminé. {theSwitch.nextGame} vient ensuite.</p>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:switch-finish')} type="button">Continuer vers {theSwitch.nextGame}</button>
+            </>
+          )}
+
+          {theSwitch.completed && <p className="host-note">{state.settings.gameNames.switch} terminé.</p>}
+        </article>
         <article className="host-panel fm-control-panel">
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.fm}</h2>
@@ -927,9 +1017,11 @@ function showLabel(
   wantedStatus: string,
   focusStatus: string,
   heistStatus: string,
+  switchStatus: string,
   fmStatus: string,
 ): string {
   if (fmStatus !== 'idle') return `${state.settings.gameNames.fm} · ${viceFmLabel(fmStatus)}`
+  if (switchStatus !== 'idle') return `${state.settings.gameNames.switch} · ${theSwitchLabel(switchStatus)}`
   if (heistStatus !== 'idle') return `${state.settings.gameNames.heist} · ${theHeistLabel(heistStatus)}`
   if (focusStatus !== 'idle') return `${state.settings.gameNames.focus} · ${focusLabel(focusStatus)}`
   if (wantedStatus !== 'idle') return `${state.settings.gameNames.wanted} · ${mostWantedLabel(wantedStatus)}`
@@ -949,6 +1041,19 @@ function viceFmLabel(status: string): string {
     case 'reveal': return 'Réponse affichée'
     case 'scoreboard': return 'Scores finaux'
     case 'winner': return 'Gagnants'
+    default: return status
+  }
+}
+
+function theSwitchLabel(status: string): string {
+  switch (status) {
+    case 'idle': return 'Prêt'
+    case 'transition': return 'Préparation'
+    case 'setup': return 'Sacs distribués'
+    case 'bluff': return 'Bluff'
+    case 'decision': return 'Décision'
+    case 'result': return 'Résultat'
+    case 'scoreboard': return 'Scores'
     default: return status
   }
 }

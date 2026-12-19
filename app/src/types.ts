@@ -42,6 +42,16 @@ export type TheHeistStatus =
   | 'turn'
   | 'summary'
   | 'scoreboard'
+export type TheSwitchStatus =
+  | 'idle'
+  | 'transition'
+  | 'setup'
+  | 'bluff'
+  | 'decision'
+  | 'result'
+  | 'scoreboard'
+export type SwitchChoice = 'keep' | 'switch'
+export type SwitchBagContent = 'money' | 'empty'
 export type ViceFmStatus =
   | 'idle'
   | 'transition'
@@ -241,6 +251,24 @@ export type TheHeistState = {
   passedCount: number
 }
 
+export type TheSwitchState = {
+  status: TheSwitchStatus
+  runId: string | null
+  completed: boolean
+  nextGame: string
+  roundIndex: number
+  totalRounds: number
+  insiderId: string | null
+  deciderId: string | null
+  startedAt: number | null
+  durationMs: number
+  choice: SwitchChoice | null
+  insiderBag: SwitchBagContent | null
+  moneyHolderId: string | null
+  winnerTeam: Exclude<TeamId, null> | null
+  pointsAwarded: number
+}
+
 export type PublicViceFmRound = {
   id: string
   modeLabel: string
@@ -340,7 +368,7 @@ export type SegmentId =
   | 'focus'
   | 'emoji-songs'
   | 'heist'
-  | 'emoji-memes'
+  | 'switch'
   | 'fm'
 
 export type PublicShowSettings = {
@@ -365,6 +393,7 @@ export type PublicShowSettings = {
     wanted: string
     focus: string
     heist: string
+    switch: string
     fm: string
   }
   emojiTopicNames: {
@@ -398,6 +427,7 @@ export type RoomState = {
   mostWanted: MostWantedState
   focus: FocusState
   theHeist: TheHeistState
+  theSwitch: TheSwitchState
   viceFm: ViceFmState
   updatedAt: number
   serverNow: number
@@ -458,6 +488,7 @@ export type JoinResult =
       currentBarVote: CurrentBarVote | null
       currentMostWantedAnswer: CurrentMostWantedAnswer | null
       currentHeistSecret: string | null
+      currentSwitchBag: SwitchBagContent | null
       currentViceFmAnswer: CurrentViceFmAnswer | null
       state: RoomState
     }
@@ -497,4 +528,8 @@ export type MostWantedAnswerResult =
 
 export type ViceFmAnswerResult =
   | { ok: true; answer: string }
+  | { ok: false; error: string }
+
+export type SwitchChoiceResult =
+  | { ok: true; choice: SwitchChoice }
   | { ok: false; error: string }
