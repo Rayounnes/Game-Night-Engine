@@ -1,6 +1,6 @@
 // Pure rules of the moles, part 2: who is accused, the verdict, and the money. No server involved.
 import assert from 'node:assert/strict'
-import { accusedOf, computeBill, dueStep, settleMole, verdictFor } from '../server/moles.ts'
+import { accusedOf, availableContractTypes, computeBill, CONTRACT_TYPES, drawContracts, dueStep, settleMole, verdictFor } from '../server/moles.ts'
 
 let passed = 0
 function check(label, run) {
@@ -69,6 +69,39 @@ check('money: every row of the table, with exact amounts, and both crews always 
 check('a contract settlement is unchanged by part 2', () => {
   const record = { playerId: 'm', hidIn: 'pink', realCrew: 'cyan', blackout: { state: 'ready', evidence: null }, locked: false, jobs: [1, 2, 3].map((n) => ({ done: true, id: String(n) })) }
   assert.equal(settleMole(record, 500, 500).moved, 2000)
+})
+
+check('a contract that one round moves once is not dealt when its game plays fewer rounds than its goal', () => {
+  const night = ['quiz', 'focus', 'wanted', 'price', 'bar', 'safe', 'dye', 'fm']
+  const kindsWith = (rounds) => availableContractTypes(night, 'fm', (segment) => rounds[segment] ?? 0).map((type) => type.kind)
+  const full = kindsWith({ focus: 8, wanted: 8, price: 6, bar: 12, safe: 3, dye: 2 })
+  assert.equal(full.length, CONTRACT_TYPES.length, 'every contract is dealt on a full night')
+  // Three targets, two prices and three votes each need that many rounds of their game.
+  const short = kindsWith({ focus: 1, wanted: 2, price: 1, bar: 2, safe: 1, dye: 1 })
+  assert.deepEqual(short.sort(), ['booby-bag', 'false-combo', 'false-start'])
+  // A buzz can be judged wrong more than once (the free buzzer), so one round of a buzzer game is enough.
+  assert.ok(short.includes('false-start'))
+  const exact = kindsWith({ focus: 1, wanted: 3, price: 2, bar: 3, safe: 1, dye: 1 })
+  assert.equal(exact.length, CONTRACT_TYPES.length, 'as many rounds as the goal is enough')
+  const goals = Object.fromEntries(CONTRACT_TYPES.map((type) => [type.kind, type.goal]))
+  assert.deepEqual([goals['wrong-track'], goals['too-expensive'], goals['bad-bet']], [3, 2, 3])
+  // Without the rounds the order alone decides, as before.
+  assert.equal(availableContractTypes(night, 'fm').length, CONTRACT_TYPES.length)
+})
+
+check('a mole is never dealt a contract it cannot finish, and gets fewer rather than an impossible one', () => {
+  const night = ['quiz', 'focus', 'wanted', 'price', 'safe', 'fm']
+  const names = { wanted: 'Most Wanted', price: 'Vice Price', safe: 'Safe Cracker', dye: 'Dye Pack', bar: 'Bar ou pas Bar' }
+  const rounds = { focus: 2, wanted: 2, price: 2, safe: 1 }
+  let seed = 11
+  const random = (max) => { seed = (seed * 1664525 + 1013904223) % 4294967296; return Math.floor((seed / 4294967296) * max) }
+  for (let draw = 0; draw < 200; draw += 1) {
+    const jobs = drawContracts('m', night, 'fm', names, random, (segment) => rounds[segment] ?? 0)
+    assert.equal(jobs.length, 3, 'three contracts are left: the buzzer, the price, the safe')
+    assert.ok(!jobs.some((job) => job.kind === 'wrong-track'), 'three targets in two rounds is never dealt')
+  }
+  const two = drawContracts('m', ['quiz', 'wanted', 'safe', 'dye', 'fm'], 'fm', names, random, (segment) => ({ wanted: 1, safe: 1, dye: 1 })[segment] ?? 0)
+  assert.deepEqual(two.map((job) => job.kind).sort(), ['booby-bag', 'false-combo'])
 })
 
 console.log(`PASS: mole rules (${passed} checks)`)

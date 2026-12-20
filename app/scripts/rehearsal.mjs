@@ -2469,7 +2469,9 @@ try {
   const partTwoConfig = await saveMoleConfig('part 2', (config) => {
     config.sequence = ['quiz', 'street', 'focus', 'wanted', 'fm']
     for (const key of miniGameKeys) config.games[key].mini = false
-    for (const [key, rounds] of [['street', 1], ['focus', 1], ['wanted', 2], ['fm', 3]]) {
+    // Three rounds of Most Wanted: the contract that asks for three missed targets is dealt only when the
+    // game plays that many, and the jumps below need both contracts of this order.
+    for (const [key, rounds] of [['street', 1], ['focus', 1], ['wanted', 3], ['fm', 3]]) {
       config.games[key].mini = true
       config.games[key].miniRounds = rounds
     }
@@ -2674,11 +2676,11 @@ try {
   if (state.moles.report.rounds.length !== 1) throw new Error('A skipped vote left a record')
 
   host.emit('host:wanted-start')
-  for (let round = 0; round < 2; round += 1) {
+  for (let round = 0; round < 3; round += 1) {
     await waitFor(() => state.mostWanted.status === 'round' && state.mostWanted.roundIndex === round, `part 2 wanted ${round + 1}`)
     host.emit('host:wanted-reveal')
     await waitFor(() => state.mostWanted.status === 'reveal', `part 2 wanted reveal ${round + 1}`)
-    if (round === 0) host.emit('host:wanted-next')
+    if (round < 2) host.emit('host:wanted-next')
   }
   host.emit('host:wanted-finish')
   await waitFor(() => state.step?.kind === 'accusation' && state.step.phase === 'due', 'the accusation is due before Vice FM')
@@ -2788,6 +2790,14 @@ try {
     config.moles = { enabled: true, contractPoints: 500, bonusPoints: 500, blackoutSeconds: 4, accusationBefore: 'switch', voteAfter: ['wanted'], voteSeconds: 10, accusationPoints: 1000, missionPoints: 500, missionGoal: 2 }
   })
   await dealUntil('buyin', () => true, 'payout then step')
+  // Most Wanted plays one round in this show, and both of its secret jobs ask for three targets. The
+  // server deals fewer jobs rather than one that cannot be finished.
+  if (moleEntries().some((entry) => entry.jobs.length !== 0)) {
+    throw new Error(`A contract that cannot be finished was dealt: ${JSON.stringify(moleEntries().map((entry) => entry.jobs.map((job) => job.title)))}`)
+  }
+  if ((state.sideJobs.detail ?? []).some((entry) => entry.job.title === 'Œil de lynx')) {
+    throw new Error('A side job that cannot be finished was dealt: three targets in a game of one round')
+  }
   host.emit('host:buyin-start')
   await waitFor(() => state.buyIn.status === 'betting', 'payout show betting')
   for (const team of ['pink', 'cyan']) {

@@ -75,6 +75,38 @@ check('a drawn job starts at zero progress, not done, with the type\'s title, te
   assert.ok(job.text.includes('Most Wanted'))
 })
 
+check('a job that one round moves once is not dealt when its game plays fewer rounds than its goal', () => {
+  const night = ['quiz', 'focus', 'wanted', 'price', 'dye', 'switch', 'fm']
+  const flags = { crowdBetsOn: true, raidsOn: true }
+  const kindsWith = (rounds) => availableSideJobTypes(night, flags, (segment) => rounds[segment] ?? 0).map((type) => type.kind)
+  const full = kindsWith({ focus: 8, wanted: 8, price: 6, dye: 2, fm: 10 })
+  for (const kind of ['wanted-right', 'price-scored', 'fm-right', 'buzzer-right', 'dye-passed', 'crowd-bet-won', 'raid-fastest']) {
+    assert.ok(full.includes(kind), `${kind} is dealt on a full night`)
+  }
+  // Each of the three as a mini event of fewer rounds than its goal: three targets, two prices, two songs.
+  const short = kindsWith({ focus: 1, wanted: 2, price: 1, dye: 1, fm: 1 })
+  assert.ok(!short.includes('wanted-right'), 'three targets cannot be found in two rounds')
+  assert.ok(!short.includes('price-scored'), 'two rounds cannot be scored in one')
+  assert.ok(!short.includes('fm-right'), 'two right answers cannot be given in one round')
+  // A buzz can be judged right more than once (the free buzzer), a bag is passed many times in a round, a
+  // bet and a raid are not rounds: the rounds played do not rule them out.
+  for (const kind of ['buzzer-right', 'dye-passed', 'crowd-bet-won', 'raid-fastest']) {
+    assert.ok(short.includes(kind), `${kind} does not depend on the rounds played`)
+  }
+  // Exactly as many rounds as the goal is enough.
+  const exact = kindsWith({ focus: 1, wanted: 3, price: 2, dye: 1, fm: 2 })
+  assert.ok(exact.includes('wanted-right') && exact.includes('price-scored') && exact.includes('fm-right'))
+  // Every goal is checked against a number here, so a goal raised later is caught by this list.
+  const goals = Object.fromEntries(SIDE_JOB_TYPES.map((type) => [type.kind, type.goal]))
+  assert.deepEqual([goals['wanted-right'], goals['price-scored'], goals['fm-right']], [3, 2, 2])
+})
+
+check('without the rounds nothing is left out (the order alone decides)', () => {
+  const night = ['quiz', 'wanted', 'price', 'fm']
+  const kinds = availableSideJobTypes(night, { crowdBetsOn: false, raidsOn: false }).map((type) => type.kind)
+  assert.deepEqual(kinds.sort(), ['fm-right', 'price-scored', 'wanted-right'])
+})
+
 check('every type can be drawn (no type unreachable)', () => {
   const seen = new Set()
   const random = seeded(7)

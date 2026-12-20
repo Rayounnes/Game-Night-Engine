@@ -81,8 +81,26 @@ type ContractType = {
   goal: number
   // The games (segments) where the mole can do it. A type is drawn only if one of them is in the window.
   segments: (segment: SegmentId) => boolean
+  // One round moves the job once at most (one target, one price, one vote): its games must play at least
+  // `goal` rounds. A buzz can be judged more than once, so the buzzer type does not set it.
+  oncePerRound?: boolean
   text: (names: GameNames) => string
   evidence: (names: GameNames) => string
+}
+
+// The rounds a game plays tonight. A mini event plays as few as one.
+export type RoundsOf = (segment: SegmentId) => number
+
+// A job that one round moves once at most cannot be done when its games play fewer rounds than its goal:
+// « Rate trois cibles » in a game of two rounds. Such a type is left out of the draw. Without `roundsOf`
+// nothing is left out.
+function enoughRounds(
+  type: { goal: number; oncePerRound?: boolean; segments: (segment: SegmentId) => boolean },
+  games: SegmentId[],
+  roundsOf?: RoundsOf,
+): boolean {
+  if (!type.oncePerRound || !roundsOf) return true
+  return games.filter(type.segments).reduce((sum, segment) => sum + roundsOf(segment), 0) >= type.goal
 }
 
 const isBuzzerSegment = (segment: SegmentId) =>
@@ -102,6 +120,7 @@ export const CONTRACT_TYPES: ContractType[] = [
     title: 'Mauvaise piste',
     goal: 3,
     segments: (segment) => segment === 'wanted',
+    oncePerRound: true,
     text: (names) => `Rate trois cibles dans ${names.wanted}, en te trompant ou en ne répondant pas.`,
     evidence: (names) => `La taupe a raté au moins trois cibles dans ${names.wanted}.`,
   },
@@ -110,6 +129,7 @@ export const CONTRACT_TYPES: ContractType[] = [
     title: 'Trop cher',
     goal: 2,
     segments: (segment) => segment === 'price',
+    oncePerRound: true,
     text: (names) => `Dépasse le vrai prix deux fois dans ${names.price}.`,
     evidence: (names) => `La taupe a dépassé le prix au moins deux fois dans ${names.price}.`,
   },
@@ -134,6 +154,7 @@ export const CONTRACT_TYPES: ContractType[] = [
     title: 'Mauvais pari',
     goal: 3,
     segments: (segment) => segment === 'bar',
+    oncePerRound: true,
     text: (names) => `Vote faux trois fois dans ${names.bar}.`,
     evidence: (names) => `La taupe s’est trompée au moins trois fois dans ${names.bar}.`,
   },
@@ -154,6 +175,9 @@ type SideJobType = {
   goal: number
   // The games (segments) where the type can be done. A type is drawn only if one of them is in the window.
   segments: (segment: SegmentId) => boolean
+  // One round moves the job once at most: its games must play at least `goal` rounds. A buzz, a pass of
+  // the bag, a bet or a raid can come more than once, or outside the rounds, so those types do not set it.
+  oncePerRound?: boolean
   text: (names: SideJobNames) => string
   // Extra gate beyond the game being in the order (crowd bets or raids switched on).
   requires?: (flags: { crowdBetsOn: boolean; raidsOn: boolean }) => boolean
@@ -173,6 +197,7 @@ export const SIDE_JOB_TYPES: SideJobType[] = [
     title: 'Œil de lynx',
     goal: 3,
     segments: (segment) => segment === 'wanted',
+    oncePerRound: true,
     text: (names) => `Trouve trois cibles dans ${names.wanted}.`,
   },
   {
@@ -180,6 +205,7 @@ export const SIDE_JOB_TYPES: SideJobType[] = [
     title: 'Bon œil',
     goal: 2,
     segments: (segment) => segment === 'price',
+    oncePerRound: true,
     text: (names) => `Marque dans deux manches de ${names.price}.`,
   },
   {
@@ -201,6 +227,7 @@ export const SIDE_JOB_TYPES: SideJobType[] = [
     title: 'Oreille absolue',
     goal: 2,
     segments: (segment) => segment === 'fm',
+    oncePerRound: true,
     text: (names) => `Donne deux bonnes réponses dans ${names.fm}.`,
   },
   {
@@ -227,9 +254,12 @@ export const SIDE_JOB_TYPES: SideJobType[] = [
 export function availableSideJobTypes(
   sequence: SegmentId[],
   flags: { crowdBetsOn: boolean; raidsOn: boolean },
+  roundsOf?: RoundsOf,
 ): SideJobType[] {
   const games = sequence.slice(1)
-  return SIDE_JOB_TYPES.filter((type) => games.some(type.segments) && (!type.requires || type.requires(flags)))
+  return SIDE_JOB_TYPES.filter((type) => games.some(type.segments)
+    && (!type.requires || type.requires(flags))
+    && enoughRounds(type, games, roundsOf))
 }
 
 // One side job per owner, picking a type no other player of the same crew already has when another
@@ -262,10 +292,10 @@ export function drawSideJob(
 }
 
 // Types whose game is in the window: after the quiz and before the accusation game.
-export function availableContractTypes(sequence: SegmentId[], accusationBefore: SegmentId): ContractType[] {
+export function availableContractTypes(sequence: SegmentId[], accusationBefore: SegmentId, roundsOf?: RoundsOf): ContractType[] {
   const end = sequence.indexOf(accusationBefore)
   const window = sequence.slice(1, end >= 0 ? end : sequence.length)
-  return CONTRACT_TYPES.filter((type) => window.some(type.segments))
+  return CONTRACT_TYPES.filter((type) => window.some(type.segments) && enoughRounds(type, window, roundsOf))
 }
 
 export function drawContracts(
@@ -274,8 +304,9 @@ export function drawContracts(
   accusationBefore: SegmentId,
   names: GameNames,
   random: (max: number) => number,
+  roundsOf?: RoundsOf,
 ): SecretJob[] {
-  const pool = [...availableContractTypes(sequence, accusationBefore)]
+  const pool = [...availableContractTypes(sequence, accusationBefore, roundsOf)]
   const jobs: SecretJob[] = []
   while (jobs.length < CONTRACTS_PER_MOLE && pool.length > 0) {
     const [type] = pool.splice(random(pool.length), 1)

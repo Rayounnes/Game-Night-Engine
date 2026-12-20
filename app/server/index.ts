@@ -4356,6 +4356,26 @@ function addCrewPoints(
 // ---------------------------------------------------------------------------------------------
 
 const moleRegistry = new Map<string, MoleRecord>()
+
+// The rounds a game plays tonight, for the secret jobs that need a number of them: a contract or a side
+// job that asks for three targets is not dealt when Most Wanted plays two. The games with no rounds of
+// this kind give 0, and no job counts rounds in them.
+function roundsOfSegment(segment: SegmentId): number {
+  const topic = emojiTopicForSegment(segment)
+  if (topic) return emojiGangTopics[topic]?.clues.length ?? 0
+  switch (segment) {
+    case 'street': return streetScrambleRounds.length
+    case 'price': return vicePriceRounds.length
+    case 'bar': return barOuPasBarRounds.length
+    case 'wanted': return mostWantedRounds.length
+    case 'focus': return focusRounds.length
+    case 'safe': return safeRounds.length
+    case 'dye': return dyeThemes.length
+    case 'fm': return viceFmRounds.length
+    default: return 0
+  }
+}
+
 // The same words for every refusal a loyal player can trigger: they tell nothing about the roles.
 const MOLE_REFUSAL = 'Action impossible pour le moment.'
 
@@ -4386,7 +4406,7 @@ function dealSideJobs() {
   const pool = availableSideJobTypes(showConfig.sequence, {
     crowdBetsOn: showConfig.crowdBets.enabled,
     raidsOn: showConfig.raids.enabled,
-  })
+  }, roundsOfSegment)
   const names = sideJobGameNames()
   // Two players of one crew do not get the same type when another is free: tracked per crew.
   const takenByCrew: Record<CrewId, Set<JobKind>> = { pink: new Set(), cyan: new Set() }
@@ -4460,7 +4480,7 @@ function dealMoles() {
         playerId: mole.id,
         hidIn: team,
         realCrew: team === 'pink' ? 'cyan' : 'pink',
-        jobs: drawContracts(mole.id, showConfig.sequence, settings.accusationBefore, moleGameNames(), randomInt),
+        jobs: drawContracts(mole.id, showConfig.sequence, settings.accusationBefore, moleGameNames(), randomInt, roundsOfSegment),
         blackout: { state: 'ready', evidence: null },
         locked: false,
       })
@@ -4832,7 +4852,9 @@ function sealAccusation(ballots: Array<{ from: string; to: string }>) {
   }
   accusationOutcomes = outcomes
   const fmName = showConfig.games.fm.name
-  const goal = showConfig.moles.missionGoal
+  // Never more right answers than Vice FM plays rounds tonight: as a mini event it plays as few as one.
+  const goal = Math.max(1, Math.min(showConfig.moles.missionGoal, viceFmRounds.length))
+  const answers = goal > 1 ? `${goal} bonnes réponses` : 'une bonne réponse'
   const give = (ownerId: string, kind: 'burned' | 'prove') => {
     if (!missionApplies()) return
     const points = formatMoney(showConfig.moles.missionPoints)
@@ -4842,8 +4864,8 @@ function sealAccusation(ballots: Array<{ from: string; to: string }>) {
       kind: 'getaway-answer',
       title: kind === 'burned' ? 'Agent grillé' : 'Prouve-toi',
       text: kind === 'burned'
-        ? `Donne ${goal} bonnes réponses dans ${fmName} : ${points} reviennent à ton vrai crew.`
-        : `Donne ${goal} bonnes réponses dans ${fmName} : ${points} reviennent à ton crew.`,
+        ? `Donne ${answers} dans ${fmName} : ${points} reviennent à ton vrai crew.`
+        : `Donne ${answers} dans ${fmName} : ${points} reviennent à ton crew.`,
       goal,
       progress: 0,
       done: false,
