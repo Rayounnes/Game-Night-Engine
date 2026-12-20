@@ -43,7 +43,9 @@ export function HostPage() {
     streetScramble.status === 'transition' || streetScramble.status === 'round',
     state.serverNow,
   )
-  const streetSeconds = Math.ceil(streetRemainingMs / 1000)
+  const streetSeconds = streetScramble.status === 'buzzed'
+    ? Math.ceil(streetScramble.remainingMs / 1000)
+    : Math.ceil(streetRemainingMs / 1000)
   const priceRemainingMs = useCountdown(
     vicePrice.startedAt,
     vicePrice.durationMs,
@@ -167,6 +169,9 @@ export function HostPage() {
   const switchMoneyHolder = state.players.find((player) => player.id === theSwitch.moneyHolderId)
   const heistClueGiver = state.players.find(
     (player) => player.id === theHeist.clueGiverId,
+  )
+  const streetBuzzedPlayer = state.players.find(
+    (player) => player.id === streetScramble.buzzedPlayerId,
   )
   const focusBuzzedPlayer = state.players.find(
     (player) => player.id === focus.buzzedPlayerId,
@@ -487,7 +492,7 @@ export function HostPage() {
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.street}</h2>
             <span>
-              {streetScramble.status === 'transition' || streetScramble.status === 'round'
+              {streetScramble.status === 'transition' || streetScramble.status === 'round' || streetScramble.status === 'buzzed'
                 ? `${streetSeconds}s`
                 : streetScrambleLabel(streetScramble.status)}
             </span>
@@ -498,7 +503,7 @@ export function HostPage() {
             streetScramble.status === 'idle' &&
             !streetScramble.completed && (
             <>
-              <p className="host-note">Dix mots. Trente secondes. Jusqu'à 100 points par réponse.</p>
+              <p className="host-note">Buzzer sur chaque mot. Le premier qui buzze répond à voix haute.</p>
               <button
                 className="primary-button host-main-action"
                 disabled={!canStart}
@@ -514,22 +519,30 @@ export function HostPage() {
             <p className="host-note">La course commence dans {streetSeconds}s.</p>
           )}
 
-          {(streetScramble.status === 'round' || streetScramble.status === 'reveal') && streetScramble.round && (
+          {(streetScramble.status === 'round' || streetScramble.status === 'buzzed' || streetScramble.status === 'reveal') && streetScramble.round && (
             <>
               <div className="host-question-summary">
                 <span>MOT {streetScramble.roundIndex + 1}/{streetScramble.totalRounds}</span>
                 <strong>
-                  {streetScramble.status === 'reveal'
-                    ? streetScramble.revealedAnswer
-                    : streetScramble.round.scrambled}
+                  {streetScramble.status === 'buzzed'
+                    ? `${streetBuzzedPlayer?.nickname ?? 'Joueur'} a buzzé`
+                    : streetScramble.status === 'reveal' ? streetScramble.revealedAnswer : 'Buzzer ouvert'}
                 </strong>
-                <small>{streetScramble.answerCount}/{state.players.length} réponses</small>
+                <small>{streetScramble.lockedPlayerIds.length} joueur{streetScramble.lockedPlayerIds.length === 1 ? '' : 's'} bloqué{streetScramble.lockedPlayerIds.length === 1 ? '' : 's'}</small>
+                {streetScramble.expectedAnswer && <small>Réponse attendue : {streetScramble.expectedAnswer}</small>}
               </div>
-              {streetScramble.status === 'round' ? (
+              {streetScramble.status === 'buzzed' && (
+                <div className="heist-host-actions">
+                  <button className="primary-button" onClick={() => socket.emit('host:street-correct')} type="button">Bonne réponse</button>
+                  <button className="secondary-button" onClick={() => socket.emit('host:street-wrong')} type="button">Mauvaise réponse</button>
+                </div>
+              )}
+              {streetScramble.status === 'round' && (
                 <button className="danger-button host-main-action" onClick={() => socket.emit('host:street-reveal')} type="button">
-                  Révéler maintenant
+                  Révéler le mot
                 </button>
-              ) : finalStreetRound ? (
+              )}
+              {streetScramble.status === 'reveal' && (finalStreetRound ? (
                 <button className="primary-button host-main-action" onClick={() => socket.emit(mini.has('street') ? 'host:street-finish' : 'host:street-scoreboard')} type="button">
                   {mini.has('street') ? `Continuer vers ${streetScramble.nextGame}` : 'Afficher les scores'}
                 </button>
@@ -537,7 +550,7 @@ export function HostPage() {
                 <button className="primary-button host-main-action" onClick={() => socket.emit('host:street-next')} type="button">
                   Mot suivant
                 </button>
-              )}
+              ))}
             </>
           )}
 
@@ -1500,7 +1513,8 @@ function streetScrambleLabel(status: string): string {
   switch (status) {
     case 'idle': return 'Prêt'
     case 'transition': return 'Transition'
-    case 'round': return 'Mot actif'
+    case 'round': return 'Buzzer ouvert'
+    case 'buzzed': return 'Buzz reçu'
     case 'reveal': return 'Réponse affichée'
     case 'scoreboard': return 'Scores'
     default: return status

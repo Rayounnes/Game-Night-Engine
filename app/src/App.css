@@ -1581,6 +1581,12 @@
 .focus-buzz-overlay span { color: var(--gold); font-size: .75rem; font-weight: 1000; letter-spacing: .18em; }
 .focus-buzz-overlay strong { font-size: clamp(3rem, 7vw, 7rem); line-height: .9; }
 .focus-instruction { margin: 10px 0; color: #d4ddec; font-size: 1.1rem; }
+.street-buzz-banner { display: grid; justify-items: center; gap: 4px; margin: 10px 0; color: #fff; }
+.street-buzz-banner svg { width: 64px; height: 64px; color: var(--gold); }
+.street-buzz-banner span { color: var(--gold); font-size: .75rem; font-weight: 1000; letter-spacing: .18em; }
+.street-buzz-banner strong { font-size: clamp(3rem, 7vw, 6rem); line-height: .9; }
+.street-reveal-winner { display: inline-flex; align-items: center; gap: 9px; margin-top: 8px; padding: 8px 13px; border-radius: 999px; background: rgba(24,217,209,.12); }
+.street-reveal-winner em { color: var(--gold); font-style: normal; font-weight: 1000; }
 .focus-lock-count { margin-bottom: 8px; color: #8f9eba; font-size: .72rem; font-weight: 900; }
 .focus-reveal-copy { display: grid; justify-items: center; gap: 4px; }
 .focus-reveal-copy > span { color: var(--gold); font-size: .68rem; font-weight: 1000; letter-spacing: .18em; }

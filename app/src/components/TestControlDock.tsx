@@ -207,6 +207,12 @@ function getTestActions(state: RoomState): TestAction[] {
     const game = state.streetScramble
     if (game.status === 'idle') return [{ event: 'host:street-start', label: 'Démarrer Street Scramble', disabled: !canStart }]
     if (game.status === 'round') return [{ event: 'host:street-reveal', label: 'Révéler le mot', tone: 'danger' }]
+    if (game.status === 'buzzed') {
+      return [
+        { event: 'host:street-correct', label: 'Bonne réponse' },
+        { event: 'host:street-wrong', label: 'Mauvaise réponse', tone: 'danger' },
+      ]
+    }
     if (game.status === 'reveal') {
       return game.roundIndex === game.totalRounds - 1
         ? lastRevealAction(mini, 'street', game.nextGame, { event: 'host:street-scoreboard', label: 'Afficher les scores' })

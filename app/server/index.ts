@@ -31,7 +31,6 @@ import {
   type AlibiAnswerResult,
   type RoomState,
   type SafeCodeResult,
-  type StreetAnswerResult,
   type SwitchBagContent,
   type SwitchChoiceResult,
   type StreetScrambleRound,
@@ -178,11 +177,6 @@ type StoredEmojiAnswer = {
   responseMs: number
 }
 
-type StoredStreetAnswer = {
-  answer: string
-  responseMs: number
-}
-
 type StoredVicePriceGuess = {
   guess: string
   guessCents: number
@@ -206,7 +200,6 @@ type StoredViceFmAnswer = {
 
 const currentAnswers = new Map<string, StoredAnswer>()
 const currentEmojiAnswers = new Map<string, StoredEmojiAnswer>()
-const currentStreetAnswers = new Map<string, StoredStreetAnswer>()
 const currentVicePriceGuesses = new Map<string, StoredVicePriceGuess>()
 const currentBarVotes = new Map<string, StoredBarVote>()
 const currentMostWantedAnswers = new Map<string, StoredMostWantedAnswer>()
@@ -461,7 +454,6 @@ hostIo.on('connection', (socket) => {
     state.players = state.players.filter((candidate) => candidate.id !== playerId)
     currentAnswers.delete(playerId)
     currentEmojiAnswers.delete(playerId)
-    currentStreetAnswers.delete(playerId)
     currentVicePriceGuesses.delete(playerId)
     currentBarVotes.delete(playerId)
     currentMostWantedAnswers.delete(playerId)
@@ -497,6 +489,8 @@ hostIo.on('connection', (socket) => {
   socket.on('host:emoji-scoreboard', showEmojiGangScoreboard)
   socket.on('host:emoji-finish', finishEmojiGang)
   socket.on('host:street-start', startStreetScramble)
+  socket.on('host:street-correct', resolveStreetCorrect)
+  socket.on('host:street-wrong', resolveStreetWrong)
   socket.on('host:street-reveal', revealStreetScramble)
   socket.on('host:street-next', nextStreetScrambleRound)
   socket.on('host:street-scoreboard', showStreetScrambleScoreboard)
@@ -621,7 +615,6 @@ function registerPlayerSocket(io: Server) {
           resumeToken,
           currentAnswer: getCurrentAnswer(joinedPlayerId),
           currentEmojiAnswer: getCurrentEmojiAnswer(joinedPlayerId),
-          currentStreetAnswer: getCurrentStreetAnswer(joinedPlayerId),
           currentVicePriceGuess: getCurrentVicePriceGuess(joinedPlayerId),
           currentBarVote: getCurrentBarVote(joinedPlayerId),
           currentMostWantedAnswer: getCurrentMostWantedAnswer(joinedPlayerId),
@@ -660,10 +653,10 @@ function registerPlayerSocket(io: Server) {
     )
 
     socket.on(
-      'player:street-answer',
-      (answer: unknown, acknowledge: (result: StreetAnswerResult) => void) => {
+      'player:street-buzz',
+      (acknowledge: (result: FocusBuzzResult) => void) => {
         if (typeof acknowledge !== 'function') return
-        acknowledge(recordStreetScrambleAnswer(joinedPlayerId, answer))
+        acknowledge(recordStreetBuzz(joinedPlayerId))
       },
     )
 
@@ -1081,7 +1074,6 @@ function resetShowState(target: TestSegmentId) {
   clearViceFmTimer()
   currentAnswers.clear()
   currentEmojiAnswers.clear()
-  currentStreetAnswers.clear()
   currentVicePriceGuesses.clear()
   currentBarVotes.clear()
   currentMostWantedAnswers.clear()
@@ -1537,9 +1529,14 @@ function createEmptyStreetScrambleState(completed = false): RoomState['streetScr
     round: null,
     startedAt: null,
     durationMs: streetScrambleDurationMs,
-    answerCount: 0,
+    totalDurationMs: streetScrambleDurationMs,
+    remainingMs: streetScrambleDurationMs,
+    buzzedPlayerId: null,
+    lockedPlayerIds: [],
+    correctPlayerId: null,
+    expectedAnswer: null,
     revealedAnswer: null,
-    results: [],
+    pointsAwarded: 0,
   }
 }
 
@@ -1555,21 +1552,14 @@ function startStreetScramble() {
   ) return
 
   clearStreetScrambleTimer()
-  currentStreetAnswers.clear()
   state.showView = 'game'
   state.streetScramble = {
+    ...createEmptyStreetScrambleState(),
     status: 'transition',
     runId: randomUUID(),
-    completed: false,
-    nextGame: nextSegmentLabel('street'),
-    roundIndex: 0,
-    totalRounds: streetScrambleRounds.length,
-    round: null,
     startedAt: Date.now(),
     durationMs: streetScrambleTransitionMs,
-    answerCount: 0,
-    revealedAnswer: null,
-    results: [],
+    remainingMs: streetScrambleTransitionMs,
   }
   if (isMini('street')) {
     openStreetScrambleRound(0)
@@ -1582,12 +1572,12 @@ function startStreetScramble() {
   )
 }
 
+// The word appears and the clock starts with the buzzers live.
 function openStreetScrambleRound(index: number) {
   const round = streetScrambleRounds[index]
   if (!round) return
 
   clearStreetScrambleTimer()
-  currentStreetAnswers.clear()
   state.streetScramble = {
     ...state.streetScramble,
     status: 'round',
@@ -1595,87 +1585,98 @@ function openStreetScrambleRound(index: number) {
     round: toPublicStreetScrambleRound(round),
     startedAt: Date.now(),
     durationMs: streetScrambleDurationMs,
-    answerCount: 0,
+    totalDurationMs: streetScrambleDurationMs,
+    remainingMs: streetScrambleDurationMs,
+    buzzedPlayerId: null,
+    lockedPlayerIds: [],
+    correctPlayerId: null,
+    expectedAnswer: round.answer,
     revealedAnswer: null,
-    results: [],
+    pointsAwarded: 0,
   }
   updateState()
   streetScrambleTimer = setTimeout(revealStreetScramble, streetScrambleDurationMs)
 }
 
-function recordStreetScrambleAnswer(
-  playerId: string | undefined,
-  rawAnswer: unknown,
-): StreetAnswerResult {
+function recordStreetBuzz(playerId: string | undefined): FocusBuzzResult {
   const player = playerId
     ? state.players.find((candidate) => candidate.id === playerId)
     : undefined
-  if (!player || !player.team) return { ok: false, error: 'Joueur inconnu.' }
-  if (typeof rawAnswer !== 'string') return { ok: false, error: 'Réponse invalide.' }
-
-  const answer = rawAnswer.trim()
-  if (answer.length < 1 || answer.length > 40) {
-    return { ok: false, error: 'Entre une réponse de 1 à 40 caractères.' }
+  if (!player?.team) return { ok: false, error: 'Joueur inconnu.' }
+  if (state.streetScramble.status !== 'round' || !state.streetScramble.startedAt) {
+    return { ok: false, error: 'Le buzzer est fermé.' }
   }
-  if (!normalizeAnswer(answer)) {
-    return { ok: false, error: 'Entre au moins une lettre ou un chiffre.' }
+  if (state.streetScramble.lockedPlayerIds.includes(player.id)) {
+    return { ok: false, error: 'Tu as déjà tenté ce mot.' }
   }
-
-  const existingAnswer = currentStreetAnswers.get(player.id)
-  if (state.streetScramble.round && existingAnswer) {
-    return { ok: true, answer: existingAnswer.answer }
-  }
-  if (
-    state.streetScramble.status !== 'round' ||
-    !state.streetScramble.round ||
-    !state.streetScramble.startedAt
-  ) {
-    return { ok: false, error: 'Aucun mot actif.' }
-  }
-
-  const responseMs = Date.now() - state.streetScramble.startedAt
-  if (responseMs > state.streetScramble.durationMs) {
+  const elapsedMs = Date.now() - state.streetScramble.startedAt
+  const remainingMs = Math.max(0, state.streetScramble.durationMs - elapsedMs)
+  if (remainingMs <= 0) {
+    revealStreetScramble()
     return { ok: false, error: 'Le temps est écoulé.' }
   }
-
-  currentStreetAnswers.set(player.id, {
-    answer,
-    responseMs: Math.max(0, responseMs),
-  })
-  state.streetScramble.answerCount = currentStreetAnswers.size
+  clearStreetScrambleTimer()
+  state.streetScramble.status = 'buzzed'
+  state.streetScramble.startedAt = null
+  state.streetScramble.remainingMs = remainingMs
+  state.streetScramble.buzzedPlayerId = player.id
   updateState()
-  maybeRevealStreetScrambleWhenEveryoneAnswered()
-  return { ok: true, answer }
+  return { ok: true }
+}
+
+function resolveStreetCorrect() {
+  if (state.streetScramble.status !== 'buzzed' || !state.streetScramble.buzzedPlayerId) return
+  const round = streetScrambleRounds[state.streetScramble.roundIndex]
+  const player = state.players.find(
+    (candidate) => candidate.id === state.streetScramble.buzzedPlayerId,
+  )
+  if (!round || !player?.team) return
+  const remainingRatio = state.streetScramble.totalDurationMs
+    ? state.streetScramble.remainingMs / state.streetScramble.totalDurationMs
+    : 0
+  const points = showConfig.games.street.scoring.base +
+    Math.round(showConfig.games.street.scoring.speedBonus * remainingRatio)
+  player.teamScore += points
+  state.streetScramble.status = 'reveal'
+  state.streetScramble.startedAt = null
+  state.streetScramble.correctPlayerId = player.id
+  state.streetScramble.revealedAnswer = round.answer
+  state.streetScramble.pointsAwarded = points
+  updateState()
+}
+
+function resolveStreetWrong() {
+  if (state.streetScramble.status !== 'buzzed' || !state.streetScramble.buzzedPlayerId) return
+  const wrongPlayerId = state.streetScramble.buzzedPlayerId
+  if (!state.streetScramble.lockedPlayerIds.includes(wrongPlayerId)) {
+    state.streetScramble.lockedPlayerIds = [...state.streetScramble.lockedPlayerIds, wrongPlayerId]
+  }
+  const everyoneLocked = state.players
+    .filter((player) => player.connected && player.team)
+    .every((player) => state.streetScramble.lockedPlayerIds.includes(player.id))
+  if (everyoneLocked) {
+    revealStreetScramble()
+    return
+  }
+  state.streetScramble.status = 'round'
+  state.streetScramble.startedAt = Date.now()
+  state.streetScramble.durationMs = state.streetScramble.remainingMs
+  state.streetScramble.buzzedPlayerId = null
+  updateState()
+  streetScrambleTimer = setTimeout(revealStreetScramble, state.streetScramble.remainingMs)
 }
 
 function revealStreetScramble() {
-  if (state.streetScramble.status !== 'round') return
+  if (state.streetScramble.status !== 'round' && state.streetScramble.status !== 'buzzed') return
   const round = streetScrambleRounds[state.streetScramble.roundIndex]
   if (!round) return
 
   clearStreetScrambleTimer()
-  const acceptedAnswers = acceptedAnswerSet(round.acceptedAnswers, round.answer)
-  const results = state.players.map((player) => {
-    const submitted = currentStreetAnswers.get(player.id)
-    if (!submitted || !acceptedAnswers.has(normalizeAnswer(submitted.answer))) {
-      return { playerId: player.id, points: 0 }
-    }
-
-    const remainingRatio = Math.max(
-      0,
-      1 - submitted.responseMs / state.streetScramble.durationMs,
-    )
-    const points = showConfig.games.street.scoring.base +
-      Math.round(showConfig.games.street.scoring.speedBonus * remainingRatio)
-    player.teamScore += points
-    return { playerId: player.id, points }
-  })
-
   state.streetScramble.status = 'reveal'
   state.streetScramble.startedAt = null
-  state.streetScramble.answerCount = currentStreetAnswers.size
+  state.streetScramble.buzzedPlayerId = null
   state.streetScramble.revealedAnswer = round.answer
-  state.streetScramble.results = results
+  state.streetScramble.pointsAwarded = 0
   updateState()
 }
 
@@ -1710,23 +1711,6 @@ function finishStreetScramble() {
   state.streetScramble = createEmptyStreetScrambleState(true)
   state.showView = 'teams'
   updateState()
-}
-
-function maybeRevealStreetScrambleWhenEveryoneAnswered() {
-  if (state.streetScramble.status !== 'round') return
-  if (everyConnectedPlayer((player) => currentStreetAnswers.has(player.id))) {
-    revealStreetScramble()
-  }
-}
-
-function getCurrentStreetAnswer(playerId: string) {
-  if (!state.streetScramble.round) return null
-  const answer = currentStreetAnswers.get(playerId)
-  if (!answer) return null
-  return {
-    roundId: state.streetScramble.round.id,
-    answer: answer.answer,
-  }
 }
 
 function toPublicStreetScrambleRound(
@@ -4359,6 +4343,11 @@ function hostState(includeHostSecrets: boolean): RoomState {
       expectedAnswer: includeHostSecrets ? state.focus.expectedAnswer : null,
       lockedPlayerIds: [...state.focus.lockedPlayerIds],
     },
+    streetScramble: {
+      ...state.streetScramble,
+      expectedAnswer: includeHostSecrets ? state.streetScramble.expectedAnswer : null,
+      lockedPlayerIds: [...state.streetScramble.lockedPlayerIds],
+    },
     theHeist: {
       ...state.theHeist,
       secretWord: includeHostSecrets ? state.theHeist.secretWord : null,
@@ -4402,10 +4391,11 @@ function publicState(): RoomState {
     },
     streetScramble: {
       ...state.streetScramble,
+      expectedAnswer: null,
       round: state.streetScramble.round
         ? { ...state.streetScramble.round }
         : null,
-      results: state.streetScramble.results.map((result) => ({ ...result })),
+      lockedPlayerIds: [...state.streetScramble.lockedPlayerIds],
     },
     vicePrice: {
       ...state.vicePrice,

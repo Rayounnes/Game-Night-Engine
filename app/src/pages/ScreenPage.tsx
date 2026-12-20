@@ -127,7 +127,7 @@ export function ScreenPage() {
           <VicePriceScoreboard key="price-scoreboard" state={state} />
         ) : state.streetScramble.status === 'transition' ? (
           <StreetTransitionScreen key="street-transition" state={state} />
-        ) : state.streetScramble.status === 'round' || state.streetScramble.status === 'reveal' ? (
+        ) : state.streetScramble.status === 'round' || state.streetScramble.status === 'buzzed' || state.streetScramble.status === 'reveal' ? (
           <StreetScrambleScreen
             key={`street-${state.streetScramble.round?.id ?? 'round'}`}
             state={state}
@@ -1871,17 +1871,16 @@ function StreetTransitionScreen({ state }: { state: RoomState }) {
 
 function StreetScrambleScreen({ state }: { state: RoomState }) {
   const street = state.streetScramble
-  const isRound = street.status === 'round'
-  const remainingMs = useCountdown(
+  const countdownMs = useCountdown(
     street.startedAt,
     street.durationMs,
-    isRound,
+    street.status === 'round',
     state.serverNow,
   )
-  const progress = street.durationMs ? remainingMs / street.durationMs : 0
-  const correctResults = street.results.filter((result) => result.points > 0)
-  const viceGain = getTeamGain(state.players, correctResults, 'pink')
-  const cityGain = getTeamGain(state.players, correctResults, 'cyan')
+  const remainingMs = street.status === 'buzzed' ? street.remainingMs : countdownMs
+  const progress = street.totalDurationMs ? remainingMs / street.totalDurationMs : 0
+  const buzzedPlayer = state.players.find((player) => player.id === street.buzzedPlayerId)
+  const correctPlayer = state.players.find((player) => player.id === street.correctPlayerId)
 
   if (!street.round) return null
 
@@ -1927,21 +1926,20 @@ function StreetScrambleScreen({ state }: { state: RoomState }) {
         <div className="street-reveal-block">
           <span>LA RÉPONSE</span>
           <h1>{street.revealedAnswer}</h1>
-          <div className="emoji-team-gains">
-            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>+{viceGain}</strong></div>
-            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>+{cityGain}</strong></div>
-          </div>
-          <CorrectPlayers players={state.players} results={correctResults} />
+          {correctPlayer ? (
+            <div className="street-reveal-winner"><PlayerAvatar avatar={correctPlayer.avatar} size="small" /><strong>{correctPlayer.nickname}</strong><em>+{street.pointsAwarded}</em></div>
+          ) : <p>Personne n’a trouvé.</p>}
         </div>
+      ) : street.status === 'buzzed' ? (
+        <motion.div className="street-buzz-banner" initial={{ opacity: 0, scale: .9 }} animate={{ opacity: 1, scale: 1 }}>
+          <BellRing aria-hidden="true" />
+          <span>A BUZZÉ</span>
+          <strong>{buzzedPlayer?.nickname}</strong>
+        </motion.div>
       ) : (
-        <div className="emoji-instruction">Tape le mot sur ton téléphone.</div>
+        <div className="emoji-instruction">Buzze sur ton téléphone.</div>
       )}
 
-      <div className="answer-meter">
-        <span>RÉPONSES</span>
-        <div><i style={{ width: `${state.players.length ? (street.answerCount / state.players.length) * 100 : 0}%` }} /></div>
-        <strong>{street.answerCount}/{state.players.length}</strong>
-      </div>
       <TeamScoresBar state={state} />
     </motion.section>
   )

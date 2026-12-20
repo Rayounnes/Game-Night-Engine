@@ -338,7 +338,6 @@ export function AdminPage() {
         publicId: `street-public-${id}`,
         scrambled: 'MOT',
         answer: 'Mot',
-        acceptedAnswers: ['mot'],
       })
     })
   }
@@ -1130,7 +1129,6 @@ export function AdminPage() {
               <div className="admin-street-fields">
                 <label><span>Lettres mélangées</span><input maxLength={60} value={round.scrambled} onChange={(event) => updateStreetRound(roundIndex, 'scrambled', event.target.value.toUpperCase())} /></label>
                 <label><span>Réponse affichée</span><input maxLength={100} value={round.answer} onChange={(event) => updateStreetRound(roundIndex, 'answer', event.target.value)} /></label>
-                <label><span>Réponses acceptées</span><textarea defaultValue={round.acceptedAnswers.join('\n')} onBlur={(event) => updateStreetRound(roundIndex, 'acceptedAnswers', parseAnswerLines(event.target.value))} /></label>
               </div>
             </article>
           ))}

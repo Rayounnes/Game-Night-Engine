@@ -97,6 +97,12 @@ for (const key of Object.keys(miniDefaults)) {
 assert(JSON.stringify(probe('load', legacyWithoutMini).mini) === JSON.stringify(miniDefaults), 'a version 1 file did not get the mini defaults')
 console.log('✓ saved files without mini fields load with the defaults')
 
+// (b3) A saved Street Scramble list that still carries accepted answers keeps loading.
+const withAccepted = structuredClone(defaultShowConfig)
+withAccepted.games.street.rounds.forEach((round) => { round.acceptedAnswers = [round.answer.toLowerCase()] })
+assert(probe('load', withAccepted).title === defaultShowConfig.event.title, 'a config with Street Scramble accepted answers was rejected')
+console.log('✓ old Street Scramble accepted answers still load')
+
 // (c) Backup restore still works, for version 2 and version 1 backups.
 const restored = probe('restore', structuredClone(defaultShowConfig), { LEGACY_CONFIG: JSON.stringify(version1Config()) })
 assert(restored.title === defaultShowConfig.event.title, 'restoring a version 2 backup did not bring back the saved version')

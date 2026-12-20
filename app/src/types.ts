@@ -21,6 +21,7 @@ export type StreetScrambleStatus =
   | 'idle'
   | 'transition'
   | 'round'
+  | 'buzzed'
   | 'reveal'
   | 'scoreboard'
 export type VicePriceStatus =
@@ -176,11 +177,6 @@ export type StreetScrambleRound = {
   scrambled: string
 }
 
-export type StreetScrambleResult = {
-  playerId: string
-  points: number
-}
-
 export type StreetScrambleState = {
   status: StreetScrambleStatus
   runId: string | null
@@ -191,9 +187,15 @@ export type StreetScrambleState = {
   round: StreetScrambleRound | null
   startedAt: number | null
   durationMs: number
-  answerCount: number
+  totalDurationMs: number
+  remainingMs: number
+  buzzedPlayerId: string | null
+  lockedPlayerIds: string[]
+  correctPlayerId: string | null
+  // Only the host console ever receives the word before the reveal.
+  expectedAnswer: string | null
   revealedAnswer: string | null
-  results: StreetScrambleResult[]
+  pointsAwarded: number
 }
 
 export type PublicVicePriceRound = {
@@ -610,11 +612,6 @@ export type CurrentEmojiAnswer = {
   answer: string
 }
 
-export type CurrentStreetAnswer = {
-  roundId: string
-  answer: string
-}
-
 export type CurrentVicePriceGuess = {
   roundId: string
   guess: string
@@ -642,7 +639,6 @@ export type JoinResult =
       resumeToken: string
       currentAnswer: CurrentAnswer | null
       currentEmojiAnswer: CurrentEmojiAnswer | null
-      currentStreetAnswer: CurrentStreetAnswer | null
       currentVicePriceGuess: CurrentVicePriceGuess | null
       currentBarVote: CurrentBarVote | null
       currentMostWantedAnswer: CurrentMostWantedAnswer | null
@@ -660,10 +656,6 @@ export type AnswerResult =
   | { ok: false; error: string }
 
 export type EmojiAnswerResult =
-  | { ok: true; answer: string }
-  | { ok: false; error: string }
-
-export type StreetAnswerResult =
   | { ok: true; answer: string }
   | { ok: false; error: string }
 

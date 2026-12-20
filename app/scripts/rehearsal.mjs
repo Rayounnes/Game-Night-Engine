@@ -155,7 +155,6 @@ try {
     publicId: 'rehearsal-street-public',
     scrambled: 'TSET',
     answer: 'Test',
-    acceptedAnswers: ['test'],
   })
   editedConfig.games.price.rounds.push({
     id: 'rehearsal-price-round',
@@ -571,6 +570,7 @@ try {
 
   await playEmoji('films')
 
+  const streetExpected = loadedConfig.config.games.street.rounds
   host.emit('host:street-start')
   for (let index = 0; index < 10; index += 1) {
     await waitFor(
@@ -578,13 +578,55 @@ try {
       `street ${index + 1}`,
       10_000,
     )
-    await Promise.all(
-      players.map((socket) => acknowledge(socket, 'player:street-answer', 'x')),
-    )
-    await waitFor(
-      () => state.streetScramble.status === 'reveal',
-      `street reveal ${index + 1}`,
-    )
+    if (state.streetScramble.startedAt === null) throw new Error('Street Scramble clock did not start with the word')
+    const word = streetExpected[index].answer
+    if (state.streetScramble.expectedAnswer !== word) throw new Error('Street Scramble host cannot see the word')
+    for (const visible of [screenState, ...playerStates.values()]) {
+      if (visible.streetScramble.expectedAnswer !== null || JSON.stringify(visible.streetScramble).toLowerCase().includes(word.toLowerCase())) {
+        throw new Error('Street Scramble word reached the TV or a phone before the reveal')
+      }
+    }
+    if (index === 0) {
+      const typed = await acknowledge(players[0], 'player:street-answer', word).then(() => 'answered', () => 'ignored')
+      if (typed !== 'ignored') throw new Error('Street Scramble still accepted typed answers')
+      const firstBuzz = await acknowledgeOnly(players[0], 'player:street-buzz')
+      if (!firstBuzz.ok) throw new Error('Street Scramble first buzz failed')
+      await waitFor(() => state.streetScramble.status === 'buzzed' && state.streetScramble.buzzedPlayerId === playerIds[0], 'street first buzz')
+      if (state.streetScramble.startedAt !== null) throw new Error('Street Scramble clock kept running after a buzz')
+      const lateBuzz = await acknowledgeOnly(players[1], 'player:street-buzz')
+      if (lateBuzz.ok) throw new Error('Street Scramble accepted a second buzz')
+      host.emit('host:street-wrong')
+      await waitFor(() => state.streetScramble.status === 'round' && state.streetScramble.lockedPlayerIds.includes(playerIds[0]), 'street wrong answer lock')
+      if (state.streetScramble.startedAt === null || state.streetScramble.durationMs !== state.streetScramble.remainingMs) {
+        throw new Error('Street Scramble clock did not resume after a wrong answer')
+      }
+      const lockedBuzz = await acknowledgeOnly(players[0], 'player:street-buzz')
+      if (lockedBuzz.ok) throw new Error('Street Scramble accepted a locked player')
+      const secondBuzz = await acknowledgeOnly(players[1], 'player:street-buzz')
+      if (!secondBuzz.ok) throw new Error('Street Scramble second buzz failed')
+      await waitFor(() => state.streetScramble.status === 'buzzed' && state.streetScramble.buzzedPlayerId === playerIds[1], 'street second buzz')
+      const crew = state.players.find((player) => player.id === playerIds[1]).team
+      const crewBefore = crewScore(crew)
+      host.emit('host:street-correct')
+      await waitFor(() => state.streetScramble.status === 'reveal', 'street correct reveal')
+      const awarded = state.streetScramble.pointsAwarded
+      if (state.streetScramble.correctPlayerId !== playerIds[1] || awarded <= 50 || awarded > 100 || crewScore(crew) !== crewBefore + awarded) {
+        throw new Error('Street Scramble scoring or time bonus failed')
+      }
+      if (screenState.streetScramble.revealedAnswer !== word) throw new Error('Street Scramble reveal did not reach the TV')
+    } else if (index === 1) {
+      // Everyone gets it wrong: the word reveals by itself.
+      for (let playerIndex = 0; playerIndex < players.length; playerIndex += 1) {
+        const buzz = await acknowledgeOnly(players[playerIndex], 'player:street-buzz')
+        if (!buzz.ok) throw new Error('Street Scramble buzz failed during the lock-out round')
+        await waitFor(() => state.streetScramble.status === 'buzzed', `street buzz ${playerIndex + 1}`)
+        host.emit('host:street-wrong')
+      }
+      await waitFor(() => state.streetScramble.status === 'reveal' && state.streetScramble.correctPlayerId === null, 'street everyone locked reveals')
+    } else {
+      host.emit('host:street-reveal')
+    }
+    await waitFor(() => state.streetScramble.status === 'reveal', `street reveal ${index + 1}`)
     host.emit(index === 9 ? 'host:street-scoreboard' : 'host:street-next')
   }
   await waitFor(() => state.streetScramble.status === 'scoreboard', 'street scoreboard')

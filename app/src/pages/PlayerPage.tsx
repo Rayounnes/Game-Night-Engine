@@ -24,7 +24,6 @@ import {
   type BuyInBetResult,
   type RoomState,
   type SafeCodeResult,
-  type StreetAnswerResult,
   type SwitchBagContent,
   type SwitchChoice,
   type SwitchChoiceResult,
@@ -36,7 +35,6 @@ import { useRoom } from '../useRoom'
 
 const PLAYER_ID_KEY = 'vice-city-baby-player-id'
 const RESUME_TOKEN_KEY = 'vice-city-baby-resume-token'
-const STREET_DRAFTS_KEY = 'vice-city-baby-street-drafts'
 const PRICE_DRAFTS_KEY = 'vice-city-baby-price-drafts'
 const WANTED_DRAFTS_KEY = 'vice-city-baby-wanted-drafts'
 const FM_DRAFTS_KEY = 'vice-city-baby-fm-drafts'
@@ -58,10 +56,6 @@ export function PlayerPage() {
   const [answerPendingKey, setAnswerPendingKey] = useState('')
   const [answerError, setAnswerError] = useState<{ key: string; message: string } | null>(null)
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({})
-  const [streetAnswers, setStreetAnswers] = useState<Record<string, string>>({})
-  const [streetDrafts, setStreetDrafts] = useState<Record<string, string>>(
-    () => readDrafts(STREET_DRAFTS_KEY),
-  )
   const [priceGuesses, setPriceGuesses] = useState<Record<string, string>>({})
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>(
     () => readDrafts(PRICE_DRAFTS_KEY),
@@ -111,8 +105,8 @@ export function PlayerPage() {
   const questionId = state.quiz.question?.id
   const quizAnswerKey = questionId ? answerKey(state.quiz.runId, questionId) : ''
   const streetRoundId = state.streetScramble.round?.id
-  const currentStreetAnswerKey = streetRoundId
-    ? streetAnswerKey(state.streetScramble.runId, streetRoundId)
+  const currentStreetBuzzKey = streetRoundId
+    ? streetBuzzKey(state.streetScramble.runId, streetRoundId)
     : ''
   const priceRoundId = state.vicePrice.round?.id
   const currentPriceGuessKey = priceRoundId
@@ -137,7 +131,7 @@ export function PlayerPage() {
   const currentSwitchChoiceKey = state.theSwitch.status === 'decision' ? `switch-${state.theSwitch.runId}-${state.theSwitch.roundIndex}` : ''
   const currentBuzzerKey = state.buzzer.runId ? `buzzer-${state.buzzer.runId}` : ''
   const currentAnswerKey =
-    currentBuzzerKey || currentSwitchChoiceKey || currentFmAnswerKey || currentFocusBuzzKey || currentWantedAnswerKey || currentBarVoteKey || currentPriceGuessKey || currentStreetAnswerKey || quizAnswerKey
+    currentBuzzerKey || currentSwitchChoiceKey || currentFmAnswerKey || currentFocusBuzzKey || currentWantedAnswerKey || currentBarVoteKey || currentPriceGuessKey || currentStreetBuzzKey || quizAnswerKey
   const currentAnswerError = answerError?.key === currentAnswerKey ? answerError.message : ''
 
   useEffect(() => {
@@ -188,16 +182,6 @@ export function PlayerPage() {
       setSelectedAnswers((answers) => ({
         ...answers,
         [key]: result.currentAnswer!.optionIndex,
-      }))
-    }
-    if (result.currentStreetAnswer) {
-      const key = streetAnswerKey(
-        result.state.streetScramble.runId,
-        result.currentStreetAnswer.roundId,
-      )
-      setStreetAnswers((answers) => ({
-        ...answers,
-        [key]: result.currentStreetAnswer!.answer,
       }))
     }
     if (result.currentVicePriceGuess) {
@@ -298,28 +282,20 @@ export function PlayerPage() {
     )
   }
 
-  function answerStreet(roundId: string, answerValue: string) {
-    const key = streetAnswerKey(state.streetScramble.runId, roundId)
-    if (streetAnswers[key] !== undefined || answerPendingKey === key) return
+  function buzzStreet(roundId: string) {
+    const key = streetBuzzKey(state.streetScramble.runId, roundId)
+    if (answerPendingKey === key) return
     setAnswerError(null)
     setAnswerPendingKey(key)
     socket.timeout(3_000).emit(
-      'player:street-answer',
-      answerValue,
-      (timeoutError: Error | null, result?: StreetAnswerResult) => {
+      'player:street-buzz',
+      (timeoutError: Error | null, result?: FocusBuzzResult) => {
         setAnswerPendingKey((pendingKey) => pendingKey === key ? '' : pendingKey)
         if (timeoutError || !result) {
           setAnswerError({ key, message: 'Connexion perdue. Réessaie.' })
           return
         }
-        if (!result.ok) {
-          setAnswerError({ key, message: result.error })
-          return
-        }
-        setStreetAnswers((answers) => ({
-          ...answers,
-          [key]: result.answer,
-        }))
+        if (!result.ok) setAnswerError({ key, message: result.error })
       },
     )
   }
@@ -516,10 +492,6 @@ export function PlayerPage() {
     )
   }
 
-  function updateStreetDraft(key: string, draft: string) {
-    setStreetDrafts((drafts) => storeDraft(drafts, key, draft, STREET_DRAFTS_KEY))
-  }
-
   function updatePriceDraft(key: string, draft: string) {
     setPriceDrafts((drafts) => storeDraft(drafts, key, draft, PRICE_DRAFTS_KEY))
   }
@@ -554,8 +526,7 @@ export function PlayerPage() {
         onFmDraftChange={updateFmDraft}
         onPriceDraftChange={updatePriceDraft}
         onPriceGuess={guessPrice}
-        onStreetAnswer={answerStreet}
-        onStreetDraftChange={updateStreetDraft}
+        onStreetBuzz={buzzStreet}
         buyInBet={buyInBet}
         onAlibiAnswer={sendAlibiAnswer}
         onBuyInBet={sendBuyInBet}
@@ -570,8 +541,6 @@ export function PlayerPage() {
         selectedAnswers={selectedAnswers}
         state={state}
         switchBag={switchBag}
-        streetAnswers={streetAnswers}
-        streetDrafts={streetDrafts}
         wantedAnswers={wantedAnswers}
         wantedDrafts={wantedDrafts}
       />
@@ -672,8 +641,7 @@ function PlayerExperience({
   onFocusBuzz,
   onPriceDraftChange,
   onPriceGuess,
-  onStreetAnswer,
-  onStreetDraftChange,
+  onStreetBuzz,
   buyInBet,
   onAlibiAnswer,
   onBuyInBet,
@@ -688,8 +656,6 @@ function PlayerExperience({
   selectedAnswers,
   state,
   switchBag,
-  streetAnswers,
-  streetDrafts,
   wantedAnswers,
   wantedDrafts,
 }: {
@@ -708,8 +674,7 @@ function PlayerExperience({
   onFocusBuzz: (roundId: string) => void
   onPriceDraftChange: (key: string, draft: string) => void
   onPriceGuess: (roundId: string, guess: string) => void
-  onStreetAnswer: (roundId: string, answer: string) => void
-  onStreetDraftChange: (key: string, draft: string) => void
+  onStreetBuzz: (roundId: string) => void
   buyInBet: number | null
   onAlibiAnswer: (answer: string) => Promise<AlibiAnswerResult | null>
   onBuyInBet: (amount: number) => Promise<BuyInBetResult | null>
@@ -724,8 +689,6 @@ function PlayerExperience({
   selectedAnswers: Record<string, number>
   state: RoomState
   switchBag: SwitchBagContent | null
-  streetAnswers: Record<string, string>
-  streetDrafts: Record<string, string>
   wantedAnswers: Record<string, string>
   wantedDrafts: Record<string, string>
 }) {
@@ -1005,20 +968,16 @@ function PlayerExperience({
     return <StreetTransitionPhone connected={connected} player={player} state={state} />
   }
 
-  if ((street.status === 'round' || street.status === 'reveal') && street.round) {
-    const key = streetAnswerKey(street.runId, street.round.id)
+  if ((street.status === 'round' || street.status === 'buzzed' || street.status === 'reveal') && street.round) {
     return (
       <StreetScramblePhone
         answerPending={answerPending}
         connected={connected}
-        draft={streetDrafts[key] ?? ''}
         error={error}
         key={street.round.id}
-        onAnswer={(answer) => onStreetAnswer(street.round!.id, answer)}
-        onDraftChange={(draft) => onStreetDraftChange(key, draft)}
+        onBuzz={() => onStreetBuzz(street.round!.id)}
         player={player}
         state={state}
-        submittedAnswer={streetAnswers[key]}
       />
     )
   }
@@ -2735,7 +2694,7 @@ function StreetTransitionPhone({
         <p className="eyebrow">{state.settings.gameNames.street.toUpperCase()}</p>
         <h1>Démêle<br />les mots.</h1>
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
-        <p className="waiting-message">Trente secondes par mot.<br />Tape la bonne réponse.</p>
+        <p className="waiting-message">Buzze dès que tu as le mot.<br />Réponds à voix haute.</p>
         <div className="pulse-line"><span /></div>
         <small>ÉQUIPE {teamName(state, player.team)}</small>
       </motion.section>
@@ -2746,103 +2705,63 @@ function StreetTransitionPhone({
 function StreetScramblePhone({
   answerPending,
   connected,
-  draft,
   error,
-  onAnswer,
-  onDraftChange,
+  onBuzz,
   player,
   state,
-  submittedAnswer,
 }: {
   answerPending: boolean
   connected: boolean
-  draft: string
   error: string
-  onAnswer: (answer: string) => void
-  onDraftChange: (draft: string) => void
+  onBuzz: () => void
   player: Player
   state: RoomState
-  submittedAnswer: string | undefined
 }) {
   const street = state.streetScramble
-  const isRound = street.status === 'round'
-  const remainingMs = useCountdown(
+  const countdownMs = useCountdown(
     street.startedAt,
     street.durationMs,
-    isRound,
+    street.status === 'round',
     state.serverNow,
   )
-  const result = street.results.find((candidate) => candidate.playerId === player.id)
-  const locked = Boolean(submittedAnswer) || answerPending || !isRound || remainingMs === 0
+  const remainingMs = street.status === 'buzzed' ? street.remainingMs : countdownMs
+  const locked = street.lockedPlayerIds.includes(player.id)
+  const isBuzzedPlayer = street.buzzedPlayerId === player.id
+  const correct = street.correctPlayerId === player.id
   const teamScore = getTeamScore(state.players, player)
-  const correct = street.status === 'reveal' && Boolean(result?.points)
-  const missed = street.status === 'reveal' && !submittedAnswer && !answerPending
 
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    if (!locked && draft.trim()) onAnswer(draft)
-  }
+  // Locked out, or someone else is answering: nothing to do on the phone.
+  if (street.status === 'round' && locked) return <LookAtTv />
+  if (street.status === 'buzzed' && !isBuzzedPlayer) return <LookAtTv />
 
   return (
-    <main className="phone-page quiz-phone-page street-phone-page">
+    <main className="phone-page phone-waiting focus-phone-page">
       <MiamiBackdrop />
       <PhoneTopbar connected={connected} label={`MOT ${street.roundIndex + 1}/${street.totalRounds}`} />
-      <motion.form
-        className="phone-quiz-card street-answer-card glass-panel"
-        onSubmit={submit}
-        initial={{ opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
-      >
-        <div
-          aria-label={street.status === 'reveal' ? 'Réponse révélée' : `${Math.ceil(remainingMs / 1000)} secondes restantes`}
-          className={`phone-timer ${street.status === 'reveal' ? 'timer-reveal' : ''}`}
-          role="timer"
-        >
-          {street.status === 'reveal' ? <Check aria-hidden="true" /> : Math.ceil(remainingMs / 1000)}
-        </div>
+      <motion.section className="waiting-card focus-phone-card glass-panel" initial={{ opacity: 0, scale: .94 }} animate={{ opacity: 1, scale: 1 }}>
+        {street.status !== 'reveal' && <PhoneTimer remainingMs={remainingMs} durationMs={street.totalDurationMs} />}
         <p className="eyebrow">{state.settings.gameNames.street.toUpperCase()}</p>
-        <div className="phone-scrambled-word">
-          {street.status === 'reveal' ? street.revealedAnswer : street.round?.scrambled}
-        </div>
-
-        <label className="emoji-answer-field">
-          <span>TA RÉPONSE</span>
-          <input
-            autoCapitalize="characters"
-            autoComplete="off"
-            disabled={locked}
-            maxLength={40}
-            onChange={(event) => onDraftChange(event.target.value)}
-            placeholder="Le mot"
-            value={submittedAnswer ?? draft}
-          />
-        </label>
-
-        {street.status === 'round' && (
-          <button className="primary-button" disabled={locked || !draft.trim()} type="submit">
-            {answerPending ? 'ENVOI…' : submittedAnswer ? 'RÉPONSE ENVOYÉE' : 'VALIDER'}
+        {street.status === 'round' ? (
+          <button className="focus-buzz-button" disabled={answerPending} onClick={onBuzz} type="button">
+            <BellRing aria-hidden="true" />
+            <strong>{answerPending ? 'BUZZ…' : 'BUZZER'}</strong>
           </button>
+        ) : street.status === 'buzzed' ? (
+          <>
+            <BellRing size={62} aria-hidden="true" />
+            <h1>À toi !</h1>
+            <p className="waiting-message">Donne ta réponse à voix haute.</p>
+          </>
+        ) : (
+          <>
+            {correct ? <Trophy size={62} aria-hidden="true" /> : <Shuffle size={62} aria-hidden="true" />}
+            <h1>{street.revealedAnswer}</h1>
+            <p className="waiting-message">{correct ? `Bonne réponse · +${street.pointsAwarded}` : 'Mot révélé.'}</p>
+          </>
         )}
-
-        {street.status === 'reveal' && (
-          <div className={`emoji-phone-result ${correct ? 'is-correct' : missed ? 'is-missed' : 'is-wrong'}`} aria-live="polite">
-            {correct ? <Check aria-hidden="true" /> : missed ? <Lock aria-hidden="true" /> : <X aria-hidden="true" />}
-            <strong>
-              {correct
-                ? `Bonne réponse · +${result?.points}`
-                : missed
-                  ? 'Pas de réponse'
-                  : 'Mauvaise réponse'}
-            </strong>
-          </div>
-        )}
-
         {error && <p className="phone-answer-error" role="alert">{error}</p>}
-        <div className="phone-quiz-footer">
-          <span>ÉQUIPE {teamName(state, player.team)}</span>
-          <span>{teamScore} PTS</span>
-        </div>
-      </motion.form>
+        <div className="phone-quiz-footer"><span>ÉQUIPE {teamName(state, player.team)}</span><span>{teamScore} PTS</span></div>
+      </motion.section>
     </main>
   )
 }
@@ -3081,7 +3000,7 @@ function answerKey(runId: string | null, questionId: string): string {
   return `${runId ?? 'no-run'}:${questionId}`
 }
 
-function streetAnswerKey(runId: string | null, roundId: string): string {
+function streetBuzzKey(runId: string | null, roundId: string): string {
   return `${runId ?? 'no-run'}:${roundId}`
 }
 

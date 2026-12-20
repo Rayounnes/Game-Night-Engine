@@ -740,7 +740,13 @@ export function validateShowConfig(value: unknown): string[] {
   }
 
   validateTimedGame(games.street, 'games.street', errors, true)
-  validateRoundList(games.street, 'rounds', 'games.street.rounds', errors, validateAnswerItem)
+  validateRoundList(games.street, 'rounds', 'games.street.rounds', errors, (round, path, list) => {
+    if (!isRecord(round)) return list.push(`${path} doit être un objet.`)
+    validateText(round.id, `${path}.id`, 1, 80, list)
+    validateText(round.publicId, `${path}.publicId`, 1, 100, list)
+    validateText(round.scrambled, `${path}.scrambled`, 1, 60, list)
+    validateText(round.answer, `${path}.answer`, 1, 200, list)
+  })
 
   validateTimedGame(games.price, 'games.price', errors, true, ['exact', 'first', 'second'])
   validateRoundList(games.price, 'rounds', 'games.price.rounds', errors, (round, path, list) => {
