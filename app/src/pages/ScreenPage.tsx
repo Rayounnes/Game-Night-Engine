@@ -933,7 +933,7 @@ function BuyInPayoutScreen({ state }: { state: RoomState }) {
                 <div><dt>MISE</dt><dd>{crew.bet}</dd></div>
               </dl>
               <strong className={`buyin-delta ${crew.delta > 0 ? 'is-gain' : crew.delta < 0 ? 'is-loss' : ''}`}>{crew.delta > 0 ? '+' : crew.delta < 0 ? '−' : ''}{Math.abs(crew.delta)}</strong>
-              <span className="safe-crew-misses">{payout.winner === 'tie' ? 'ÉGALITÉ · MISES RENDUES' : payout.winner === team ? 'MISE EMPOCHÉE' : 'MISE PERDUE'}</span>
+              <span className="safe-crew-misses">{crew.bet === 0 ? 'PAS DE MISE' : payout.winner === 'tie' ? 'ÉGALITÉ · MISES RENDUES' : payout.winner === team ? 'MISE EMPOCHÉE' : 'MISE PERDUE'}</span>
             </article>
           )
         })}

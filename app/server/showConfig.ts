@@ -271,7 +271,22 @@ export const defaultShowConfig: ShowConfig = {
   buzzer: {
     points: 100,
   },
-  sequence: [...SEGMENT_IDS],
+  // The order of the night. Segments left out stay available to add back in the admin.
+  sequence: [
+    'quiz',
+    'emoji-films',
+    'wanted',
+    'focus',
+    'price',
+    'street',
+    'alibi',
+    'safe',
+    'buyin',
+    'heist',
+    'dye',
+    'fm',
+    'switch',
+  ],
   games: {
     quiz: {
       name: 'Vice Quiz',

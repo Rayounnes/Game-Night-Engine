@@ -91,6 +91,13 @@ try {
   const loadedConfig = await acknowledgeOnly(admin, 'admin:get-config')
   if (!loadedConfig.ok) throw new Error('Admin config load failed')
   const baseQuizQuestionCount = loadedConfig.config.games.quiz.questions.length
+  const defaultOrder = ['quiz', 'emoji-films', 'wanted', 'focus', 'price', 'street', 'alibi', 'safe', 'buyin', 'heist', 'dye', 'fm', 'switch']
+  if (JSON.stringify(loadedConfig.config.sequence) !== JSON.stringify(defaultOrder) ||
+    JSON.stringify(state.settings.sequence) !== JSON.stringify(defaultOrder)) {
+    throw new Error(`A fresh config does not have the default order: ${loadedConfig.config.sequence.join(',')}`)
+  }
+  // Every game is rehearsed, including those that left the default order.
+  const fullOrder = ['quiz', 'emoji-films', 'street', 'emoji-places', 'price', 'bar', 'emoji-people', 'wanted', 'focus', 'emoji-songs', 'buyin', 'heist', 'safe', 'dye', 'alibi', 'switch', 'fm']
   const mediaResult = await acknowledgeOnly(admin, 'admin:get-media')
   if (!mediaResult.ok || mediaResult.media.mostWanted.length < 16 || mediaResult.media.viceFm.length < 17) {
     throw new Error('Admin media library failed')
@@ -130,6 +137,7 @@ try {
   const miniGameKeys = ['emoji', 'street', 'price', 'bar', 'wanted', 'focus', 'safe', 'dye', 'fm']
   // The full flows below are rehearsed as full games; minis are rehearsed at the end.
   for (const key of miniGameKeys) editedConfig.games[key].mini = false
+  editedConfig.sequence = [...fullOrder]
   editedConfig.teams.pink.name = 'TEST VICE'
   editedConfig.buzzer.points = 125
   editedConfig.games.quiz.name = 'BRAIN BATTLE'
@@ -319,6 +327,7 @@ try {
   // Rehearse the full flows: every game plays as a full game, not as a mini event.
   const fullRunConfig = structuredClone(restoredConfig.config)
   for (const key of miniGameKeys) fullRunConfig.games[key].mini = false
+  fullRunConfig.sequence = [...fullOrder]
   const savedFullRun = await acknowledge(admin, 'admin:save-config', {
     config: fullRunConfig,
     expectedRevision: restoredConfig.config.revision,
