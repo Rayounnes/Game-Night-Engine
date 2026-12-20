@@ -429,6 +429,10 @@ hostIo.on('connection', (socket) => {
   socket.on('host:quiz-show-leaderboard', showLeaderboard)
   socket.on('host:quiz-form-teams', formTeams)
   socket.on('host:quiz-reset', resetQuiz)
+  socket.on('host:test-select-segment', (segment: unknown) => {
+    if (!isTrustedTestSocket(socket)) return
+    selectTestSegment(segment)
+  })
   socket.on('host:emoji-start', (topic: unknown) => startEmojiGang(topic))
   socket.on('host:emoji-open-buzzer', openEmojiGangBuzzer)
   socket.on('host:emoji-award', () => resolveEmojiGangBuzz('award'))
@@ -923,6 +927,17 @@ function formTeams() {
 }
 
 function resetQuiz() {
+  resetShowState('quiz')
+}
+
+function selectTestSegment(value: unknown) {
+  if (typeof value !== 'string') return
+  const segment = showConfig.sequence.find((candidate) => candidate === value)
+  if (!segment) return
+  resetShowState(segment)
+}
+
+function resetShowState(segment: SegmentId) {
   clearQuizTimer()
   clearEmojiGangTimer()
   clearStreetScrambleTimer()
@@ -942,20 +957,25 @@ function resetQuiz() {
   currentMostWantedAnswers.clear()
   currentViceFmAnswers.clear()
   playerQuizStats.clear()
-  for (const player of state.players) {
+
+  const testingGame = segment !== 'quiz'
+  state.players.forEach((player, index) => {
     player.quizScore = 0
     player.teamScore = 0
-    player.team = null
-  }
+    player.team = testingGame ? (index % 2 === 0 ? 'pink' : 'cyan') : null
+  })
+
+  const segmentIndex = showConfig.sequence.indexOf(segment)
+  const emojiTopic = emojiTopicForSegment(segment)
   state.roomOpen = true
-  state.showView = 'lobby'
+  state.showView = testingGame ? 'teams' : 'lobby'
   state.settings = getPublicShowSettings()
   state.showFlow = {
-    currentIndex: 0,
-    currentSegment: showConfig.sequence[0]!,
+    currentIndex: Math.max(0, segmentIndex),
+    currentSegment: segment,
   }
   state.quiz = {
-    status: 'idle',
+    status: testingGame ? 'teams' : 'idle',
     runId: null,
     questionIndex: 0,
     totalQuestions: quizQuestions.length,
@@ -965,10 +985,10 @@ function resetQuiz() {
     correctIndex: null,
     answerCount: 0,
     optionCounts: [0, 0, 0, 0],
-    ranking: [],
+    ranking: testingGame ? state.players.map((player) => player.id) : [],
   }
   state.buzzer = createEmptyBuzzerState()
-  state.emojiGang = createEmptyEmojiGangState()
+  state.emojiGang = createEmptyEmojiGangState([], emojiTopic ?? 'films')
   state.streetScramble = createEmptyStreetScrambleState()
   state.vicePrice = createEmptyVicePriceState()
   state.barOuPasBar = createEmptyBarOuPasBarState()
@@ -978,6 +998,8 @@ function resetQuiz() {
   state.theSwitch = createEmptyTheSwitchState()
   state.viceFm = createEmptyViceFmState()
   updateState()
+  emitTheHeistSecret()
+  emitTheSwitchBag()
 }
 
 function createEmptyEmojiGangState(
@@ -3126,6 +3148,16 @@ function validateJoin(request: JoinRequest): string | null {
   if (duplicateName) return 'Ce prénom est déjà utilisé.'
 
   return null
+}
+
+function isTrustedTestSocket(socket: Socket): boolean {
+  const origin = socket.handshake.headers.origin
+  const trustedOrigin = origin === undefined || allowedHostOrigins.has(origin)
+  const address = socket.handshake.address
+  const loopbackAddress = address === '127.0.0.1' ||
+    address === '::1' ||
+    address === '::ffff:127.0.0.1'
+  return socket.handshake.auth?.role === 'host' && trustedOrigin && loopbackAddress
 }
 
 function isTrustedAdminSocket(socket: Socket): boolean {

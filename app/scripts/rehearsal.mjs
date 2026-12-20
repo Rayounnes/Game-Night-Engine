@@ -343,6 +343,33 @@ try {
   await waitFor(() => state.players.length === 8, 'eight players')
   passed('eight players joined')
 
+  for (const segment of state.settings.sequence.slice(1)) {
+    host.emit('host:test-select-segment', segment)
+    await waitFor(
+      () => state.showFlow.currentSegment === segment && state.quiz.status === 'teams',
+      `test picker ${segment}`,
+    )
+    if (!state.players.every((player) => player.team)) {
+      throw new Error(`Test picker did not prepare teams for ${segment}`)
+    }
+    if (segment.startsWith('emoji-') && `emoji-${state.emojiGang.topic}` !== segment) {
+      throw new Error(`Test picker loaded the wrong Emoji Gang topic for ${segment}`)
+    }
+  }
+  host.emit('host:test-select-segment', 'unknown-game')
+  await sleep(50)
+  if (state.showFlow.currentSegment !== 'fm') {
+    throw new Error('Test picker accepted an unknown game')
+  }
+  host.emit('host:test-select-segment', 'quiz')
+  await waitFor(
+    () => state.showFlow.currentSegment === 'quiz' &&
+      state.quiz.status === 'idle' &&
+      state.players.every((player) => player.team === null),
+    'test picker returns to quiz',
+  )
+  passed('test mode can load every game directly')
+
   host.emit('host:quiz-start')
   await waitFor(() => state.quiz.status === 'transition', 'quiz opening transition')
   for (let index = 0; index < state.quiz.totalQuestions; index += 1) {

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronRight, Eye, EyeOff, RotateCcw } from 'lucide-react'
 import type { Socket } from 'socket.io-client'
-import type { RoomState } from '../types'
+import type { RoomState, SegmentId } from '../types'
 
 type TestAction = {
   disabled?: boolean
@@ -18,6 +18,9 @@ type TestControlDockProps = {
 
 export function TestControlDock({ socket, state }: TestControlDockProps) {
   const [collapsed, setCollapsed] = useState(false)
+  const [selectedSegment, setSelectedSegment] = useState<SegmentId>(
+    state.showFlow.currentSegment,
+  )
   const actions = getTestActions(state)
   const connectedPlayers = state.players.filter((player) => player.connected).length
 
@@ -28,8 +31,13 @@ export function TestControlDock({ socket, state }: TestControlDockProps) {
 
   function resetShow() {
     if (window.confirm('Recommencer le test depuis le lobby ?')) {
+      setSelectedSegment('quiz')
       socket.emit('host:quiz-reset')
     }
+  }
+
+  function loadGame() {
+    socket.emit('host:test-select-segment', selectedSegment)
   }
 
   if (collapsed) {
@@ -64,6 +72,23 @@ export function TestControlDock({ socket, state }: TestControlDockProps) {
       <div className="test-dock-meta">
         <span>{connectedPlayers} joueur{connectedPlayers === 1 ? '' : 's'} en ligne</span>
         <span>{state.showFlow.currentIndex + 1}/{state.settings.sequence.length}</span>
+      </div>
+
+      <div className="test-game-picker">
+        <label htmlFor="test-game-select">Jeu à tester</label>
+        <select
+          id="test-game-select"
+          onChange={(event) => setSelectedSegment(event.target.value as SegmentId)}
+          value={selectedSegment}
+        >
+          {state.settings.sequence.map((segment) => (
+            <option key={segment} value={segment}>{segmentLabel(state, segment)}</option>
+          ))}
+        </select>
+        <button onClick={loadGame} type="button">
+          Charger ce jeu
+          <ChevronRight aria-hidden="true" />
+        </button>
       </div>
 
       <div className="test-dock-actions">
@@ -275,15 +300,23 @@ function getTestActions(state: RoomState): TestAction[] {
 }
 
 function currentStageLabel(state: RoomState): string {
-  const segment = state.showFlow.currentSegment
-  if (segment === 'quiz') return state.settings.gameNames.quiz
-  if (segment.startsWith('emoji-')) return `${state.settings.gameNames.emoji} · ${state.emojiGang.topicLabel}`
-  if (segment === 'street') return state.settings.gameNames.street
-  if (segment === 'price') return state.settings.gameNames.price
-  if (segment === 'bar') return state.settings.gameNames.bar
-  if (segment === 'wanted') return state.settings.gameNames.wanted
-  if (segment === 'focus') return state.settings.gameNames.focus
-  if (segment === 'heist') return state.settings.gameNames.heist
-  if (segment === 'switch') return state.settings.gameNames.switch
-  return state.settings.gameNames.fm
+  return segmentLabel(state, state.showFlow.currentSegment)
+}
+
+function segmentLabel(state: RoomState, segment: SegmentId): string {
+  switch (segment) {
+    case 'quiz': return state.settings.gameNames.quiz
+    case 'emoji-films': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.films}`
+    case 'street': return state.settings.gameNames.street
+    case 'emoji-places': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.places}`
+    case 'price': return state.settings.gameNames.price
+    case 'bar': return state.settings.gameNames.bar
+    case 'emoji-people': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.people}`
+    case 'wanted': return state.settings.gameNames.wanted
+    case 'focus': return state.settings.gameNames.focus
+    case 'emoji-songs': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.songs}`
+    case 'heist': return state.settings.gameNames.heist
+    case 'switch': return state.settings.gameNames.switch
+    case 'fm': return state.settings.gameNames.fm
+  }
 }

@@ -5040,6 +5040,49 @@ body {
   font-size: .64rem;
   font-weight: 700;
 }
+.test-game-picker {
+  display: grid;
+  gap: 7px;
+  margin-bottom: 12px;
+  padding: 11px;
+  border: 1px solid rgba(255, 255, 255, .13);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, .035);
+}
+.test-game-picker label {
+  color: rgba(255, 255, 255, .58);
+  font-size: .61rem;
+  font-weight: 850;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.test-game-picker select {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, .17);
+  border-radius: 8px;
+  color: #fff;
+  background: #17131e;
+  font: inherit;
+  font-size: .72rem;
+  font-weight: 800;
+}
+.test-game-picker button {
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 11px;
+  border: 1px solid #f1b69e;
+  border-radius: 8px;
+  color: #251823;
+  background: #f1b69e;
+  font-size: .68rem;
+  font-weight: 900;
+}
+.test-game-picker button svg { width: 16px; }
 .test-dock-actions { display: grid; gap: 8px; }
 .test-dock-actions > p {
   margin: 8px 0;
