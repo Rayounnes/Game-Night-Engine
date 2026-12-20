@@ -16,6 +16,7 @@ export function HostPage() {
   const theHeist = state.theHeist
   const theSwitch = state.theSwitch
   const safeCracker = state.safeCracker
+  const dyePack = state.dyePack
   const viceFm = state.viceFm
   const remainingMs = useCountdown(
     quiz.startedAt,
@@ -89,6 +90,15 @@ export function HostPage() {
     state.serverNow,
   )
   const safeSeconds = Math.ceil(safeRemainingMs / 1000)
+  const dyeRemainingMs = useCountdown(
+    dyePack.startedAt,
+    dyePack.durationMs,
+    dyePack.status === 'transition',
+    state.serverNow,
+  )
+  const dyeSeconds = Math.ceil(dyeRemainingMs / 1000)
+  const dyeHolder = state.players.find((player) => player.id === dyePack.holderId)
+  const finalDyeRound = dyePack.roundIndex === dyePack.totalRounds - 1
   const fmRemainingMs = useCountdown(
     viceFm.startedAt,
     viceFm.durationMs,
@@ -120,6 +130,7 @@ export function HostPage() {
     focus.status === 'idle' &&
     theHeist.status === 'idle' &&
     safeCracker.status === 'idle' &&
+    dyePack.status === 'idle' &&
     theSwitch.status === 'idle' &&
     viceFm.status === 'idle'
   const canStart = connectedPlayers > 0 && buzzer.status === 'idle'
@@ -177,6 +188,7 @@ export function HostPage() {
                 focus.status !== 'idle' ||
                 theHeist.status !== 'idle' ||
                 safeCracker.status !== 'idle' ||
+                dyePack.status !== 'idle' ||
                 theSwitch.status !== 'idle' ||
                 viceFm.status !== 'idle'
               }
@@ -224,6 +236,7 @@ export function HostPage() {
                   mostWanted.status === 'idle' &&
                   theHeist.status === 'idle' &&
                   safeCracker.status === 'idle' &&
+                  dyePack.status === 'idle' &&
                   theSwitch.status === 'idle' &&
                   viceFm.status === 'idle' && (
                   <button
@@ -918,6 +931,65 @@ export function HostPage() {
 
           {safeCracker.completed && <p className="host-note">{state.settings.gameNames.safe} terminé.</p>}
         </article>
+        <article className="host-panel dye-control-panel">
+          <div className="panel-title-row">
+            <h2>{state.settings.gameNames.dye}</h2>
+            <span>{dyePack.status === 'transition' ? `${dyeSeconds}s` : dyePackLabel(dyePack.status)}</span>
+          </div>
+
+          {quiz.status === 'teams' && state.showFlow.currentSegment === 'dye' && dyePack.status === 'idle' && !dyePack.completed && (
+            <>
+              <p className="host-note">Un sac, une bombe d’encre cachée. Le sac change d’équipe à chaque réponse validée.</p>
+              <button className="primary-button host-main-action" disabled={!canStart} onClick={() => socket.emit('host:dye-start')} type="button">Démarrer {state.settings.gameNames.dye}</button>
+            </>
+          )}
+
+          {dyePack.status === 'transition' && <p className="host-note">Préparation du sac…</p>}
+
+          {dyePack.status === 'ready' && (
+            <>
+              <div className="host-question-summary">
+                <span>SAC {dyePack.roundIndex + 1}/{dyePack.totalRounds}</span>
+                <strong>{dyePack.theme}</strong>
+                <small>Départ : {dyeHolder?.nickname}</small>
+              </div>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:dye-launch')} type="button">Lancer le sac</button>
+            </>
+          )}
+
+          {dyePack.status === 'live' && (
+            <>
+              <div className="host-question-summary">
+                <span>SAC EN JEU · {dyePack.passCount} PASSE{dyePack.passCount > 1 ? 'S' : ''}</span>
+                <strong>{dyeHolder?.nickname} ({dyePack.holderTeam ? state.settings.teams[dyePack.holderTeam].name : ''})</strong>
+                <small>{dyePack.theme}</small>
+              </div>
+              <div className="heist-host-actions">
+                <button className="primary-button" onClick={() => socket.emit('host:dye-accept')} type="button">Réponse validée</button>
+                <button className="danger-button" onClick={() => socket.emit('host:dye-explode')} type="button">Faire exploser</button>
+              </div>
+            </>
+          )}
+
+          {dyePack.status === 'boom' && (
+            <>
+              <div className="host-question-summary">
+                <span>BOOM</span>
+                <strong>Équipe {dyePack.boomTeam ? state.settings.teams[dyePack.boomTeam].name : ''} perd {dyePack.penalty}</strong>
+              </div>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:dye-next')} type="button">{finalDyeRound ? 'Afficher les scores' : 'Sac suivant'}</button>
+            </>
+          )}
+
+          {dyePack.status === 'scoreboard' && (
+            <>
+              <p className="host-note">{state.settings.gameNames.dye} terminé. {dyePack.nextGame} vient ensuite.</p>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:dye-finish')} type="button">Continuer vers {dyePack.nextGame}</button>
+            </>
+          )}
+
+          {dyePack.completed && <p className="host-note">{state.settings.gameNames.dye} terminé.</p>}
+        </article>
         <article className="host-panel switch-control-panel">
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.switch}</h2>
@@ -1073,10 +1145,11 @@ export function HostPage() {
 }
 
 function showLabel(state: RoomState): string {
-  const { quiz, emojiGang, streetScramble, vicePrice, barOuPasBar, mostWanted, focus, theHeist, safeCracker, theSwitch, viceFm } = state
+  const { quiz, emojiGang, streetScramble, vicePrice, barOuPasBar, mostWanted, focus, theHeist, safeCracker, dyePack, theSwitch, viceFm } = state
   const names = state.settings.gameNames
   if (viceFm.status !== 'idle') return `${names.fm} · ${viceFmLabel(viceFm.status)}`
   if (theSwitch.status !== 'idle') return `${names.switch} · ${theSwitchLabel(theSwitch.status)}`
+  if (dyePack.status !== 'idle') return `${names.dye} · ${dyePackLabel(dyePack.status)}`
   if (safeCracker.status !== 'idle') return `${names.safe} · ${safeCrackerLabel(safeCracker.status)}`
   if (theHeist.status !== 'idle') return `${names.heist} · ${theHeistLabel(theHeist.status)}`
   if (focus.status !== 'idle') return `${names.focus} · ${focusLabel(focus.status)}`
@@ -1087,6 +1160,18 @@ function showLabel(state: RoomState): string {
   return emojiGang.status === 'idle'
     ? quiz.status === 'idle' ? 'Lobby' : `${names.quiz} · ${quizLabel(quiz.status)}`
     : `${names.emoji} · ${emojiGangLabel(emojiGang.status)}`
+}
+
+function dyePackLabel(status: string): string {
+  switch (status) {
+    case 'idle': return 'Prêt'
+    case 'transition': return 'Préparation'
+    case 'ready': return 'Sac prêt'
+    case 'live': return 'Sac en jeu'
+    case 'boom': return 'Explosion'
+    case 'scoreboard': return 'Scores'
+    default: return status
+  }
 }
 
 function safeCrackerLabel(status: string): string {

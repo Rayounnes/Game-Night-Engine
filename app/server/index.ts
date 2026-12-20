@@ -75,6 +75,8 @@ let barOuPasBarRounds = showConfig.games.bar.rounds
 let mostWantedRounds = showConfig.games.wanted.rounds
 let focusRounds = showConfig.games.focus.rounds
 let theHeistWords = showConfig.games.heist.words
+let dyeThemes = showConfig.games.dye.themes
+let dyeTransitionMs = showConfig.games.dye.transitionMs
 let safeRounds = showConfig.games.safe.rounds
 let safeDurationMs = showConfig.games.safe.durationMs
 let safeTransitionMs = showConfig.games.safe.transitionMs
@@ -137,6 +139,7 @@ const state: RoomState = {
   focus: createEmptyFocusState(),
   theHeist: createEmptyTheHeistState(),
   safeCracker: createEmptySafeCrackerState(),
+  dyePack: createEmptyDyePackState(),
   theSwitch: createEmptyTheSwitchState(),
   viceFm: createEmptyViceFmState(),
   updatedAt: Date.now(),
@@ -208,6 +211,8 @@ let focusTimer: ReturnType<typeof setTimeout> | undefined
 let theHeistTimer: ReturnType<typeof setTimeout> | undefined
 let theSwitchTimer: ReturnType<typeof setTimeout> | undefined
 let safeTimer: ReturnType<typeof setTimeout> | undefined
+let dyeTimer: ReturnType<typeof setTimeout> | undefined
+let dyeCursors: Record<CrewId, number> = { pink: 0, cyan: 0 }
 let viceFmTimer: ReturnType<typeof setTimeout> | undefined
 
 const hostApp = express()
@@ -395,6 +400,7 @@ hostIo.on('connection', (socket) => {
       state.focus.status !== 'idle' ||
       state.theHeist.status !== 'idle' ||
       state.safeCracker.status !== 'idle' ||
+      state.dyePack.status !== 'idle' ||
       state.theSwitch.status !== 'idle' ||
       state.viceFm.status !== 'idle'
     ) return
@@ -414,6 +420,7 @@ hostIo.on('connection', (socket) => {
       state.focus.status !== 'idle' ||
       state.theHeist.status !== 'idle' ||
       state.safeCracker.status !== 'idle' ||
+      state.dyePack.status !== 'idle' ||
       state.theSwitch.status !== 'idle' ||
       state.viceFm.status !== 'idle'
     ) return
@@ -496,6 +503,12 @@ hostIo.on('connection', (socket) => {
   socket.on('host:safe-next', nextSafeRound)
   socket.on('host:safe-scoreboard', showSafeScoreboard)
   socket.on('host:safe-finish', finishSafeCracker)
+  socket.on('host:dye-start', startDyePack)
+  socket.on('host:dye-launch', launchDyeBag)
+  socket.on('host:dye-accept', acceptDyeAnswer)
+  socket.on('host:dye-explode', explodeDyeBag)
+  socket.on('host:dye-next', nextDyeRound)
+  socket.on('host:dye-finish', finishDyePack)
   socket.on('host:switch-start', startTheSwitch)
   socket.on('host:switch-start-bluff', startTheSwitchBluff)
   socket.on('host:switch-end-bluff', openTheSwitchDecision)
@@ -700,6 +713,7 @@ function canOpenBuzzer(): boolean {
     state.focus.status === 'idle' &&
     state.theHeist.status === 'idle' &&
     state.safeCracker.status === 'idle' &&
+    state.dyePack.status === 'idle' &&
     state.theSwitch.status === 'idle' &&
     state.viceFm.status === 'idle'
 }
@@ -952,6 +966,7 @@ function formTeams() {
   state.focus = createEmptyFocusState()
   state.theHeist = createEmptyTheHeistState()
   state.safeCracker = createEmptySafeCrackerState()
+  state.dyePack = createEmptyDyePackState()
   state.theSwitch = createEmptyTheSwitchState()
   state.viceFm = createEmptyViceFmState()
   updateState()
@@ -982,6 +997,7 @@ function resetShowState(segment: SegmentId) {
   clearSafeTimer()
   safeDeals.clear()
   safeSecret = null
+  clearDyeTimer()
   clearViceFmTimer()
   currentAnswers.clear()
   currentEmojiAnswers.clear()
@@ -1030,6 +1046,7 @@ function resetShowState(segment: SegmentId) {
   state.focus = createEmptyFocusState()
   state.theHeist = createEmptyTheHeistState()
   state.safeCracker = createEmptySafeCrackerState()
+  state.dyePack = createEmptyDyePackState()
   state.theSwitch = createEmptyTheSwitchState()
   state.viceFm = createEmptyViceFmState()
   updateState()
@@ -1365,6 +1382,7 @@ function segmentLabel(segmentId: SegmentId): string {
     case 'emoji-songs': return `${showConfig.games.emoji.name} · ${emojiGangTopics.songs!.label}`
     case 'heist': return showConfig.games.heist.name
     case 'safe': return showConfig.games.safe.name
+    case 'dye': return showConfig.games.dye.name
     case 'switch': return showConfig.games.switch.name
     case 'fm': return showConfig.games.fm.name
   }
@@ -3072,6 +3090,141 @@ function clearSafeTimer() {
   safeTimer = undefined
 }
 
+function createEmptyDyePackState(completed = false): RoomState['dyePack'] {
+  return {
+    status: 'idle',
+    runId: null,
+    completed,
+    nextGame: nextSegmentLabel('dye'),
+    roundIndex: 0,
+    totalRounds: dyeThemes.length,
+    theme: null,
+    holderId: null,
+    holderTeam: null,
+    startedAt: null,
+    durationMs: dyeTransitionMs,
+    passCount: 0,
+    boomTeam: null,
+    penalty: showConfig.games.dye.penalty,
+  }
+}
+
+function startDyePack() {
+  if (
+    state.quiz.status !== 'teams' ||
+    !canStartSegment('dye') ||
+    state.dyePack.status !== 'idle' ||
+    state.dyePack.completed ||
+    !connectedPlayersHaveTeams() ||
+    dyeThemes.length === 0
+  ) return
+  clearDyeTimer()
+  dyeCursors = { pink: 0, cyan: 0 }
+  state.showView = 'game'
+  state.dyePack = {
+    ...createEmptyDyePackState(),
+    status: 'transition',
+    runId: randomUUID(),
+    startedAt: Date.now(),
+    durationMs: dyeTransitionMs,
+  }
+  updateState()
+  dyeTimer = setTimeout(() => prepareDyeRound(0), dyeTransitionMs)
+}
+
+function nextDyeHolder(team: CrewId): Player | undefined {
+  const members = state.players.filter((player) => player.team === team && player.connected)
+  if (members.length === 0) return undefined
+  const holder = members[dyeCursors[team] % members.length]
+  dyeCursors[team] += 1
+  return holder
+}
+
+function prepareDyeRound(roundIndex: number) {
+  const theme = dyeThemes[roundIndex]
+  if (!theme) return
+  clearDyeTimer()
+  const startingTeam: CrewId = roundIndex % 2 === 0 ? 'pink' : 'cyan'
+  const holder = nextDyeHolder(startingTeam) ?? nextDyeHolder(startingTeam === 'pink' ? 'cyan' : 'pink')
+  if (!holder?.team) return
+  state.dyePack = {
+    ...state.dyePack,
+    status: 'ready',
+    roundIndex,
+    totalRounds: dyeThemes.length,
+    theme: theme.theme,
+    holderId: holder.id,
+    holderTeam: holder.team,
+    startedAt: null,
+    passCount: 0,
+    boomTeam: null,
+    penalty: showConfig.games.dye.penalty,
+  }
+  updateState()
+}
+
+function launchDyeBag() {
+  if (state.dyePack.status !== 'ready') return
+  clearDyeTimer()
+  // The fuse stays in this closure. It is never written to state or sent to a client.
+  const min = showConfig.games.dye.minDurationMs
+  const max = showConfig.games.dye.maxDurationMs
+  const fuseMs = min + randomInt(max - min + 1)
+  state.dyePack.status = 'live'
+  state.dyePack.startedAt = null
+  updateState()
+  dyeTimer = setTimeout(explodeDyeBag, fuseMs)
+}
+
+function acceptDyeAnswer() {
+  if (state.dyePack.status !== 'live' || !state.dyePack.holderTeam) return
+  const rival: CrewId = state.dyePack.holderTeam === 'pink' ? 'cyan' : 'pink'
+  // Pass to the rival crew; with nobody there (solo testing), pass within the same crew.
+  const next = nextDyeHolder(rival) ?? nextDyeHolder(state.dyePack.holderTeam)
+  if (!next?.team) return
+  state.dyePack.holderId = next.id
+  state.dyePack.holderTeam = next.team
+  state.dyePack.passCount += 1
+  updateState()
+}
+
+function explodeDyeBag() {
+  if (state.dyePack.status !== 'live' || !state.dyePack.holderTeam) return
+  clearDyeTimer()
+  const penalty = showConfig.games.dye.penalty
+  addCrewPoints(state.dyePack.holderTeam, -penalty, state.dyePack.holderId)
+  state.dyePack.status = 'boom'
+  state.dyePack.boomTeam = state.dyePack.holderTeam
+  state.dyePack.penalty = penalty
+  updateState()
+}
+
+function nextDyeRound() {
+  if (state.dyePack.status !== 'boom') return
+  const next = state.dyePack.roundIndex + 1
+  if (next >= state.dyePack.totalRounds) {
+    state.dyePack.status = 'scoreboard'
+    state.dyePack.holderId = null
+    updateState()
+    return
+  }
+  prepareDyeRound(next)
+}
+
+function finishDyePack() {
+  if (state.dyePack.status !== 'scoreboard') return
+  advanceShowFlow('dye')
+  clearDyeTimer()
+  state.dyePack = createEmptyDyePackState(true)
+  state.showView = 'teams'
+  updateState()
+}
+
+function clearDyeTimer() {
+  if (dyeTimer) clearTimeout(dyeTimer)
+  dyeTimer = undefined
+}
+
 function createEmptyViceFmState(completed = false): RoomState['viceFm'] {
   return {
     status: 'idle',
@@ -3448,6 +3601,7 @@ function canEditShowConfiguration(): boolean {
     state.focus.status === 'idle' &&
     state.theHeist.status === 'idle' &&
     state.safeCracker.status === 'idle' &&
+    state.dyePack.status === 'idle' &&
     state.theSwitch.status === 'idle' &&
     state.viceFm.status === 'idle'
 }
@@ -3481,6 +3635,8 @@ function applyShowConfig(nextConfig: ShowConfig) {
   theHeistTransitionMs = showConfig.games.heist.transitionMs
   theHeistTurns = showConfig.games.heist.turns
   theHeistWordsPerTurn = showConfig.games.heist.wordsPerTurn
+  dyeThemes = showConfig.games.dye.themes
+  dyeTransitionMs = showConfig.games.dye.transitionMs
   safeRounds = showConfig.games.safe.rounds
   safeDurationMs = showConfig.games.safe.durationMs
   safeTransitionMs = showConfig.games.safe.transitionMs
@@ -3519,6 +3675,7 @@ function applyShowConfig(nextConfig: ShowConfig) {
   state.focus = createEmptyFocusState()
   state.theHeist = createEmptyTheHeistState()
   state.safeCracker = createEmptySafeCrackerState()
+  state.dyePack = createEmptyDyePackState()
   state.theSwitch = createEmptyTheSwitchState()
   state.viceFm = createEmptyViceFmState()
 }
@@ -3552,6 +3709,7 @@ function hostState(includeHostSecrets: boolean): RoomState {
       wordOutcomes: [...state.theHeist.wordOutcomes],
     },
     safeCracker: toSafeCrackerState(includeHostSecrets),
+    dyePack: { ...state.dyePack },
     theSwitch: {
       ...state.theSwitch,
       insiderBag: state.theSwitch.status === 'result' ? state.theSwitch.insiderBag : null,
@@ -3619,6 +3777,7 @@ function publicState(): RoomState {
       wordOutcomes: [...state.theHeist.wordOutcomes],
     },
     safeCracker: toSafeCrackerState(false),
+    dyePack: { ...state.dyePack },
     theSwitch: {
       ...state.theSwitch,
       insiderBag: state.theSwitch.status === 'result' ? state.theSwitch.insiderBag : null,

@@ -56,6 +56,13 @@ export type SafeCrackerStatus =
   | 'round'
   | 'reveal'
   | 'scoreboard'
+export type DyePackStatus =
+  | 'idle'
+  | 'transition'
+  | 'ready'
+  | 'live'
+  | 'boom'
+  | 'scoreboard'
 export type SwitchChoice = 'keep' | 'switch'
 export type SwitchBagContent = 'money' | 'empty'
 export type ViceFmStatus =
@@ -311,6 +318,23 @@ export type SafeCrackerState = {
   hostCodes: Record<CrewId, string> | null
 }
 
+export type DyePackState = {
+  status: DyePackStatus
+  runId: string | null
+  completed: boolean
+  nextGame: string
+  roundIndex: number
+  totalRounds: number
+  theme: string | null
+  holderId: string | null
+  holderTeam: CrewId | null
+  startedAt: number | null
+  durationMs: number
+  passCount: number
+  boomTeam: CrewId | null
+  penalty: number
+}
+
 export type PublicViceFmRound = {
   id: string
   modeLabel: string
@@ -411,6 +435,7 @@ export type SegmentId =
   | 'emoji-songs'
   | 'heist'
   | 'safe'
+  | 'dye'
   | 'switch'
   | 'fm'
 
@@ -437,6 +462,7 @@ export type PublicShowSettings = {
     focus: string
     heist: string
     safe: string
+    dye: string
     switch: string
     fm: string
   }
@@ -472,6 +498,7 @@ export type RoomState = {
   focus: FocusState
   theHeist: TheHeistState
   safeCracker: SafeCrackerState
+  dyePack: DyePackState
   theSwitch: TheSwitchState
   viceFm: ViceFmState
   updatedAt: number

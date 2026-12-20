@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { motion } from 'motion/react'
-import { ArrowLeftRight, BellRing, BriefcaseBusiness, CarFront, Check, Coins, Flame, Headphones, KeyRound, Lock, LockKeyhole, LockKeyholeOpen, Radio, ScanFace, ScanSearch, Shuffle, ThumbsDown, Trophy, Vault, X } from 'lucide-react'
+import { ArrowLeftRight, BellRing, Bomb, BriefcaseBusiness, CarFront, Check, Coins, Flame, Headphones, KeyRound, Lock, LockKeyhole, LockKeyholeOpen, Radio, ScanFace, ScanSearch, Shuffle, ThumbsDown, Trophy, Vault, X } from 'lucide-react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
 import { LookAtTv } from '../components/LookAtTv'
 import { PhoneTimer } from '../components/PhoneTimer'
@@ -697,6 +697,7 @@ function PlayerExperience({
   const heist = state.theHeist
   const switchGame = state.theSwitch
   const safe = state.safeCracker
+  const dye = state.dyePack
   const fm = state.viceFm
 
   if (state.buzzer.status !== 'idle') {
@@ -710,6 +711,18 @@ function PlayerExperience({
         state={state}
       />
     )
+  }
+
+  if (dye.status === 'transition') {
+    return <DyePackTransitionPhone connected={connected} player={player} state={state} />
+  }
+
+  if (dye.status === 'ready' || dye.status === 'live' || dye.status === 'boom') {
+    return <DyePackPhone connected={connected} player={player} state={state} />
+  }
+
+  if (dye.status === 'scoreboard') {
+    return <DyePackScoreboardPhone connected={connected} player={player} state={state} />
   }
 
   if (safe.status === 'transition') {
@@ -1381,6 +1394,61 @@ function SafeCrackerScoreboardPhone({ connected, player, state }: { connected: b
         <h1>{teamScore}</h1>
         <strong className="result-score">POINTS</strong>
         <p className="waiting-message">Prochaine étape : {state.safeCracker.nextGame}.</p>
+      </motion.section>
+    </main>
+  )
+}
+
+function DyePackTransitionPhone({ connected, player, state }: { connected: boolean; player: Player; state: RoomState }) {
+  const game = state.dyePack
+  const remainingMs = useCountdown(game.startedAt, game.durationMs, game.status === 'transition', state.serverNow)
+  return (
+    <main className="phone-page phone-waiting dye-transition-phone">
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label="PROCHAIN JEU" />
+      <motion.section className="waiting-card glass-panel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
+        <Bomb size={62} aria-hidden="true" />
+        <p className="eyebrow">{state.settings.gameNames.dye.toUpperCase()}</p>
+        <h1>Passe<br />le sac.</h1>
+        <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
+        <p className="waiting-message">Il peut exploser à tout moment.</p>
+        <div className="pulse-line"><span /></div>
+        <small>ÉQUIPE {teamName(state, player.team)}</small>
+      </motion.section>
+    </main>
+  )
+}
+
+function DyePackPhone({ connected, player, state }: { connected: boolean; player: Player; state: RoomState }) {
+  const game = state.dyePack
+  const holding = game.holderId === player.id && (game.status === 'ready' || game.status === 'live')
+  if (!holding) return <LookAtTv />
+  return (
+    <main className={`phone-page quiz-phone-page team-phone-${player.team ?? 'none'}`}>
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label={`SAC ${game.roundIndex + 1}/${game.totalRounds}`} />
+      <motion.section className="phone-quiz-card dye-phone-card glass-panel" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }}>
+        <div className={`dye-phone-bag ${game.status === 'live' ? 'is-live' : ''}`}><Bomb aria-hidden="true" /></div>
+        <h1>À TOI</h1>
+        <p className="dye-phone-theme">{game.theme}</p>
+        <p className="waiting-message">{game.status === 'ready' ? 'Prépare-toi. Le sac part bientôt.' : 'Dis une réponse à voix haute. Vite.'}</p>
+      </motion.section>
+    </main>
+  )
+}
+
+function DyePackScoreboardPhone({ connected, player, state }: { connected: boolean; player: Player; state: RoomState }) {
+  const teamScore = getTeamScore(state.players, player)
+  return (
+    <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label={`${state.settings.gameNames.dye.toUpperCase()} TERMINÉ`} />
+      <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
+        <Trophy size={58} aria-hidden="true" />
+        <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
+        <h1>{teamScore}</h1>
+        <strong className="result-score">POINTS</strong>
+        <p className="waiting-message">Prochaine étape : {state.dyePack.nextGame}.</p>
       </motion.section>
     </main>
   )
@@ -2819,6 +2887,7 @@ function segmentName(state: RoomState, segment: RoomState['showFlow']['currentSe
     case 'emoji-songs': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.songs}`
     case 'heist': return state.settings.gameNames.heist
     case 'safe': return state.settings.gameNames.safe
+    case 'dye': return state.settings.gameNames.dye
     case 'switch': return state.settings.gameNames.switch
     case 'fm': return state.settings.gameNames.fm
   }

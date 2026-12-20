@@ -16,6 +16,7 @@ const segmentLabels: Record<string, string> = {
   'emoji-songs': 'Emoji Gang · Chansons',
   heist: 'The Heist',
   safe: 'Safe Cracker',
+  dye: 'Dye Pack',
   switch: 'The Switch',
   fm: 'Vice FM',
 }
@@ -52,6 +53,7 @@ const ruleCards: Array<{ key: string; fields: RuleField[] }> = [
   { key: 'focus', fields: [answerTime, transitionTime, ...baseScoring, count('Flou maximum', ['maxBlurPx'], 5, 100, 'px')] },
   { key: 'heist', fields: [answerTime, transitionTime, points('Points par mot', ['pointsPerWord']), count('Manches', ['turns'], 2, 20), count('Mots par manche', ['wordsPerTurn'], 1, 50)] },
   { key: 'safe', fields: [seconds('Temps par coffre', ['durationMs'], 10, 300), transitionTime, seconds('Blocage après un faux code', ['lockoutMs'], 0, 60), points('Première équipe', ['scoring', 'first']), points('Deuxième équipe', ['scoring', 'second'])] },
+  { key: 'dye', fields: [seconds('Explosion au plus tôt', ['minDurationMs'], 5, 120), seconds('Explosion au plus tard', ['maxDurationMs'], 5, 180), transitionTime, points('Pénalité de l’équipe', ['penalty'])] },
   { key: 'switch', fields: [seconds('Temps de bluff', ['bluffDurationMs'], 5, 120), transitionTime, points('Points par sac gagné', ['points'])] },
   { key: 'fm', fields: [answerTime, transitionTime, ...baseScoring] },
 ]
@@ -80,6 +82,7 @@ const adminSections = [
   { id: 'focus', label: 'Vice Focus' },
   { id: 'heist', label: 'The Heist' },
   { id: 'safe', label: 'Safe Cracker' },
+  { id: 'dye', label: 'Dye Pack' },
   { id: 'switch', label: 'The Switch' },
   { id: 'fm', label: 'Vice FM' },
   { id: 'media', label: 'Médias' },
@@ -556,6 +559,36 @@ export function AdminPage() {
   function updateSafeCrew(index: number, team: 'pink' | 'cyan', field: 'code' | 'clues', value: unknown) {
     updateConfig((draft) => {
       draft.games.safe.rounds[index][team][field] = value
+    })
+  }
+
+  function addDyeTheme() {
+    updateConfig((draft) => {
+      draft.games.dye.themes.push({ id: `dye-${crypto.randomUUID()}`, theme: 'Nouveau thème' })
+    })
+  }
+
+  function duplicateDyeTheme(index: number) {
+    updateConfig((draft) => {
+      const copy = structuredClone(draft.games.dye.themes[index])
+      copy.id = `dye-${crypto.randomUUID()}`
+      draft.games.dye.themes.splice(index + 1, 0, copy)
+    })
+  }
+
+  function removeDyeTheme(index: number) {
+    updateConfig((draft) => {
+      if (draft.games.dye.themes.length > 1) draft.games.dye.themes.splice(index, 1)
+    })
+  }
+
+  function moveDyeTheme(index: number, offset: -1 | 1) {
+    updateConfig((draft) => moveItem(draft.games.dye.themes, index, offset))
+  }
+
+  function updateDyeTheme(index: number, value: string) {
+    updateConfig((draft) => {
+      draft.games.dye.themes[index].theme = value
     })
   }
 
@@ -1216,9 +1249,31 @@ export function AdminPage() {
         </div>
       </section>
 
+      <section className="admin-section" hidden={activeSection !== 'dye'}>
+        <div className="admin-section-heading">
+          <div><span>13</span><h2>Thèmes Dye Pack</h2></div>
+          <button className="primary-button admin-add-question" onClick={addDyeTheme} type="button"><Plus size={17} /> Ajouter un thème</button>
+        </div>
+        <p className="admin-switch-note">Un thème par sac. Le moment de l’explosion est tiré au hasard entre le délai minimal et maximal.</p>
+        <div className="admin-heist-words">
+          {config.games.dye.themes.map((item: AdminConfig, themeIndex: number) => (
+            <div className="admin-heist-word" key={item.id}>
+              <b>{themeIndex + 1}</b>
+              <input maxLength={120} value={item.theme} onChange={(event) => updateDyeTheme(themeIndex, event.target.value)} />
+              <div>
+                <button aria-label="Monter" disabled={themeIndex === 0} onClick={() => moveDyeTheme(themeIndex, -1)} type="button"><ArrowUp /></button>
+                <button aria-label="Descendre" disabled={themeIndex === config.games.dye.themes.length - 1} onClick={() => moveDyeTheme(themeIndex, 1)} type="button"><ArrowDown /></button>
+                <button aria-label="Dupliquer" onClick={() => duplicateDyeTheme(themeIndex)} type="button"><Copy /></button>
+                <button aria-label="Supprimer" disabled={config.games.dye.themes.length <= 1} onClick={() => removeDyeTheme(themeIndex)} type="button"><Trash2 /></button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
       <section className="admin-section" hidden={activeSection !== 'switch'}>
         <div className="admin-section-heading">
-          <div><span>13</span><h2>The Switch</h2></div>
+          <div><span>14</span><h2>The Switch</h2></div>
           <p>Le jeu crée automatiquement les duels entre les deux équipes.</p>
         </div>
         <div className="admin-switch-overview">
@@ -1232,7 +1287,7 @@ export function AdminPage() {
 
       <section className="admin-section" hidden={activeSection !== 'fm'}>
         <div className="admin-section-heading">
-          <div><span>14</span><h2>Pistes Vice FM</h2></div>
+          <div><span>15</span><h2>Pistes Vice FM</h2></div>
           <button className="primary-button admin-add-question" onClick={addFmRound} type="button"><Plus size={17} /> Ajouter une piste</button>
         </div>
         <div className="admin-fm-list">
@@ -1271,7 +1326,7 @@ export function AdminPage() {
 
       <section className="admin-section" hidden={activeSection !== 'media'}>
         <div className="admin-section-heading">
-          <div><span>15</span><h2>Bibliothèque locale</h2></div>
+          <div><span>16</span><h2>Bibliothèque locale</h2></div>
           <p>Les fichiers restent sur ce Mac.</p>
         </div>
         <div className="admin-media-uploaders">
@@ -1340,7 +1395,7 @@ export function AdminPage() {
 
       <section className="admin-section" hidden={activeSection !== 'history'}>
         <div className="admin-section-heading">
-          <div><span>16</span><h2>Versions sauvegardées</h2></div>
+          <div><span>17</span><h2>Versions sauvegardées</h2></div>
           <button className="secondary-button admin-history-refresh" onClick={refreshHistory} type="button"><History size={17} /> Actualiser</button>
         </div>
         {backups.length === 0 ? (
@@ -1359,7 +1414,7 @@ export function AdminPage() {
 
       <section className="admin-section admin-advanced-section" hidden={activeSection !== 'advanced'}>
         <div className="admin-section-heading">
-          <div><span>17</span><h2>Contenu avancé</h2></div>
+          <div><span>18</span><h2>Contenu avancé</h2></div>
           <p>Questions, réponses, manches, mots, images et pistes audio.</p>
         </div>
         <details>
@@ -1449,6 +1504,7 @@ function segmentDisplayName(config: AdminConfig, segment: string): string {
     focus: 'focus',
     heist: 'heist',
     safe: 'safe',
+    dye: 'dye',
     switch: 'switch',
     fm: 'fm',
   }

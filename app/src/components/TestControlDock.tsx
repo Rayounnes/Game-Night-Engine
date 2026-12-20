@@ -280,6 +280,21 @@ function getTestActions(state: RoomState): TestAction[] {
     return []
   }
 
+  if (segment === 'dye') {
+    const game = state.dyePack
+    if (game.status === 'idle') return [{ event: 'host:dye-start', label: 'Démarrer Dye Pack', disabled: !canStart }]
+    if (game.status === 'ready') return [{ event: 'host:dye-launch', label: 'Lancer le sac' }]
+    if (game.status === 'live') {
+      return [
+        { event: 'host:dye-accept', label: 'Réponse validée' },
+        { event: 'host:dye-explode', label: 'Faire exploser', tone: 'danger' },
+      ]
+    }
+    if (game.status === 'boom') return [{ event: 'host:dye-next', label: game.roundIndex === game.totalRounds - 1 ? 'Afficher les scores' : 'Sac suivant' }]
+    if (game.status === 'scoreboard') return [{ event: 'host:dye-finish', label: `Continuer vers ${game.nextGame}` }]
+    return []
+  }
+
   if (segment === 'switch') {
     const game = state.theSwitch
     const pinkPlayers = state.players.filter((player) => player.connected && player.team === 'pink').length
@@ -330,6 +345,7 @@ function segmentLabel(state: RoomState, segment: SegmentId): string {
     case 'emoji-songs': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.songs}`
     case 'heist': return state.settings.gameNames.heist
     case 'safe': return state.settings.gameNames.safe
+    case 'dye': return state.settings.gameNames.dye
     case 'switch': return state.settings.gameNames.switch
     case 'fm': return state.settings.gameNames.fm
   }

@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeftRight, BellRing, BriefcaseBusiness, Check, Disc3, Flame, LockKeyhole, LockKeyholeOpen, Radio, ScanSearch, ThumbsDown, ThumbsUp, Trophy, Vault, Volume2, X } from 'lucide-react'
+import { ArrowLeftRight, BellRing, Bomb, BriefcaseBusiness, Check, Disc3, Droplets, Flame, LockKeyhole, LockKeyholeOpen, Radio, ScanSearch, ThumbsDown, ThumbsUp, Trophy, Vault, Volume2, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import type { CSSProperties } from 'react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
@@ -19,6 +19,7 @@ function activeScreenTheme(state: RoomState) {
   if (state.viceFm.status !== 'idle') return 'fm'
   if (state.theSwitch.status !== 'idle') return 'switch'
   if (state.safeCracker.status !== 'idle') return 'safe'
+  if (state.dyePack.status !== 'idle') return 'dye'
   if (state.focus.status !== 'idle') return 'focus'
   if (state.theHeist.status !== 'idle') return 'heist'
   if (state.barOuPasBar.status !== 'idle') return 'bar'
@@ -38,7 +39,13 @@ export function ScreenPage() {
       <MiamiBackdrop />
       <ScreenHeader connected={connected} title={state.settings.event.title} />
       <AnimatePresence mode="wait">
-        {state.safeCracker.status === 'transition' ? (
+        {state.dyePack.status === 'transition' ? (
+          <DyePackTransitionScreen key="dye-transition" state={state} />
+        ) : ['ready', 'live', 'boom'].includes(state.dyePack.status) ? (
+          <DyePackScreen key={`dye-${state.dyePack.roundIndex}`} state={state} />
+        ) : state.dyePack.status === 'scoreboard' ? (
+          <DyePackScoreboard key="dye-scoreboard" state={state} />
+        ) : state.safeCracker.status === 'transition' ? (
           <SafeCrackerTransitionScreen key="safe-transition" state={state} />
         ) : state.safeCracker.status === 'round' ? (
           <SafeCrackerRoundScreen key={`safe-round-${state.safeCracker.roundIndex}`} state={state} />
@@ -603,6 +610,89 @@ function SafeCrackerScoreboard({ state }: { state: RoomState }) {
         <p className="eyebrow">{state.settings.gameNames.safe.toUpperCase()} TERMINÉ</p>
         <h1>Les coffres sont vidés</h1>
         <p>Prochaine étape : {state.safeCracker.nextGame}.</p>
+      </div>
+      <div className="teams-grid">
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <div className="versus-mark">VS</div>
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+      </div>
+    </motion.section>
+  )
+}
+
+function DyePackTransitionScreen({ state }: { state: RoomState }) {
+  const game = state.dyePack
+  const remainingMs = useCountdown(game.startedAt, game.durationMs, game.status === 'transition', state.serverNow)
+  return (
+    <motion.section
+      className="screen-content city-transition-screen dye-transition-screen"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0, scale: 1.05 }}
+    >
+      <div className="dye-bag-mark" aria-hidden="true"><Bomb /></div>
+      <p className="eyebrow">PROCHAIN JEU</p>
+      <h1>{state.settings.gameNames.dye}</h1>
+      <div className="transition-topic">NE GARDE PAS LE SAC</div>
+      <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
+      <p>Une réponse à voix haute, et le sac passe à l’autre équipe.</p>
+    </motion.section>
+  )
+}
+
+function DyePackScreen({ state }: { state: RoomState }) {
+  const game = state.dyePack
+  const holder = state.players.find((player) => player.id === game.holderId)
+  const team = game.status === 'boom' ? game.boomTeam : game.holderTeam
+  const teamLabel = team ? state.settings.teams[team].name : ''
+  return (
+    <motion.section
+      className={`screen-content dye-screen dye-${game.status} dye-team-${team ?? 'none'}`}
+      initial={{ opacity: 0, y: 24 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -18 }}
+    >
+      <div className="quiz-topline">
+        <div>
+          <p className="eyebrow">{state.settings.gameNames.dye.toUpperCase()}</p>
+          <strong>SAC {game.roundIndex + 1}/{game.totalRounds}</strong>
+        </div>
+      </div>
+      <h1 className="dye-theme">{game.theme}</h1>
+      <div className="dye-stage">
+        <div className={`dye-bag ${game.status === 'live' ? 'is-live' : ''} ${game.status === 'boom' ? 'is-boom' : ''}`} aria-hidden="true">
+          {game.status === 'boom' ? <Droplets /> : <Bomb />}
+        </div>
+        {game.status === 'boom' ? (
+          <div className="dye-holder">
+            <strong className="dye-boom-word">BOOM</strong>
+            <span>ÉQUIPE {teamLabel} PERD {game.penalty}</span>
+          </div>
+        ) : (
+          <div className="dye-holder">
+            <span>{game.status === 'ready' ? 'LE SAC DÉMARRE CHEZ' : 'LE SAC EST CHEZ'}</span>
+            <div className="dye-holder-name">
+              {holder && <PlayerAvatar avatar={holder.avatar} size="large" />}
+              <strong>{holder?.nickname ?? ''}</strong>
+            </div>
+            <em>ÉQUIPE {teamLabel}</em>
+          </div>
+        )}
+      </div>
+      <TeamScoresBar state={state} />
+    </motion.section>
+  )
+}
+
+function DyePackScoreboard({ state }: { state: RoomState }) {
+  const pink = state.players.filter((player) => player.team === 'pink')
+  const cyan = state.players.filter((player) => player.team === 'cyan')
+  return (
+    <motion.section className="screen-content teams-screen" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
+      <div className="leaderboard-heading">
+        <p className="eyebrow">{state.settings.gameNames.dye.toUpperCase()} TERMINÉ</p>
+        <h1>Le sac est vide</h1>
+        <p>Prochaine étape : {state.dyePack.nextGame}.</p>
       </div>
       <div className="teams-grid">
         <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
@@ -1806,6 +1896,7 @@ function segmentName(state: RoomState, segment: RoomState['showFlow']['currentSe
     case 'emoji-songs': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.songs}`
     case 'heist': return state.settings.gameNames.heist
     case 'safe': return state.settings.gameNames.safe
+    case 'dye': return state.settings.gameNames.dye
     case 'switch': return state.settings.gameNames.switch
     case 'fm': return state.settings.gameNames.fm
   }

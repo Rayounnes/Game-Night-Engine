@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { VICE_PRICE_ICONS } from '../src/types.ts'
 import { barOuPasBarRounds } from './barOuPasBarRounds.ts'
 import { emojiGangTopics } from './emojiGangTopics.ts'
+import { dyePackThemes } from './dyePackThemes.ts'
 import { focusRounds } from './focusRounds.ts'
 import { mostWantedRounds } from './mostWantedRounds.ts'
 import { quizQuestions } from './quizQuestions.ts'
@@ -65,6 +66,7 @@ export const SEGMENT_IDS = [
   'emoji-songs',
   'heist',
   'safe',
+  'dye',
   'switch',
   'fm',
 ] as const
@@ -146,6 +148,14 @@ export type ShowConfig = {
       pointsPerWord: number
       words: string[]
     }
+    dye: {
+      name: string
+      minDurationMs: number
+      maxDurationMs: number
+      transitionMs: number
+      penalty: number
+      themes: typeof dyePackThemes
+    }
     safe: {
       name: string
       durationMs: number
@@ -181,6 +191,7 @@ export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' |
     focus: string
     heist: string
     safe: string
+    dye: string
     switch: string
     fm: string
   }
@@ -271,6 +282,14 @@ export const defaultShowConfig: ShowConfig = {
       pointsPerWord: 100,
       words: [...theHeistWords],
     },
+    dye: {
+      name: 'Dye Pack',
+      minDurationMs: 20_000,
+      maxDurationMs: 45_000,
+      transitionMs: 4_000,
+      penalty: 250,
+      themes: structuredClone(dyePackThemes),
+    },
     safe: {
       name: 'Safe Cracker',
       durationMs: 90_000,
@@ -318,6 +337,7 @@ export function getPublicShowSettings(): PublicShowSettings {
       focus: currentConfig.games.focus.name,
       heist: currentConfig.games.heist.name,
       safe: currentConfig.games.safe.name,
+      dye: currentConfig.games.dye.name,
       switch: currentConfig.games.switch.name,
       fm: currentConfig.games.fm.name,
     },
@@ -693,6 +713,7 @@ export function validateShowConfig(value: unknown): string[] {
   }
 
   validateSafeCracker(games.safe, errors)
+  validateDyePack(games.dye, errors)
 
   const switchGame = isRecord(games.switch) ? games.switch : null
   if (!switchGame) {
@@ -743,6 +764,31 @@ export function validateShowConfig(value: unknown): string[] {
   return errors.slice(0, 100)
 }
 
+function validateDyePack(value: unknown, errors: string[]) {
+  const dye = isRecord(value) ? value : null
+  if (!dye) {
+    errors.push('games.dye doit être un objet.')
+    return
+  }
+  validateText(dye.name, 'games.dye.name', 1, 40, errors)
+  validateInteger(dye.minDurationMs, 'games.dye.minDurationMs', 5_000, 120_000, errors)
+  const minimum = Number.isInteger(dye.minDurationMs) ? Number(dye.minDurationMs) : 5_000
+  validateInteger(dye.maxDurationMs, 'games.dye.maxDurationMs', minimum, 180_000, errors)
+  validateInteger(dye.transitionMs, 'games.dye.transitionMs', 0, 15_000, errors)
+  validateInteger(dye.penalty, 'games.dye.penalty', 0, 10_000, errors)
+  if (!Array.isArray(dye.themes) || dye.themes.length < 1) {
+    errors.push('games.dye.themes doit contenir au moins un thème.')
+  } else {
+    dye.themes.forEach((theme, index) => {
+      const path = `games.dye.themes[${index}]`
+      if (!isRecord(theme)) return errors.push(`${path} doit être un objet.`)
+      validateText(theme.id, `${path}.id`, 1, 80, errors)
+      validateText(theme.theme, `${path}.theme`, 1, 120, errors)
+    })
+    validateUniqueIds(dye.themes, 'games.dye.themes', errors)
+  }
+}
+
 function validateSafeCracker(value: unknown, errors: string[]) {
   const safe = isRecord(value) ? value : null
   if (!safe) {
@@ -784,7 +830,7 @@ function validateSafeCracker(value: unknown, errors: string[]) {
 const SCHEMA_VERSION = 2
 // Segments introduced by schema version 2, in the order they are inserted.
 // buyin goes right before heist; the others go right after it.
-const SCHEMA_V2_SEGMENTS_AFTER_HEIST: SegmentId[] = ['safe']
+const SCHEMA_V2_SEGMENTS_AFTER_HEIST: SegmentId[] = ['safe', 'dye']
 
 function upgradeSequenceToV2(sequence: string[]) {
   let cursor = sequence.indexOf('heist')
@@ -847,6 +893,7 @@ function migrateShowConfig(value: unknown): unknown {
     }
   }
   if (!isRecord(migrated.games.safe)) migrated.games.safe = structuredClone(defaultShowConfig.games.safe)
+  if (!isRecord(migrated.games.dye)) migrated.games.dye = structuredClone(defaultShowConfig.games.dye)
   // Segments are only inserted while upgrading a version 1 file, once. A version 2 file keeps
   // exactly the sequence the owner saved, even when a segment was removed on purpose.
   const legacyVersion = !Number.isInteger(migrated.schemaVersion) || Number(migrated.schemaVersion) < 2

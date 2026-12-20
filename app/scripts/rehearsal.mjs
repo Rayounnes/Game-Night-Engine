@@ -185,6 +185,7 @@ try {
   })
   editedConfig.games.heist.words.push('Mot de répétition')
   editedConfig.games.safe.lockoutMs = 3_000
+  editedConfig.games.dye.penalty = 300
   editedConfig.games.switch.name = 'LE DERNIER ÉCHANGE'
   editedConfig.games.switch.bluffDurationMs = 23_000
   editedConfig.games.switch.points = 650
@@ -234,6 +235,7 @@ try {
       state.mostWanted.totalRounds === 9 &&
       state.focus.totalRounds === 9 &&
       state.safeCracker.lockoutMs === 3_000 &&
+      state.dyePack.penalty === 300 &&
       state.settings.gameNames.switch === 'LE DERNIER ÉCHANGE' &&
       state.theSwitch.durationMs === 23_000 &&
       state.viceFm.totalRounds === 11,
@@ -286,6 +288,7 @@ try {
       state.mostWanted.totalRounds === 8 &&
       state.focus.totalRounds === 8 &&
       state.safeCracker.lockoutMs === 5_000 &&
+      state.dyePack.penalty === 250 &&
       state.settings.gameNames.switch === 'The Switch' &&
       state.theSwitch.durationMs === 20_000 &&
       state.viceFm.totalRounds === 10,
@@ -867,10 +870,65 @@ try {
   }
   host.emit('host:safe-finish')
   await waitFor(
-    () => state.safeCracker.completed && state.showFlow.currentSegment === 'switch',
+    () => state.safeCracker.completed && state.showFlow.currentSegment === 'dye',
     'safe finish',
   )
   passed('Safe Cracker clue secrecy, lockout, scoring, and reveal')
+
+  const dyeThemesExpected = loadedConfig.config.games.dye.themes
+  const scoreBeforeDye = { pink: crewScore('pink'), cyan: crewScore('cyan') }
+  host.emit('host:dye-start')
+  for (let roundIndex = 0; roundIndex < dyeThemesExpected.length; roundIndex += 1) {
+    await waitFor(
+      () => state.dyePack.status === 'ready' && state.dyePack.roundIndex === roundIndex,
+      `dye ready ${roundIndex + 1}`,
+      10_000,
+    )
+    if (state.dyePack.theme !== dyeThemesExpected[roundIndex].theme) throw new Error('Dye Pack theme mismatch')
+    if (state.dyePack.holderTeam !== (roundIndex % 2 === 0 ? 'pink' : 'cyan')) {
+      throw new Error('Dye Pack starting crew does not alternate')
+    }
+    host.emit('host:dye-launch')
+    await waitFor(() => state.dyePack.status === 'live', `dye live ${roundIndex + 1}`)
+    for (const visible of [state, screenState, ...playerStates.values()]) {
+      const serialized = JSON.stringify(visible.dyePack)
+      if (/fuse|remaining|explodeAt/i.test(serialized) || visible.dyePack.startedAt !== null || visible.dyePack.durationMs !== 4_000) {
+        throw new Error('Dye Pack fuse leaked to a client')
+      }
+    }
+    const firstHolder = state.dyePack.holderId
+    const firstTeam = state.dyePack.holderTeam
+    if (roundIndex === 0) {
+      host.emit('host:dye-accept')
+      await waitFor(() => state.dyePack.holderId !== firstHolder, 'dye pass 1')
+      const secondHolder = state.dyePack.holderId
+      if (state.dyePack.holderTeam === firstTeam || state.dyePack.passCount !== 1) {
+        throw new Error('Dye Pack did not pass the bag to the rival crew')
+      }
+      host.emit('host:dye-accept')
+      await waitFor(() => state.dyePack.passCount === 2, 'dye pass 2')
+      if (state.dyePack.holderTeam !== firstTeam || state.dyePack.holderId === firstHolder || state.dyePack.holderId === secondHolder) {
+        throw new Error('Dye Pack did not rotate players')
+      }
+    }
+    const holderTeam = state.dyePack.holderTeam
+    const before = crewScore(holderTeam)
+    const otherBefore = crewScore(holderTeam === 'pink' ? 'cyan' : 'pink')
+    host.emit('host:dye-explode')
+    await waitFor(() => state.dyePack.status === 'boom', `dye boom ${roundIndex + 1}`)
+    if (state.dyePack.boomTeam !== holderTeam || crewScore(holderTeam) !== before - 250 ||
+      crewScore(holderTeam === 'pink' ? 'cyan' : 'pink') !== otherBefore) {
+      throw new Error('Dye Pack explosion did not charge the holding crew')
+    }
+    host.emit('host:dye-next')
+  }
+  await waitFor(() => state.dyePack.status === 'scoreboard', 'dye scoreboard')
+  if (crewScore('pink') + crewScore('cyan') !== scoreBeforeDye.pink + scoreBeforeDye.cyan - 250 * dyeThemesExpected.length) {
+    throw new Error('Dye Pack total penalties are wrong')
+  }
+  host.emit('host:dye-finish')
+  await waitFor(() => state.dyePack.completed && state.showFlow.currentSegment === 'switch', 'dye finish')
+  passed('Dye Pack hidden fuse, passing, rotation, and penalty')
 
   const switchParticipants = new Set()
   host.emit('host:switch-start')
