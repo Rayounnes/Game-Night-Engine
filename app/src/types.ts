@@ -511,13 +511,14 @@ export type SegmentId =
   | 'switch'
   | 'fm'
 
-// The five words of the heist theme, editable in the admin.
+// The end of the night: dark ledger and night in numbers, editable in the admin.
 export type EndingSettings = {
   darkLedger: boolean
   darkFrom: SegmentId
   nightInNumbers: boolean
 }
 
+// The six words of the heist theme, editable in the admin.
 export type LabelSettings = {
   dark: string
   crew: string

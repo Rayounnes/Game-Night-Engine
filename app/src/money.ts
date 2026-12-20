@@ -5,12 +5,14 @@ import type { CrewId, RoomState } from './types'
 
 export const DOLLARS_PER_POINT = 100
 
-// 500 -> "$50K", 25 -> "$2.5K", 12000 -> "$1.2M", -250 -> "−$25K", 0 -> "$0".
+// 500 -> "$50K", 25 -> "$2.5K", 12000 -> "$1.2M", 12750 -> "$1.275M", -250 -> "−$25K", 0 -> "$0".
 export function formatMoney(points: number, options: { sign?: boolean } = {}): string {
   const dollars = Math.round(points) * DOLLARS_PER_POINT
   const magnitude = Math.abs(dollars)
   let body: string
-  if (magnitude >= 1_000_000) body = `${trim(magnitude / 1_000_000)}M`
+  // Millions keep the thousands: two crews at $1.24M and $1.16M must not both read "$1.2M"
+  // on the final reveal.
+  if (magnitude >= 1_000_000) body = `${Math.round(magnitude / 1_000) / 1_000}M`
   else if (magnitude >= 1_000) body = `${trim(magnitude / 1_000)}K`
   else body = String(magnitude)
   if (dollars < 0) return `−$${body}`
@@ -22,6 +24,17 @@ export function formatMoney(points: number, options: { sign?: boolean } = {}): s
 function trim(value: number): string {
   const rounded = Math.round(value * 10) / 10
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
+}
+
+// A total while it counts up. Each range keeps one width so the figure does not flicker:
+// whole thousands below a million ("$511K"), two decimals above ("$1.27M"). It rounds down,
+// so a climbing figure never shows more than the total it is heading for.
+export function formatMoneyClimbing(points: number): string {
+  const dollars = Math.abs(Math.round(points)) * DOLLARS_PER_POINT
+  if (dollars < 1_000) return '$0'
+  const sign = points < 0 ? '−' : ''
+  if (dollars >= 1_000_000) return `${sign}$${(Math.floor(dollars / 10_000) / 100).toFixed(2)}M`
+  return `${sign}$${Math.floor(dollars / 1_000)}K`
 }
 
 // A gain or a loss with its sign: "+$12.5K", "−$100K". Zero has no sign.

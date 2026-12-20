@@ -1,6 +1,6 @@
 // Checks the money formatter: one point is $100, and no crew amount prints as points.
 import assert from 'node:assert/strict'
-import { crewTotalLabel, formatMoney, formatMoneyDelta, pointsToThousands, thousandsToPoints } from '../src/money.ts'
+import { crewTotalLabel, formatMoney, formatMoneyClimbing, formatMoneyDelta, pointsToThousands, thousandsToPoints } from '../src/money.ts'
 import { emptyState } from '../src/useRoom.ts'
 
 let passed = 0
@@ -27,9 +27,34 @@ check('zero, small amounts and rounding', () => {
   assert.equal(formatMoney(12), '$1.2K')
   assert.equal(formatMoney(999), '$99.9K')
   assert.equal(formatMoney(10_000), '$1M')
-  assert.equal(formatMoney(12_345), '$1.2M')
+  assert.equal(formatMoney(12_345), '$1.235M')
   assert.equal(formatMoney(1250), '$125K')
   assert.equal(formatMoney(0.4), '$0')
+})
+
+check('millions keep the thousands, so two close totals never read the same', () => {
+  assert.equal(formatMoney(12_750), '$1.275M')
+  assert.equal(formatMoney(12_400), '$1.24M')
+  assert.equal(formatMoney(11_600), '$1.16M')
+  assert.notEqual(formatMoney(12_400), formatMoney(11_600))
+  assert.equal(formatMoney(9_999), '$999.9K')
+  assert.equal(formatMoney(10_001), '$1M')
+  assert.equal(formatMoney(-12_750), '−$1.275M')
+})
+
+check('a climbing total keeps one width per range and never overshoots', () => {
+  assert.equal(formatMoneyClimbing(0), '$0')
+  assert.equal(formatMoneyClimbing(9), '$0')
+  assert.equal(formatMoneyClimbing(449), '$44K')
+  assert.equal(formatMoneyClimbing(450), '$45K')
+  assert.equal(formatMoneyClimbing(5_119), '$511K')
+  assert.equal(formatMoneyClimbing(10_000), '$1.00M')
+  assert.equal(formatMoneyClimbing(12_749), '$1.27M')
+  assert.equal(formatMoneyClimbing(-449), '−$44K')
+  for (const points of [1, 37, 449, 5_119, 9_999, 12_749]) {
+    const climbing = formatMoneyClimbing(points)
+    assert.match(climbing, /^\$\d+K$|^\$\d+\.\d\dM$|^\$0$/, climbing)
+  }
 })
 
 check('gains and losses carry their sign', () => {
@@ -42,7 +67,7 @@ check('gains and losses carry their sign', () => {
 check('no amount ever prints as points, and long ones stay short', () => {
   for (const points of [-50_000, -1000, -25, 0, 1, 25, 150, 500, 1000, 12_000, 99_999, 1_000_000]) {
     for (const text of [formatMoney(points), formatMoneyDelta(points)]) {
-      assert.match(text, /^[+−]?\$\d+(\.\d)?[KM]?$/, text)
+      assert.match(text, /^[+−]?\$\d+(\.\d{1,3})?[KM]?$/, text)
       assert.ok(!/pts|points/i.test(text), text)
       assert.ok(text.length <= 9, `${text} is too long for a phone`)
     }

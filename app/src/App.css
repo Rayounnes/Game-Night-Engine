@@ -5689,28 +5689,28 @@ body {
   text-align: center;
 }
 .finale-numbers-screen h1 { margin: 0; font-size: clamp(2.6rem, 5vw, 5rem); }
+/* Sized for a TV across the room: the label is what gives each number its meaning. */
 .night-tiles {
-  width: min(1500px, 100%);
+  width: min(1720px, 100%);
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  gap: clamp(12px, 1.05vw, 20px);
   margin-top: 8px;
 }
 .night-tile {
   display: grid;
   align-content: start;
-  gap: 4px;
-  min-height: 190px;
-  padding: 18px 20px;
+  gap: clamp(2px, 0.35vw, 7px);
+  padding: clamp(14px, 1.4vw, 28px) clamp(16px, 1.5vw, 30px);
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 16px;
   background: rgba(8, 7, 14, 0.62);
   text-align: left;
 }
-.night-tile span { color: rgba(255, 255, 255, 0.62); font-size: 0.78rem; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; }
-.night-tile strong { font-size: clamp(1.3rem, 2vw, 2rem); overflow-wrap: anywhere; }
-.night-tile b { color: #ffb347; font-family: var(--vice-display, inherit); font-size: clamp(2rem, 3.4vw, 3.4rem); line-height: 1.05; }
-.night-tile small { color: rgba(255, 255, 255, 0.6); font-size: 0.9rem; }
+.night-tile span { color: rgba(255, 255, 255, 0.72); font-size: clamp(0.8rem, 1.05vw, 1.3rem); font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+.night-tile strong { font-size: clamp(1.5rem, 2.4vw, 2.9rem); line-height: 1.15; overflow-wrap: anywhere; }
+.night-tile b { color: #ffb347; font-family: var(--vice-display, inherit); font-size: clamp(2.4rem, 4.6vw, 5.6rem); line-height: 1.05; }
+.night-tile small { color: rgba(255, 255, 255, 0.7); font-size: clamp(0.85rem, 1.1vw, 1.35rem); }
 
 .finale-take-screen { display: grid; align-content: center; }
 .take-crews { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: center; }

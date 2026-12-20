@@ -957,7 +957,7 @@ export function AdminPage() {
           <>
             <div className="admin-section-heading admin-subheading">
               <div><h2>Vocabulaire du casse</h2></div>
-              <p>Les cinq mots du thème, sur tous les écrans.</p>
+              <p>Les six mots du thème, sur tous les écrans.</p>
             </div>
             <div className="admin-fields-grid">
               <label><span>Équipe (un crew)</span><input maxLength={24} value={config.labels.crew} onChange={(event) => updateText(['labels', 'crew'], event.target.value)} /></label>

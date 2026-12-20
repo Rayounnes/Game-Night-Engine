@@ -9,7 +9,7 @@ import { PlayerAvatar } from '../components/PlayerAvatar'
 import { PlayerIdCard } from '../components/PlayerIdCard'
 import { VicePriceIcon } from '../components/VicePriceIcon'
 import { formatPrice } from '../formatPrice'
-import { crewTotalLabel, crewTotalText, crewWord, formatMoney, formatMoneyDelta, ledgerTitle } from '../money'
+import { crewTotalLabel, crewTotalText, crewWord, formatMoney, formatMoneyDelta } from '../money'
 import {
   AVATARS,
   type AnswerResult,
@@ -1825,10 +1825,10 @@ function ViceFmScoreboardPhone({
       <PhoneTopbar connected={connected} label={`${state.settings.gameNames.fm.toUpperCase()} TERMINÉ`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={58} aria-hidden="true" />
-        <p className="eyebrow">{ledgerTitle(state).toUpperCase()}</p>
+        <p className="eyebrow">{crewWord(state, true)} {teamName(state, player.team)}</p>
         <h1>{teamScore}</h1>
         <strong className="result-score">{crewTotalLabel(state).toUpperCase()}</strong>
-        <p className="waiting-message">Le gagnant arrive.</p>
+        <p className="waiting-message">Prochaine étape : {state.viceFm.nextGame}.</p>
       </motion.section>
     </main>
   )

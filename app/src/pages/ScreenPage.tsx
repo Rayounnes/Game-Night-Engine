@@ -10,7 +10,7 @@ import { VicePriceIcon } from '../components/VicePriceIcon'
 import { formatPrice } from '../formatPrice'
 import { formatEventDate } from '../formatEventDate'
 import { TAKE_COUNT_MS } from '../types'
-import { crewTotal, crewTotalLabel, crewTotalText, crewWord, formatMoney, formatMoneyDelta, ledgerTitle } from '../money'
+import { crewTotal, crewTotalLabel, crewTotalText, crewWord, formatMoney, formatMoneyClimbing, formatMoneyDelta, ledgerTitle } from '../money'
 import type { NightTile, Player, RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
@@ -1123,7 +1123,7 @@ function ViceFmScoreboard({ state }: { state: RoomState }) {
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.fm.toUpperCase()} TERMINÉ</p>
         <h1>{ledgerTitle(state)}</h1>
-        <p>Les montants sont conservés.</p>
+        <p>Prochaine étape : {state.viceFm.nextGame}.</p>
       </div>
       <div className="teams-grid">
         <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
@@ -1219,8 +1219,11 @@ function FinaleTakeScreen({ state }: { state: RoomState }) {
 
   const largest = Math.max(Math.abs(totals.pink), Math.abs(totals.cyan))
   const shown = (total: number) => {
-    const climbed = Math.min(Math.abs(total), Math.round(largest * progress))
-    return total < 0 ? -climbed : climbed
+    const target = Math.abs(total)
+    const climbed = Math.min(target, Math.round(largest * progress))
+    // The exact total shows when it lands. While it climbs the figure keeps one width.
+    if (climbed >= target) return formatMoney(total)
+    return formatMoneyClimbing(total < 0 ? -climbed : climbed)
   }
   return (
     <motion.section
@@ -1232,11 +1235,11 @@ function FinaleTakeScreen({ state }: { state: RoomState }) {
       <div className="take-crews">
         <div className="take-crew take-pink">
           <span>{crewWord(state, true)} {state.settings.teams.pink.name}</span>
-          <strong>{formatMoney(shown(totals.pink))}</strong>
+          <strong>{shown(totals.pink)}</strong>
         </div>
         <div className="take-crew take-cyan">
           <span>{crewWord(state, true)} {state.settings.teams.cyan.name}</span>
-          <strong>{formatMoney(shown(totals.cyan))}</strong>
+          <strong>{shown(totals.cyan)}</strong>
         </div>
       </div>
     </motion.section>
