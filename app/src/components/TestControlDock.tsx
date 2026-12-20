@@ -74,7 +74,7 @@ export function TestControlDock({ socket, state }: TestControlDockProps) {
 
       {state.moles.detail && state.moles.detail.length > 0 && (
         <p className="test-dock-moles">
-          Taupes : {state.moles.detail.map((entry) => `${entry.nickname} (cachée chez ${state.settings.teams[entry.hidIn].name})`).join(' · ')}
+          Taupes : {state.moles.detail.map((entry) => `${entry.nickname} (sous couverture chez ${state.settings.teams[entry.hidIn].name})`).join(' · ')}
         </p>
       )}
 

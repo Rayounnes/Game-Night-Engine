@@ -17,7 +17,7 @@ const COVER_LINES = {
   clear: 'Ton crew a scellé son accusation. Ce n’est pas toi.',
 } as const
 
-function MissionBlock({ mission, points }: { mission: MoleJobView; points: number }) {
+function MissionBlock({ mission }: { mission: MoleJobView }) {
   return (
     <div className={`dossier-mission ${mission.done ? 'is-done' : ''}`}>
       <span className="dossier-job-title">
@@ -25,7 +25,6 @@ function MissionBlock({ mission, points }: { mission: MoleJobView; points: numbe
         <b>{mission.done ? <Check aria-label="Rempli" /> : `${mission.progress}/${mission.goal}`}</b>
       </span>
       <span className="dossier-job-text">{mission.text}</span>
-      <span className="dossier-job-text">{formatMoney(points)} en jeu.</span>
     </div>
   )
 }
@@ -95,7 +94,7 @@ export function DossierLayer({
                   <p className="dossier-crew">{crewName(dossier.crew)}</p>
                   <p className="dossier-text">Une taupe se cache dans ton crew. Elle travaille pour l’autre crew.</p>
                   {dossier.cover && <p className="dossier-cover">{COVER_LINES[dossier.cover]}</p>}
-                  {dossier.mission && <MissionBlock mission={dossier.mission} points={dossier.missionPoints ?? 0} />}
+                  {dossier.mission && <MissionBlock mission={dossier.mission} />}
                 </div>
               ) : (
                 <div className="dossier-body">
@@ -118,7 +117,7 @@ export function DossierLayer({
                     {/* The server pays the bonus only to a mole who was dealt three contracts and did them all. */}
                     {dossier.jobs.length >= 3 && ` Les trois : ${formatMoney(dossier.bonusPoints)} de plus.`}
                   </p>
-                  {dossier.mission && <MissionBlock mission={dossier.mission} points={dossier.missionPoints ?? 0} />}
+                  {dossier.mission && <MissionBlock mission={dossier.mission} />}
                   <div className="dossier-blackout">
                     {dossier.blackout === 'ready' && !confirming && (
                       <>

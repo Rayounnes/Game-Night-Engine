@@ -180,6 +180,17 @@ noFmMoles.sequence = noFmMoles.sequence.filter((segment) => segment !== 'fm')
 noFmMoles.ending.darkLedger = false
 delete noFmMoles.moles
 assert(probe('load', noFmMoles).moles.accusationBefore === noFmMoles.sequence.at(-1), 'a saved show without Vice FM did not get a valid accusation game')
+// A default vote point is dropped when the saved order cannot hold it: the game is not played, or it is
+// played at or after the accusation game. Otherwise the saved show would not load.
+const earlyAccusation = structuredClone(defaultShowConfig)
+earlyAccusation.moles = { accusationBefore: 'price' }
+const earlyLoaded = probe('load', earlyAccusation)
+assert(JSON.stringify(earlyLoaded.moles.voteAfter) === JSON.stringify(['focus']), `a vote point after the accusation game was kept: ${JSON.stringify(earlyLoaded.moles.voteAfter)}`)
+const noStreet = structuredClone(defaultShowConfig)
+noStreet.sequence = noStreet.sequence.filter((segment) => segment !== 'street')
+delete noStreet.moles
+const noStreetLoaded = probe('load', noStreet)
+assert(JSON.stringify(noStreetLoaded.moles.voteAfter) === JSON.stringify(['focus']), `a vote point on a game that is not played was kept: ${JSON.stringify(noStreetLoaded.moles.voteAfter)}`)
 console.log('✓ saved files without moles settings load with the defaults')
 
 // (c) Backup restore still works, for version 2 and version 1 backups.

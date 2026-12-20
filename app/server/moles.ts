@@ -17,7 +17,7 @@ export type JobKind =
   | 'false-combo'
   | 'booby-bag'
   | 'bad-bet'
-  // A mission: a correct answer in the last game of the night.
+  // A mission: a correct answer in Vice FM (The Getaway).
   | 'getaway-answer'
 
 export type SecretJob = {

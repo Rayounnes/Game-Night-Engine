@@ -1289,24 +1289,31 @@ function migrateShowConfig(value: unknown): unknown {
   }
   const savedMoles = isRecord(migrated.moles) ? migrated.moles : {}
   const moleDefaults = defaultShowConfig.moles
+  const savedOrder: unknown[] | null = Array.isArray(migrated.sequence) ? migrated.sequence : null
+  // An old show without Vice FM gets its last game, so the saved order stays valid.
+  const accusationBefore = typeof savedMoles.accusationBefore === 'string'
+    ? savedMoles.accusationBefore
+    : savedOrder && !savedOrder.includes(moleDefaults.accusationBefore)
+      ? (savedOrder.at(-1) as SegmentId)
+      : moleDefaults.accusationBefore
+  // A default vote point is kept only where the saved order allows it: the game is played, before the accusation.
+  const accusationAt = savedOrder ? savedOrder.indexOf(accusationBefore) : -1
+  const defaultVoteAfter = (moleDefaults.voteAfter as SegmentId[]).filter((game) => {
+    if (!savedOrder) return true
+    const at = savedOrder.indexOf(game)
+    return at >= 0 && (accusationAt < 0 || at < accusationAt)
+  })
   migrated.moles = {
     enabled: typeof savedMoles.enabled === 'boolean' ? savedMoles.enabled : moleDefaults.enabled,
     contractPoints: typeof savedMoles.contractPoints === 'number' ? savedMoles.contractPoints : moleDefaults.contractPoints,
     bonusPoints: typeof savedMoles.bonusPoints === 'number' ? savedMoles.bonusPoints : moleDefaults.bonusPoints,
     blackoutSeconds: typeof savedMoles.blackoutSeconds === 'number' ? savedMoles.blackoutSeconds : moleDefaults.blackoutSeconds,
-    voteAfter: Array.isArray(savedMoles.voteAfter)
-      ? savedMoles.voteAfter
-      : (moleDefaults.voteAfter as SegmentId[]).filter((game) => !Array.isArray(migrated.sequence) || migrated.sequence.includes(game)),
+    voteAfter: Array.isArray(savedMoles.voteAfter) ? savedMoles.voteAfter : defaultVoteAfter,
     voteSeconds: typeof savedMoles.voteSeconds === 'number' ? savedMoles.voteSeconds : moleDefaults.voteSeconds,
     accusationPoints: typeof savedMoles.accusationPoints === 'number' ? savedMoles.accusationPoints : moleDefaults.accusationPoints,
     missionPoints: typeof savedMoles.missionPoints === 'number' ? savedMoles.missionPoints : moleDefaults.missionPoints,
     missionGoal: typeof savedMoles.missionGoal === 'number' ? savedMoles.missionGoal : moleDefaults.missionGoal,
-    // An old show without Vice FM gets its last game, so the saved order stays valid.
-    accusationBefore: typeof savedMoles.accusationBefore === 'string'
-      ? savedMoles.accusationBefore
-      : Array.isArray(migrated.sequence) && !migrated.sequence.includes(moleDefaults.accusationBefore)
-        ? (migrated.sequence.at(-1) as SegmentId)
-        : moleDefaults.accusationBefore,
+    accusationBefore,
   }
   // Field-level fill: saved shows from before the heist theme have no labels or beats.
   const savedLabels = isRecord(migrated.labels) ? migrated.labels : {}

@@ -991,7 +991,33 @@ export function AdminPage() {
                   <label><span>Gain par contrat (K$)</span><input min="0" max="500" step="0.5" type="number" value={config.moles.contractPoints / 10} onChange={(event) => updateNumber(['moles', 'contractPoints'], event.target.value, 10)} /></label>
                   <label><span>Bonus des trois contrats (K$)</span><input min="0" max="500" step="0.5" type="number" value={config.moles.bonusPoints / 10} onChange={(event) => updateNumber(['moles', 'bonusPoints'], event.target.value, 10)} /></label>
                   <label><span>Secondes perdues par le Blackout</span><input min="1" max="30" type="number" value={config.moles.blackoutSeconds} onChange={(event) => updateNumber(['moles', 'blackoutSeconds'], event.target.value)} /></label>
-                  <label><span>Votes de suspicion après</span><select multiple size={Math.min(6, config.sequence.length)} value={config.moles.voteAfter ?? []} onChange={(event) => updateConfig((draft) => setAtPath(draft, ['moles', 'voteAfter'], [...event.target.selectedOptions].map((option) => option.value)))}>{config.sequence.filter((segment: string) => segment !== 'quiz').map((segment: string) => <option key={segment} value={segment}>{segmentDisplayName(config, segment)}</option>)}</select></label>
+                  <div className="admin-wide-field admin-vote-points">
+                    <span>Votes de suspicion après</span>
+                    <div>
+                      {config.sequence.filter((segment: string) => segment !== 'quiz').map((segment: string) => {
+                        const chosen: string[] = config.moles.voteAfter ?? []
+                        const checked = chosen.includes(segment)
+                        // A vote follows a game played before the accusation. A later game can only be unticked.
+                        const tooLate = config.sequence.indexOf(segment) >= config.sequence.indexOf(config.moles.accusationBefore)
+                        return (
+                          <label className={`admin-switch-field ${tooLate && !checked ? 'is-off' : ''}`} key={segment}>
+                            <span>{segmentDisplayName(config, segment)}</span>
+                            <input
+                              checked={checked}
+                              disabled={tooLate && !checked}
+                              onChange={(event) => updateConfig((draft) => setAtPath(
+                                draft,
+                                ['moles', 'voteAfter'],
+                                // Kept in the order of the show.
+                                config.sequence.filter((candidate: string) => (candidate === segment ? event.target.checked : chosen.includes(candidate))),
+                              ))}
+                              type="checkbox"
+                            />
+                          </label>
+                        )
+                      })}
+                    </div>
+                  </div>
                   <label><span>Durée d’un vote (secondes)</span><input min="10" max="120" type="number" value={config.moles.voteSeconds} onChange={(event) => updateNumber(['moles', 'voteSeconds'], event.target.value)} /></label>
                   <label><span>Gain d’une accusation (K$)</span><input min="0" max="500" step="0.5" type="number" value={config.moles.accusationPoints / 10} onChange={(event) => updateNumber(['moles', 'accusationPoints'], event.target.value, 10)} /></label>
                   <label><span>Gain d’une mission (K$)</span><input min="0" max="500" step="0.5" type="number" value={config.moles.missionPoints / 10} onChange={(event) => updateNumber(['moles', 'missionPoints'], event.target.value, 10)} /></label>

@@ -1308,7 +1308,7 @@ function FinaleAccuseScreen({ state }: { state: RoomState }) {
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0 }}
     >
-      <p className="eyebrow">{crew} a accusé</p>
+      <p className="eyebrow">{reveal.accused ? `${crew} a accusé` : crew}</p>
       {reveal.accused ? (
         <div className="mole-reveal mole-accused">
           <PlayerIdCard
@@ -1321,7 +1321,7 @@ function FinaleAccuseScreen({ state }: { state: RoomState }) {
           <div className="mole-facts"><h1>{reveal.accused.nickname}</h1></div>
         </div>
       ) : (
-        <h1 className="mole-nobody">Personne n’a été arrêté.</h1>
+        <h1 className="mole-nobody">Personne n’est accusé.</h1>
       )}
     </motion.section>
   )
@@ -1346,7 +1346,7 @@ function FinaleMoleScreen({ state }: { state: RoomState }) {
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0 }}
     >
-      <p className="eyebrow">
+      <p className="eyebrow mole-verdict">
         {VERDICT_LINES[reveal.verdict]}{accused ? ` ${accused.nickname} ${reveal.verdict === 'right' ? 'était la taupe' : 'n’était pas la taupe'}.` : ''}
       </p>
       <div className="mole-reveal">
@@ -1370,7 +1370,7 @@ function FinaleMoleScreen({ state }: { state: RoomState }) {
           </ul>
           <p>Blackout : {reveal.blackoutUsed ? 'utilisé' : 'pas utilisé'}</p>
           {reveal.votes.length > 0 && (
-            <p>Nommé par {reveal.votes.map((count) => `${count}`).join(' puis ')} coéquipier{reveal.votes.some((count) => count > 1) ? 's' : ''} aux votes.</p>
+            <p>Votes de suspicion : {reveal.votes.map((count) => `${count}`).join(' puis ')} voix contre.</p>
           )}
           {reveal.mission && (
             <p>Mission : {reveal.mission.done ? 'réussie' : `ratée (${reveal.mission.progress}/${reveal.mission.goal})`}.</p>
@@ -1378,7 +1378,7 @@ function FinaleMoleScreen({ state }: { state: RoomState }) {
           <p className="mole-moved">
             {reveal.moved > 0
               ? `${formatMoney(reveal.moved)} passent chez ${crew(reveal.realCrew)}${reveal.bonus ? ' (bonus compris)' : ''}`
-              : 'Aucun contrat n’a changé de main.'}
+              : 'Aucun contrat rempli.'}
           </p>
         </div>
       </div>
@@ -1395,6 +1395,8 @@ function FinaleBillScreen({ state }: { state: RoomState }) {
     ['accusation', 'Accusation'],
     ['mission', 'Mission'],
   ]
+  // Two moles can move the same amount in opposite ways. The reveals said so, so the line stays, at zero.
+  const contractsMoved = state.finale.moleReveals.some((reveal) => reveal.moved > 0)
   return (
     <motion.section
       className="screen-content finale-bill-screen"
@@ -1407,8 +1409,8 @@ function FinaleBillScreen({ state }: { state: RoomState }) {
         {(['pink', 'cyan'] as const).map((team) => (
           <div className={`bill-crew bill-${team}`} key={team}>
             <h2>{crewWord(state, true)} {state.settings.teams[team].name}</h2>
-            {lines.filter(([key]) => bill[team][key] !== 0).map(([key, label]) => (
-              <p key={key}>{label} <b>{formatMoney(bill[team][key], { sign: true })}</b></p>
+            {lines.filter(([key]) => bill[team][key] !== 0 || (key === 'contracts' && contractsMoved)).map(([key, label]) => (
+              <p key={key}>{label} <b>{bill[team][key] === 0 ? '$0' : formatMoney(bill[team][key], { sign: true })}</b></p>
             ))}
             <p className="bill-net">Net <b>{bill[team].net === 0 ? '$0' : formatMoney(bill[team].net, { sign: true })}</b></p>
           </div>
@@ -1446,7 +1448,7 @@ function StepScreen({ state }: { state: RoomState }) {
           <h1>{accusation ? 'Qui est la taupe de ton crew ?' : 'Qui se comporte bizarrement ?'}</h1>
           {accusation && (
             <p className="step-note">
-              Bonne accusation : {formatMoney(accusationPoints)} pour ton crew. Mauvaise : {formatMoney(accusationPoints)} pour l’autre.
+              Bonne accusation : {formatMoney(accusationPoints)} pour ton crew. Mauvaise : {formatMoney(accusationPoints)} pour l’autre. Égalité : personne n’est arrêté.
             </p>
           )}
           <div className="step-crews">
@@ -1458,15 +1460,20 @@ function StepScreen({ state }: { state: RoomState }) {
                 ) : (
                   <p className="step-none">Aucune preuve pour l’instant.</p>
                 )}
-                {step.phase === 'vote' && <p className="step-voted">{step.voted[team].count} / {step.voted[team].of} ont voté</p>}
+                <p aria-hidden={step.phase !== 'vote'} className={`step-voted ${step.phase === 'vote' ? '' : 'is-waiting'}`}>
+                  {step.voted[team].count} / {step.voted[team].of} ont voté
+                </p>
               </div>
             ))}
           </div>
-          {step.phase === 'vote' && (
-            <div className="step-clock" style={{ '--progress': progress } as CSSProperties}>
-              <strong>{seconds}</strong>
-            </div>
-          )}
+          {/* The clock keeps its place while the evidence is read, so nothing moves when the vote opens. */}
+          <div
+            aria-hidden={step.phase !== 'vote'}
+            className={`step-clock ${step.phase === 'vote' ? '' : 'is-waiting'}`}
+            style={{ '--progress': progress } as CSSProperties}
+          >
+            <strong>{step.phase === 'vote' ? seconds : ''}</strong>
+          </div>
         </>
       )}
     </motion.section>

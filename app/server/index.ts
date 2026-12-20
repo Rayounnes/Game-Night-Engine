@@ -4506,9 +4506,10 @@ function resetSteps() {
 }
 
 function votedCounts(): NonNullable<RoomState['step']>['voted'] {
+  // A player who voted and then lost their connection still counts, so the count never exceeds the total.
   const count = (team: CrewId) => ({
     count: state.players.filter((player) => player.team === team && stepBallots.has(player.id)).length,
-    of: state.players.filter((player) => player.team === team && player.connected).length,
+    of: state.players.filter((player) => player.team === team && (player.connected || stepBallots.has(player.id))).length,
   })
   return { pink: count('pink'), cyan: count('cyan') }
 }

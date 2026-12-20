@@ -161,7 +161,8 @@ export function HostPage() {
     ['idle', 'pending'].includes(buyIn.status) &&
     theSwitch.status === 'idle' &&
     viceFm.status === 'idle'
-  const canStart = connectedPlayers > 0 && buzzer.status === 'idle'
+  // A vote or the accusation between two games comes first: the server refuses a game start until it is done.
+  const canStart = connectedPlayers > 0 && buzzer.status === 'idle' && state.step === null
   const alibiCanStart = canStart && (['pink', 'cyan'] as const).some(
     (team) => state.players.filter((player) => player.connected && player.team === team).length >= 2,
   )
@@ -204,6 +205,8 @@ export function HostPage() {
       </header>
 
       <section className="host-grid">
+        {/* A new phase starts with the skip question closed. */}
+        <StepPanel key={state.step ? `${state.step.kind}-${state.step.phase}` : 'none'} socket={socket} state={state} />
         <article className="host-panel room-panel">
           <div className="panel-heading">
             <div>
@@ -1322,7 +1325,6 @@ export function HostPage() {
 
           {viceFm.completed && viceFm.status === 'idle' && <p className="host-note">{state.settings.gameNames.fm} terminé.</p>}
         </article>
-        <StepPanel socket={socket} state={state} />
         <MolesPanel state={state} />
         <FinalePanel socket={socket} state={state} />
       </section>
@@ -1399,7 +1401,7 @@ function StepPanel({ socket, state }: { socket: Socket; state: RoomState }) {
         {step.phase !== 'sealed' && confirmSkip && (
           <>
             <button className="danger-button" onClick={() => { setConfirmSkip(false); socket.emit('host:step-skip') }} type="button">Oui, sauter : rien ne sera enregistré</button>
-            <button onClick={() => setConfirmSkip(false)} type="button">Non</button>
+            <button className="secondary-button" onClick={() => setConfirmSkip(false)} type="button">Non, garder l’étape</button>
           </>
         )}
       </div>
@@ -1408,6 +1410,8 @@ function StepPanel({ socket, state }: { socket: Socket; state: RoomState }) {
 }
 
 const cardLabels = { ready: 'prête', armed: 'armée', used: 'utilisée', locked: 'verrouillée' } as const
+const coverLabels = { burned: 'grillée', holds: 'tient toujours', 'wrongly-accused': 'accusation à tort', clear: 'hors de cause' } as const
+const verdictLabels = { right: 'bonne accusation', wrong: 'mauvaise accusation', none: 'pas d’arrestation' } as const
 
 // Whether moles play tonight, or why not. The names and the progress stay hidden until the host
 // presses and holds, so the host can run the show without knowing and a neighbour cannot read it.
@@ -1430,7 +1434,7 @@ function MolesPanel({ state }: { state: RoomState }) {
             {(moles.detail ?? []).map((entry) => (
               <div className="moles-entry" key={entry.playerId}>
                 <strong>{entry.nickname} · sous couverture chez {crewName(entry.hidIn)}, travaille pour {crewName(entry.realCrew)}</strong>
-                <span>Couverture : {entry.cover ?? 'pas encore jugée'}{entry.locked ? ' · pouvoirs verrouillés' : ''}{entry.votesReceived.length > 0 ? ` · nommé ${entry.votesReceived.join(' puis ')} fois` : ''}</span>
+                <span>Couverture : {entry.cover ? coverLabels[entry.cover] : 'pas encore jugée'}{entry.locked ? ' · pouvoirs verrouillés' : ''}{entry.votesReceived.length > 0 ? ` · votes de suspicion : ${entry.votesReceived.join(' puis ')} voix contre` : ''}</span>
                 <ul>
                   {entry.jobs.map((job) => (
                     <li key={job.id}>
@@ -1447,14 +1451,14 @@ function MolesPanel({ state }: { state: RoomState }) {
             ))}
             {(moles.report?.rounds ?? []).map((round, roundIndex) => (
               <div className="moles-entry" key={`round-${roundIndex}`}>
-                <strong>{round.kind === 'vote' ? 'Vote de suspicion' : 'Accusation'} {roundIndex + 1}</strong>
+                <strong>{round.kind === 'vote' ? `Vote de suspicion ${roundIndex + 1}` : 'Bulletins de l’accusation'}</strong>
                 <span>{round.ballots.length > 0 ? round.ballots.map((ballot) => `${ballot.from} → ${ballot.to}`).join(' · ') : 'Aucun bulletin.'}</span>
               </div>
             ))}
             {moles.report?.accusations && (['pink', 'cyan'] as const).map((team) => (
               <div className="moles-entry" key={`accusation-${team}`}>
                 <strong>Accusation de {crewName(team)}</strong>
-                <span>{moles.report!.accusations![team].accused ?? 'personne'} · verdict : {moles.report!.accusations![team].verdict}</span>
+                <span>{moles.report!.accusations![team].accused ?? 'personne'} · {verdictLabels[moles.report!.accusations![team].verdict]}</span>
               </div>
             ))}
             {(moles.report?.missions ?? []).map((mission) => (

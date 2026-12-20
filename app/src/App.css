@@ -5933,5 +5933,25 @@ body {
 .dossier-mission.is-done { border-color: rgba(59, 232, 224, 0.7); }
 .test-step-jumps { display: flex; gap: 6px; margin-bottom: 6px; }
 .test-step-jumps button { flex: 1; min-height: 32px; font: inherit; font-size: 0.8rem; }
-.step-panel { border: 2px solid #ffb347; }
-.step-buttons { display: grid; gap: 8px; }
+/* The step sits at the top of the host console and stays in view while the host scrolls: the next
+   game cannot start until it is done, so the host must not have to look for it. */
+.host-grid > .step-panel { grid-column: 1 / -1; position: sticky; top: 8px; z-index: 15; border: 2px solid #ffb347; background: #1c1424; }
+/* `overflow-x: hidden` turns the page into a scroll box that never scrolls, and nothing can stick in it.
+   `clip` cuts the same overflow without that. */
+.host-page { overflow-x: clip; }
+/* The action that moves the show on takes the row. Skipping is smaller, to the side, and asks twice. */
+.step-buttons { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin-top: 12px; }
+.step-buttons .host-main-action { flex: 1 1 320px; width: auto; margin-top: 0; }
+.step-buttons .danger-button, .step-buttons > button:not(.host-main-action) { flex: 0 0 auto; }
+/* The clock and the counts keep their place while the evidence is read. */
+.step-clock.is-waiting, .step-voted.is-waiting { visibility: hidden; }
+/* `.mole-facts p` would shrink the title: it is the hero of the reveal. */
+.mole-facts .mole-title { font-size: clamp(1.8rem, 3vw, 3.8rem); line-height: 1; }
+.finale-mole-screen .mole-verdict { font-size: clamp(1.4rem, 2.2vw, 2.8rem); }
+/* Admin: the vote points, one tick per game. */
+.admin-vote-points { display: grid; gap: 8px; }
+.admin-vote-points > span { color: #aab7cf; font-size: .72rem; font-weight: 900; letter-spacing: .06em; }
+.admin-vote-points > div { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 22px; }
+.admin-vote-points label.is-off { opacity: .4; }
+/* The names of the winners are read from across the room. */
+.fm-winner-players > div > span:last-child { font-size: clamp(1.05rem, 1.25vw, 1.6rem); }
