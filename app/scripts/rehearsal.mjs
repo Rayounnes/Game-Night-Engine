@@ -1810,8 +1810,9 @@ try {
       if (view.moles.detail !== null) throw new Error(`${label}: the ${name} got the mole detail`)
       if (revealed) continue
       if (view.step && view.step.phase === 'due' && view.step.evidence !== null) throw new Error(`${label}: evidence reached the ${name} before the step showed it`)
-      // The joke tips are public settings and speak of a mole in general: they are not a secret.
-      const serialized = JSON.stringify({ ...view, settings: { ...view.settings, loading: null }, step: view.step ? { ...view.step, evidence: null } : null })
+      // The joke tips are public and speak of a mole in general: they are not a secret. That goes for the list
+      // in the settings and for the tip of the gap, which is drawn at random and may start like an evidence line.
+      const serialized = JSON.stringify({ ...view, loading: null, settings: { ...view.settings, loading: null }, step: view.step ? { ...view.step, evidence: null } : null })
       for (const text of PRIVATE_STRINGS) {
         if (serialized.includes(text)) throw new Error(`${label}: "${text}" reached the ${name}`)
       }
@@ -1841,6 +1842,9 @@ try {
     await resetToLobby(label)
     const current = await acknowledgeOnly(admin, 'admin:get-config')
     const next = structuredClone(current.config)
+    // A raid strikes in gaps drawn at random and holds the next game back for a few seconds. A block that
+    // wants raids switches them on itself; no block gets them from the show another block saved.
+    next.raids = { ...next.raids, enabled: false }
     edit(next)
     const saved = await acknowledge(admin, 'admin:save-config', { config: next, expectedRevision: current.config.revision })
     if (!saved.ok) throw new Error(`Moles config save failed (${label}): ${saved.errors.join(' ')}`)
