@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronRight, Eye, EyeOff, RotateCcw } from 'lucide-react'
 import type { Socket } from 'socket.io-client'
-import type { RoomState, SegmentId } from '../types'
+import type { RoomState, SegmentId, TestSegmentId } from '../types'
 
 type TestAction = {
   disabled?: boolean
@@ -18,8 +18,8 @@ type TestControlDockProps = {
 
 export function TestControlDock({ socket, state }: TestControlDockProps) {
   const [collapsed, setCollapsed] = useState(false)
-  const [selectedSegment, setSelectedSegment] = useState<SegmentId>(
-    state.showFlow.currentSegment,
+  const [selectedSegment, setSelectedSegment] = useState<TestSegmentId>(
+    state.showFlow.finished ? 'finale' : state.showFlow.currentSegment,
   )
   const actions = getTestActions(state)
   const connectedPlayers = state.players.filter((player) => player.connected).length
@@ -78,12 +78,13 @@ export function TestControlDock({ socket, state }: TestControlDockProps) {
         <label htmlFor="test-game-select">Jeu à tester</label>
         <select
           id="test-game-select"
-          onChange={(event) => setSelectedSegment(event.target.value as SegmentId)}
+          onChange={(event) => setSelectedSegment(event.target.value as TestSegmentId)}
           value={selectedSegment}
         >
           {state.settings.sequence.map((segment) => (
             <option key={segment} value={segment}>{segmentLabel(state, segment)}</option>
           ))}
+          <option value="finale">Verdict final</option>
         </select>
         <button onClick={loadGame} type="button">
           Charger ce jeu
@@ -126,6 +127,10 @@ function getTestActions(state: RoomState): TestAction[] {
 
   // The Buy-In payout shows on top of whatever game just ended.
   if (state.buyIn.status === 'payout') return [{ event: 'host:buyin-dismiss', label: 'Fermer le résultat des mises' }]
+  if (state.showFlow.finished) {
+    if (state.finale.status === 'ready') return [{ event: 'host:finale-next', label: 'Révéler le crew gagnant' }]
+    return []
+  }
   if (segment === 'buyin') {
     const game = state.buyIn
     if (game.status === 'idle') return [{ event: 'host:buyin-start', label: 'Démarrer The Buy-In', disabled: !canStart }]
@@ -347,16 +352,17 @@ function getTestActions(state: RoomState): TestAction[] {
     if (game.status === 'round') return [{ event: 'host:fm-reveal', label: 'Révéler la chanson', tone: 'danger' }]
     if (game.status === 'reveal') {
       return game.roundIndex === game.totalRounds - 1
-        ? [{ event: 'host:fm-scoreboard', label: 'Afficher les scores finaux' }]
+        ? [{ event: 'host:fm-scoreboard', label: 'Afficher les scores' }]
         : [{ event: 'host:fm-next', label: 'Piste suivante' }]
     }
-    if (game.status === 'scoreboard') return [{ event: 'host:fm-winner', label: 'Afficher le gagnant' }]
+    if (game.status === 'scoreboard') return [{ event: 'host:fm-finish', label: `Continuer vers ${game.nextGame}` }]
   }
 
   return []
 }
 
 function currentStageLabel(state: RoomState): string {
+  if (state.showFlow.finished) return 'Verdict final'
   return segmentLabel(state, state.showFlow.currentSegment)
 }
 

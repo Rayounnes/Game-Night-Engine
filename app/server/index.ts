@@ -16,6 +16,8 @@ import {
   type EmojiAnswerResult,
   type FocusBuzzResult,
   type EmojiGangTopicId,
+  FINALE_STEPS,
+  type FinaleStep,
   type JoinRequest,
   type JoinResult,
   type MostWantedAnswerResult,
@@ -33,6 +35,7 @@ import {
   type SwitchBagContent,
   type SwitchChoiceResult,
   type StreetScrambleRound,
+  type TestSegmentId,
   type ViceFmAnswerResult,
   type PublicViceFmRound,
   type VicePriceGuessResult,
@@ -61,7 +64,7 @@ import type { ViceFmRoundDefinition } from './viceFmRounds.ts'
 import type { VicePriceRoundDefinition } from './vicePriceRounds.ts'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const distDirectory = join(__dirname, '..', 'dist')
+const distDirectory = process.env.DIST_DIR ?? join(__dirname, '..', 'dist')
 const port = Number(process.env.PORT ?? 4173)
 const simulatorPort = Number(process.env.SIMULATOR_PORT ?? 4174)
 const hostAddress = '127.0.0.1'
@@ -124,6 +127,7 @@ const state: RoomState = {
   showFlow: {
     currentIndex: 0,
     currentSegment: showConfig.sequence[0]!,
+    finished: false,
   },
   players: [],
   buzzer: createEmptyBuzzerState(),
@@ -153,6 +157,7 @@ const state: RoomState = {
   buyIn: createEmptyBuyInState(),
   theSwitch: createEmptyTheSwitchState(),
   viceFm: createEmptyViceFmState(),
+  finale: createEmptyFinaleState(),
   updatedAt: Date.now(),
   serverNow: Date.now(),
 }
@@ -557,7 +562,8 @@ hostIo.on('connection', (socket) => {
   socket.on('host:fm-reveal', revealViceFm)
   socket.on('host:fm-next', nextViceFmRound)
   socket.on('host:fm-scoreboard', showViceFmScoreboard)
-  socket.on('host:fm-winner', showViceFmWinner)
+  socket.on('host:fm-finish', finishViceFm)
+  socket.on('host:finale-next', nextFinaleStep)
 })
 
 function registerPlayerSocket(io: Server) {
@@ -1028,6 +1034,7 @@ function formTeams() {
   state.buyIn = createEmptyBuyInState()
   state.theSwitch = createEmptyTheSwitchState()
   state.viceFm = createEmptyViceFmState()
+  state.finale = createEmptyFinaleState()
   updateState()
 }
 
@@ -1037,12 +1044,18 @@ function resetQuiz() {
 
 function selectTestSegment(value: unknown) {
   if (typeof value !== 'string') return
+  if (value === 'finale') {
+    resetShowState('finale')
+    return
+  }
   const segment = showConfig.sequence.find((candidate) => candidate === value)
   if (!segment) return
   resetShowState(segment)
 }
 
-function resetShowState(segment: SegmentId) {
+function resetShowState(target: TestSegmentId) {
+  const toFinale = target === 'finale'
+  const segment: SegmentId = toFinale ? showConfig.sequence.at(-1)! : target
   clearQuizTimer()
   clearEmojiGangTimer()
   clearStreetScrambleTimer()
@@ -1074,7 +1087,7 @@ function resetShowState(segment: SegmentId) {
   currentViceFmAnswers.clear()
   playerQuizStats.clear()
 
-  const testingGame = segment !== 'quiz'
+  const testingGame = segment !== 'quiz' || toFinale
   state.players.forEach((player, index) => {
     player.quizScore = 0
     player.teamScore = 0
@@ -1089,6 +1102,7 @@ function resetShowState(segment: SegmentId) {
   state.showFlow = {
     currentIndex: Math.max(0, segmentIndex),
     currentSegment: segment,
+    finished: toFinale,
   }
   state.quiz = {
     status: testingGame ? 'teams' : 'idle',
@@ -1117,6 +1131,8 @@ function resetShowState(segment: SegmentId) {
   state.buyIn = createEmptyBuyInState()
   state.theSwitch = createEmptyTheSwitchState()
   state.viceFm = createEmptyViceFmState()
+  state.finale = toFinale ? createFinaleState('ready') : createEmptyFinaleState()
+  if (toFinale) state.showView = 'teams'
   updateState()
   emitTheHeistSecret()
   emitTheSwitchBag()
@@ -1387,6 +1403,7 @@ function acceptedAnswerSet(answers: string[], ...canonicalAnswers: string[]): Se
 function canStartSegment(segmentId: SegmentId): boolean {
   return state.buzzer.status === 'idle' &&
     state.buyIn.status !== 'payout' &&
+    !state.showFlow.finished &&
     state.showFlow.currentSegment === segmentId
 }
 
@@ -1410,10 +1427,17 @@ function advanceShowFlow(completedSegment: SegmentId) {
   if (completedSegment === buyInTarget) settleBuyIn()
   const nextIndex = state.showFlow.currentIndex + 1
   const nextSegment = showConfig.sequence[nextIndex]
-  if (!nextSegment) return
+  if (!nextSegment) {
+    // The last segment is done: the show moves on to the final verdict.
+    state.showFlow = { ...state.showFlow, finished: true }
+    state.finale = createFinaleState('ready')
+    state.showView = 'teams'
+    return
+  }
   state.showFlow = {
     currentIndex: nextIndex,
     currentSegment: nextSegment,
+    finished: false,
   }
   const emojiTopic = emojiTopicForSegment(nextSegment)
   if (emojiTopic) {
@@ -1437,7 +1461,7 @@ function emojiTopicForSegment(segmentId: SegmentId): EmojiGangTopicId | null {
 function nextSegmentLabel(segmentId: SegmentId): string {
   const index = showConfig.sequence.indexOf(segmentId)
   const next = showConfig.sequence[index + 1]
-  return next ? segmentLabel(next) : 'Fin de la soirée'
+  return next ? segmentLabel(next) : 'le verdict final'
 }
 
 function segmentLabel(segmentId: SegmentId): string {
@@ -3730,6 +3754,7 @@ function createEmptyViceFmState(completed = false): RoomState['viceFm'] {
     status: 'idle',
     runId: null,
     completed,
+    nextGame: nextSegmentLabel('fm'),
     roundIndex: 0,
     totalRounds: viceFmRounds.length,
     round: null,
@@ -3740,8 +3765,37 @@ function createEmptyViceFmState(completed = false): RoomState['viceFm'] {
     revealedArtist: null,
     revealAudioUrl: null,
     results: [],
-    winnerTeam: null,
   }
+}
+
+function createFinaleState(status: 'idle' | FinaleStep, winnerTeam: RoomState['finale']['winnerTeam'] = null): RoomState['finale'] {
+  return { status, steps: [...FINALE_STEPS], winnerTeam }
+}
+
+function createEmptyFinaleState(): RoomState['finale'] {
+  return createFinaleState('idle')
+}
+
+// Each finale step runs when the host moves to it. Later steps get a handler here.
+const finaleStepHandlers: Record<FinaleStep, () => void> = {
+  ready: () => {},
+  winner: () => {
+    const viceScore = getTeamScoreById('pink')
+    const cityScore = getTeamScoreById('cyan')
+    state.finale.winnerTeam = viceScore === cityScore
+      ? 'tie'
+      : viceScore > cityScore ? 'pink' : 'cyan'
+  },
+}
+
+function nextFinaleStep() {
+  if (!state.showFlow.finished || state.buyIn.status === 'payout') return
+  const index = state.finale.steps.indexOf(state.finale.status as FinaleStep)
+  const next = state.finale.steps[index + 1]
+  if (index < 0 || !next) return
+  state.finale.status = next
+  finaleStepHandlers[next]()
+  updateState()
 }
 
 function startViceFm() {
@@ -3787,7 +3841,6 @@ function openViceFmRound(index: number) {
     revealedArtist: null,
     revealAudioUrl: null,
     results: [],
-    winnerTeam: null,
   }
   updateState()
   viceFmTimer = setTimeout(revealViceFm, viceFmDurationMs)
@@ -3899,17 +3952,11 @@ function showViceFmScoreboard() {
   updateState()
 }
 
-function showViceFmWinner() {
+function finishViceFm() {
   if (state.viceFm.status !== 'scoreboard') return
-  // Completing the last game settles any Buy-In bet before the winner is computed.
   advanceShowFlow('fm')
-  const viceScore = getTeamScoreById('pink')
-  const cityScore = getTeamScoreById('cyan')
-  state.viceFm.status = 'winner'
-  state.viceFm.completed = true
-  state.viceFm.winnerTeam = viceScore === cityScore
-    ? 'tie'
-    : viceScore > cityScore ? 'pink' : 'cyan'
+  state.viceFm = createEmptyViceFmState(true)
+  state.showView = 'teams'
   updateState()
 }
 
@@ -4092,6 +4139,8 @@ function isTrustedAdminSocket(socket: Socket): boolean {
 
 function canEditShowConfiguration(): boolean {
   return state.buzzer.status === 'idle' &&
+    state.finale.status === 'idle' &&
+    !state.showFlow.finished &&
     state.showFlow.currentIndex === 0 &&
     state.quiz.status === 'idle' &&
     state.emojiGang.status === 'idle' &&
@@ -4162,6 +4211,7 @@ function applyShowConfig(nextConfig: ShowConfig) {
   state.showFlow = {
     currentIndex: 0,
     currentSegment: showConfig.sequence[0]!,
+    finished: false,
   }
   state.quiz = {
     status: 'idle',
@@ -4190,6 +4240,7 @@ function applyShowConfig(nextConfig: ShowConfig) {
   state.buyIn = createEmptyBuyInState()
   state.theSwitch = createEmptyTheSwitchState()
   state.viceFm = createEmptyViceFmState()
+  state.finale = createEmptyFinaleState()
 }
 
 function updateState(patch: Partial<RoomState> = {}) {

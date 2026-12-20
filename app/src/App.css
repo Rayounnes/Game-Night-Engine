@@ -1521,6 +1521,12 @@
 .fm-winner-players { display: flex; justify-content: center; gap: 16px; margin-top: 26px; }
 .fm-winner-players > div { display: grid; justify-items: center; gap: 6px; font-weight: 900; }
 .fm-winner-phone > svg { color: var(--gold); filter: drop-shadow(0 0 16px rgba(255,179,71,.45)); }
+.finale-ready-screen h1 { margin: 12px 0 28px; }
+.finale-crews { display: flex; align-items: center; justify-content: center; gap: 36px; margin-bottom: 26px; }
+.finale-crews strong { font-size: clamp(1.8rem, 4vw, 4rem); font-weight: 1000; letter-spacing: .06em; }
+.finale-crews strong.team-pink { color: var(--vice-pink, #f529b8); }
+.finale-crews strong.team-cyan { color: var(--vice-aqua, #16f1d2); }
+.finale-crews i { color: var(--gold); font-style: normal; font-size: 2rem; font-weight: 1000; }
 
 /* Bar ou pas Bar */
 .bar-transition-screen { overflow: hidden; background: radial-gradient(circle at 35% 45%, rgba(255,92,122,.3), transparent 34%), linear-gradient(145deg, rgba(8,20,43,.5), rgba(47,7,44,.88)); }

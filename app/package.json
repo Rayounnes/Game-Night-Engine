@@ -9,7 +9,7 @@
     "lint": "oxlint src server scripts",
     "verify-safes": "node --import tsx scripts/verify-safes.mjs",
     "check-migration": "node --import tsx scripts/check-migration.mjs",
-    "rehearsal": "npm run build && npm run verify-safes && npm run check-migration && node scripts/rehearsal.mjs",
+    "rehearsal": "tsc -b && vite build --outDir /tmp/vice-city-rehearsal-dist --emptyOutDir && npm run verify-safes && npm run check-migration && node scripts/rehearsal.mjs",
     "start": "tsx server/index.ts",
     "serve": "npm run build && npm start"
   },

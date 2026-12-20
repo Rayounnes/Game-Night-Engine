@@ -873,8 +873,9 @@ function PlayerExperience({
     return <ViceFmScoreboardPhone connected={connected} player={player} state={state} />
   }
 
-  if (fm.status === 'winner') {
-    return <ViceFmWinnerPhone connected={connected} player={player} state={state} />
+  if (state.finale.status === 'ready') return <LookAtTv />
+  if (state.finale.status === 'winner') {
+    return <FinaleWinnerPhone connected={connected} player={player} state={state} />
   }
 
   if (focus.status === 'transition') {
@@ -1874,7 +1875,7 @@ function ViceFmScoreboardPhone({
   )
 }
 
-function ViceFmWinnerPhone({
+function FinaleWinnerPhone({
   connected,
   player,
   state,
@@ -1883,9 +1884,9 @@ function ViceFmWinnerPhone({
   player: Player
   state: RoomState
 }) {
-  const fm = state.viceFm
+  const finale = state.finale
   const teamScore = getTeamScore(state.players, player)
-  const winner = fm.winnerTeam === 'tie' || fm.winnerTeam === player.team
+  const winner = finale.winnerTeam === 'tie' || finale.winnerTeam === player.team
   return (
     <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
       <MiamiBackdrop />
@@ -1896,7 +1897,7 @@ function ViceFmWinnerPhone({
         <h1>{winner ? 'VICTOIRE' : 'BIEN JOUÉ'}</h1>
         <strong className="result-score">{teamScore} POINTS</strong>
         <p className="waiting-message">
-          {fm.winnerTeam === 'tie' ? 'Égalité parfaite.' : winner ? 'La ville est à vous.' : 'À la prochaine partie.'}
+          {finale.winnerTeam === 'tie' ? 'Égalité parfaite.' : winner ? 'La ville est à vous.' : 'À la prochaine partie.'}
         </p>
       </motion.section>
     </main>

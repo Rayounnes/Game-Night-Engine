@@ -630,7 +630,7 @@ export function validateShowConfig(value: unknown): string[] {
     const sequence = value.sequence
     if (sequence.length < 2) errors.push('sequence doit contenir au moins deux segments.')
     if (sequence[0] !== 'quiz') errors.push('Vice Quiz doit rester le premier segment.')
-    if (sequence.at(-1) !== 'fm') errors.push('Vice FM doit rester le dernier segment.')
+    if (sequence.at(-1) === 'buyin') errors.push('The Buy-In ne peut pas être le dernier segment : il faut un jeu sur lequel miser.')
     const unknown = sequence.filter((segment) => !SEGMENT_IDS.includes(segment as SegmentId))
     if (unknown.length > 0) errors.push(`Segments inconnus : ${unknown.join(', ')}.`)
     if (new Set(sequence).size !== sequence.length) errors.push('Chaque segment ne peut apparaître qu’une fois.')

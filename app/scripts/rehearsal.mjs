@@ -18,6 +18,8 @@ const child = spawn('npm', ['start'], {
     PORT: String(port),
     SIMULATOR_PORT: String(simulatorPort),
     SHOW_CONFIG_DATA_DIR: configDataDirectory,
+    // The rehearsal never touches the dist folder a live server may be serving.
+    DIST_DIR: process.env.REHEARSAL_DIST ?? '/tmp/vice-city-rehearsal-dist',
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 })
@@ -374,9 +376,28 @@ try {
   }
   host.emit('host:test-select-segment', 'unknown-game')
   await sleep(50)
-  if (state.showFlow.currentSegment !== 'fm') {
+  if (state.showFlow.currentSegment !== state.settings.sequence.at(-1) || state.showFlow.finished) {
     throw new Error('Test picker accepted an unknown game')
   }
+  host.emit('host:test-select-segment', 'finale')
+  await waitFor(
+    () => state.showFlow.finished && state.finale.status === 'ready' && state.quiz.status === 'teams',
+    'test picker loads the final verdict',
+  )
+  if (!state.players.every((player) => player.team) || state.finale.winnerTeam !== null) {
+    throw new Error('Test picker did not prepare the final verdict')
+  }
+  host.emit('host:fm-start')
+  host.emit('host:quiz-start')
+  await sleep(100)
+  if (state.viceFm.status !== 'idle' || state.quiz.status !== 'teams') {
+    throw new Error('A game started after the show was finished')
+  }
+  host.emit('host:finale-next')
+  await waitFor(() => state.finale.status === 'winner' && state.finale.winnerTeam === 'tie', 'picker final verdict reveal')
+  host.emit('host:finale-next')
+  await sleep(50)
+  if (state.finale.status !== 'winner') throw new Error('The finale moved past its last step')
   host.emit('host:test-select-segment', 'quiz')
   await waitFor(
     () => state.showFlow.currentSegment === 'quiz' &&
@@ -1190,13 +1211,34 @@ try {
     host.emit(roundIndex === 9 ? 'host:fm-scoreboard' : 'host:fm-next')
   }
   await waitFor(() => state.viceFm.status === 'scoreboard', 'fm scoreboard')
-  host.emit('host:fm-winner')
-  await waitFor(
-    () => state.viceFm.status === 'winner' && state.viceFm.completed,
-    'fm winner',
-  )
-  if (!state.viceFm.winnerTeam) throw new Error('Vice FM winner missing')
-  passed('Vice FM double-points finale')
+  host.emit('host:fm-finish')
+  await waitFor(() => state.viceFm.status === 'idle' && state.viceFm.completed, 'fm finish')
+  if ('winnerTeam' in state.viceFm) throw new Error('Vice FM still carries a winner')
+  if (!state.showFlow.finished || state.finale.status !== 'ready' || state.finale.winnerTeam !== null) {
+    throw new Error('The finale did not become ready after the last segment')
+  }
+  if (screenState.finale.status !== 'ready' || screenState.finale.winnerTeam !== null) {
+    throw new Error('The ready finale did not reach the TV')
+  }
+  for (const event of ['host:fm-start', 'host:street-start', 'host:quiz-start', 'host:buyin-start']) host.emit(event)
+  await sleep(150)
+  if (state.viceFm.status !== 'idle' || state.streetScramble.status !== 'idle' || state.quiz.status !== 'teams' || state.buyIn.status !== 'idle') {
+    throw new Error('A game started after the show was finished')
+  }
+  const lockedConfig = await acknowledge(admin, 'admin:save-config', {
+    config: loadedConfig.config,
+    expectedRevision: state.settings.revision,
+  })
+  if (lockedConfig.ok) throw new Error('The admin could edit the show during the finale')
+  const expectedWinner = crewScore('pink') === crewScore('cyan')
+    ? 'tie'
+    : crewScore('pink') > crewScore('cyan') ? 'pink' : 'cyan'
+  host.emit('host:finale-next')
+  await waitFor(() => state.finale.status === 'winner', 'finale winner')
+  if (state.finale.winnerTeam !== expectedWinner || screenState.finale.winnerTeam !== expectedWinner) {
+    throw new Error('The finale winner is wrong')
+  }
+  passed('Vice FM finishes without a winner step; the finale reveals the winner')
 
   // Buy-In on the last game: bets settle before Vice FM computes its winner.
   host.emit('host:quiz-reset')
@@ -1206,6 +1248,15 @@ try {
   )
   const shortShow = await acknowledgeOnly(admin, 'admin:get-config')
   const shortConfig = structuredClone(shortShow.config)
+  const buyinLast = structuredClone(shortConfig)
+  buyinLast.sequence = ['quiz', 'fm', 'buyin']
+  const refusedLast = await acknowledge(admin, 'admin:save-config', {
+    config: buyinLast,
+    expectedRevision: shortShow.config.revision,
+  })
+  if (refusedLast.ok || !refusedLast.errors.some((message) => message.includes('Buy-In'))) {
+    throw new Error('A show ending on The Buy-In was accepted')
+  }
   shortConfig.sequence = ['quiz', 'buyin', 'fm']
   shortConfig.games.buyin.step = 50
   shortConfig.games.buyin.maxBet = 100
@@ -1253,13 +1304,20 @@ try {
   }
   await waitFor(() => state.viceFm.status === 'scoreboard', 'final fm scoreboard')
   if (crewScore('pink') !== 200 || crewScore('cyan') !== 200) throw new Error('Final scenario setup is not a tie before the payout')
-  host.emit('host:fm-winner')
-  await waitFor(() => state.viceFm.status === 'winner' && state.buyIn.status === 'payout', 'final fm winner and payout')
-  if (crewScore('pink') !== 300 || crewScore('cyan') !== 200 || state.viceFm.winnerTeam !== 'pink') {
-    throw new Error('Vice FM computed its winner before the Buy-In was settled')
+  host.emit('host:fm-finish')
+  await waitFor(() => state.finale.status === 'ready' && state.buyIn.status === 'payout', 'final fm finish and payout')
+  if (crewScore('pink') !== 300 || crewScore('cyan') !== 200 || state.finale.winnerTeam !== null) {
+    throw new Error('The Buy-In was not settled before the finale')
   }
   if (state.buyIn.payout.pink.delta !== 100 || state.buyIn.payout.cyan.delta !== 0) throw new Error('Final Buy-In payout is wrong')
-  passed('Buy-In on Vice FM settles before the winner is computed')
+  host.emit('host:finale-next')
+  await sleep(100)
+  if (state.finale.status !== 'ready') throw new Error('The finale moved on while the Buy-In payout was showing')
+  host.emit('host:buyin-dismiss')
+  await waitFor(() => state.buyIn.status === 'idle', 'final buyin dismiss')
+  host.emit('host:finale-next')
+  await waitFor(() => state.finale.status === 'winner' && state.finale.winnerTeam === 'pink', 'final winner after the payout')
+  passed('Buy-In on the last game is paid before the finale winner is computed')
 
   console.log('\nPASS: complete show rehearsal')
 } finally {

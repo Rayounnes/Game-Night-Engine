@@ -82,7 +82,6 @@ export type ViceFmStatus =
   | 'round'
   | 'reveal'
   | 'scoreboard'
-  | 'winner'
 export type BarOuPasBarStatus = 'idle' | 'transition' | 'round' | 'reveal' | 'scoreboard'
 export type FocusStatus = 'idle' | 'transition' | 'round' | 'buzzed' | 'reveal' | 'scoreboard'
 export const VICE_PRICE_ICONS = [
@@ -418,6 +417,7 @@ export type ViceFmState = {
   status: ViceFmStatus
   runId: string | null
   completed: boolean
+  nextGame: string
   roundIndex: number
   totalRounds: number
   round: PublicViceFmRound | null
@@ -428,7 +428,6 @@ export type ViceFmState = {
   revealedArtist: string | null
   revealAudioUrl: string | null
   results: ViceFmResult[]
-  winnerTeam: Exclude<TeamId, null> | 'tie' | null
 }
 
 export type BarChoice = 'bar' | 'pas-bar'
@@ -547,7 +546,21 @@ export type PublicShowSettings = {
 export type ShowFlowState = {
   currentIndex: number
   currentSegment: SegmentId
+  // True once the last segment is done. The show then moves to the finale.
+  finished: boolean
 }
+
+// Steps of the final verdict, in order. Adding a step means adding an id here.
+export const FINALE_STEPS = ['ready', 'winner'] as const
+export type FinaleStep = (typeof FINALE_STEPS)[number]
+
+export type FinaleState = {
+  status: 'idle' | FinaleStep
+  steps: FinaleStep[]
+  winnerTeam: CrewId | 'tie' | null
+}
+
+export type TestSegmentId = SegmentId | 'finale'
 
 export type RoomState = {
   roomCode: string
@@ -572,6 +585,7 @@ export type RoomState = {
   buyIn: BuyInState
   theSwitch: TheSwitchState
   viceFm: ViceFmState
+  finale: FinaleState
   updatedAt: number
   serverNow: number
 }

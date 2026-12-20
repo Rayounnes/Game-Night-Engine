@@ -1,5 +1,6 @@
+import type { Socket } from 'socket.io-client'
 import { PlayerAvatar } from '../components/PlayerAvatar'
-import type { RoomState } from '../types'
+import type { FinaleStep, RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
 
@@ -1283,29 +1284,65 @@ export function HostPage() {
 
           {viceFm.status === 'scoreboard' && (
             <>
-              <p className="host-note">Les scores finaux sont affichés.</p>
-              <button className="primary-button host-main-action" onClick={() => socket.emit('host:fm-winner')} type="button">
-                Révéler l'équipe gagnante
+              <p className="host-note">Les scores sont affichés.</p>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:fm-finish')} type="button">
+                Continuer vers {viceFm.nextGame}
               </button>
             </>
           )}
 
-          {viceFm.status === 'winner' && (
-            <p className="host-note">
-              {viceFm.winnerTeam === 'tie'
-                ? 'Égalité finale.'
-                : `Équipe ${viceFm.winnerTeam === 'pink'
-                  ? state.settings.teams.pink.name
-                  : state.settings.teams.cyan.name} gagne la soirée.`}
-            </p>
-          )}
+          {viceFm.completed && viceFm.status === 'idle' && <p className="host-note">{state.settings.gameNames.fm} terminé.</p>}
         </article>
+        <FinalePanel socket={socket} state={state} />
       </section>
     </main>
   )
 }
 
+const finaleStepLabels: Record<FinaleStep, string> = {
+  ready: 'Verdict prêt',
+  winner: 'Révéler le crew gagnant',
+}
+
+function FinalePanel({ socket, state }: { socket: Socket; state: RoomState }) {
+  const finale = state.finale
+  const index = finale.steps.indexOf(finale.status as FinaleStep)
+  const next = index >= 0 ? finale.steps[index + 1] : undefined
+  const payoutOpen = state.buyIn.status === 'payout'
+  const winnerName = finale.winnerTeam && finale.winnerTeam !== 'tie'
+    ? state.settings.teams[finale.winnerTeam].name
+    : null
+  return (
+    <article className="host-panel finale-control-panel">
+      <div className="panel-title-row">
+        <h2>Verdict final</h2>
+        <span>{finale.status === 'idle' ? 'En attente' : finaleStepLabels[finale.status]}</span>
+      </div>
+      {finale.status === 'idle' && <p className="host-note">Disponible après le dernier jeu.</p>}
+      {payoutOpen && finale.status !== 'idle' && <p className="host-note">Ferme d’abord le résultat des mises.</p>}
+      {next && (
+        <button
+          className="primary-button host-main-action"
+          disabled={payoutOpen}
+          onClick={() => socket.emit('host:finale-next')}
+          type="button"
+        >
+          {finaleStepLabels[next]}
+        </button>
+      )}
+      {finale.status === 'winner' && (
+        <p className="host-note">
+          {finale.winnerTeam === 'tie' ? 'Égalité finale.' : `Équipe ${winnerName} gagne la soirée.`}
+        </p>
+      )}
+    </article>
+  )
+}
+
 function showLabel(state: RoomState): string {
+  if (state.finale.status !== 'idle' && state.buyIn.status !== 'payout') {
+    return `Verdict final · ${finaleStepLabels[state.finale.status]}`
+  }
   if (state.buyIn.status === 'betting' || state.buyIn.status === 'sealed' || state.buyIn.status === 'payout') {
     return `${state.settings.gameNames.buyin} · ${buyInLabel(state.buyIn.status)}`
   }
@@ -1382,8 +1419,7 @@ function viceFmLabel(status: string): string {
     case 'transition': return 'Jingle'
     case 'round': return 'Piste active'
     case 'reveal': return 'Réponse affichée'
-    case 'scoreboard': return 'Scores finaux'
-    case 'winner': return 'Gagnants'
+    case 'scoreboard': return 'Scores'
     default: return status
   }
 }

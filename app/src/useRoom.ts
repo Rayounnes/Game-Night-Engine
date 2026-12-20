@@ -65,6 +65,7 @@ const emptyState: RoomState = {
   showFlow: {
     currentIndex: 0,
     currentSegment: 'quiz',
+    finished: false,
   },
   players: [],
   buzzer: {
@@ -301,6 +302,7 @@ const emptyState: RoomState = {
     status: 'idle',
     runId: null,
     completed: false,
+    nextGame: 'le verdict final',
     roundIndex: 0,
     totalRounds: 10,
     round: null,
@@ -311,6 +313,10 @@ const emptyState: RoomState = {
     revealedArtist: null,
     revealAudioUrl: null,
     results: [],
+  },
+  finale: {
+    status: 'idle',
+    steps: ['ready', 'winner'],
     winnerTeam: null,
   },
   updatedAt: 0,

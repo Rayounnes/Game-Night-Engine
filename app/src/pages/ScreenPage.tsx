@@ -17,7 +17,7 @@ const optionLetters = ['A', 'B', 'C', 'D']
 
 function activeScreenTheme(state: RoomState) {
   if (state.buyIn.status === 'payout' || state.buyIn.status === 'betting' || state.buyIn.status === 'sealed') return 'buyin'
-  if (state.viceFm.status !== 'idle') return 'fm'
+  if (state.finale.status !== 'idle' || state.viceFm.status !== 'idle') return 'fm'
   if (state.theSwitch.status !== 'idle') return 'switch'
   if (state.safeCracker.status !== 'idle') return 'safe'
   if (state.dyePack.status !== 'idle') return 'dye'
@@ -47,6 +47,10 @@ export function ScreenPage() {
           <BuyInBettingScreen key="buyin-betting" state={state} />
         ) : state.buyIn.status === 'sealed' ? (
           <BuyInSealedScreen key="buyin-sealed" state={state} />
+        ) : state.finale.status === 'ready' ? (
+          <FinaleReadyScreen key="finale-ready" state={state} />
+        ) : state.finale.status === 'winner' ? (
+          <FinaleWinnerScreen key="finale-winner" state={state} />
         ) : state.alibi.status === 'transition' ? (
           <AlibiTransitionScreen key="alibi-transition" state={state} />
         ) : ['setup', 'prep', 'question', 'compare', 'verdict'].includes(state.alibi.status) ? (
@@ -81,8 +85,6 @@ export function ScreenPage() {
           <ViceFmRoundScreen key={`fm-${state.viceFm.round?.id ?? 'round'}`} state={state} />
         ) : state.viceFm.status === 'scoreboard' ? (
           <ViceFmScoreboard key="fm-scoreboard" state={state} />
-        ) : state.viceFm.status === 'winner' ? (
-          <ViceFmWinnerScreen key="fm-winner" state={state} />
         ) : state.focus.status === 'transition' ? (
           <FocusTransitionScreen key="focus-transition" state={state} />
         ) : state.focus.status === 'round' || state.focus.status === 'buzzed' || state.focus.status === 'reveal' ? (
@@ -1072,8 +1074,8 @@ function ViceFmScoreboard({ state }: { state: RoomState }) {
     >
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.fm.toUpperCase()} TERMINÉ</p>
-        <h1>Scores finaux</h1>
-        <p>Le gagnant sera révélé dans un instant.</p>
+        <h1>Scores</h1>
+        <p>Les scores sont conservés.</p>
       </div>
       <div className="teams-grid">
         <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
@@ -1084,8 +1086,28 @@ function ViceFmScoreboard({ state }: { state: RoomState }) {
   )
 }
 
-function ViceFmWinnerScreen({ state }: { state: RoomState }) {
-  const fm = state.viceFm
+function FinaleReadyScreen({ state }: { state: RoomState }) {
+  return (
+    <motion.section
+      className="screen-content fm-winner-screen finale-ready-screen"
+      initial={{ opacity: 0, scale: 0.94 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <p className="eyebrow">{state.settings.event.title}</p>
+      <h1>VERDICT FINAL</h1>
+      <div className="finale-crews">
+        <strong className="team-pink">ÉQUIPE {state.settings.teams.pink.name}</strong>
+        <i>VS</i>
+        <strong className="team-cyan">ÉQUIPE {state.settings.teams.cyan.name}</strong>
+      </div>
+      <p>Qui gagne la ville ?</p>
+    </motion.section>
+  )
+}
+
+function FinaleWinnerScreen({ state }: { state: RoomState }) {
+  const fm = state.finale
   const viceScore = state.players
     .filter((player) => player.team === 'pink')
     .reduce((total, player) => total + player.teamScore, 0)
