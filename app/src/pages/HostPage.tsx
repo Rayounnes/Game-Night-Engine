@@ -207,7 +207,6 @@ export function HostPage() {
       <section className="host-grid">
         {/* A new phase starts with the skip question closed. */}
         <StepPanel key={state.step ? `${state.step.kind}-${state.step.phase}` : 'none'} socket={socket} state={state} />
-        <RaidLauncher socket={socket} state={state} />
         <article className="host-panel room-panel">
           <div className="panel-heading">
             <div>
@@ -1328,6 +1327,8 @@ export function HostPage() {
 
           {viceFm.completed && viceFm.status === 'idle' && <p className="host-note">{state.settings.gameNames.fm} terminé.</p>}
         </article>
+        {/* An extra the host may never use: with the night's other panels, not where the first button of the page is. */}
+        <RaidLauncher socket={socket} state={state} />
         <MolesPanel state={state} />
         <FinalePanel socket={socket} state={state} />
       </section>
@@ -1388,7 +1389,7 @@ function RaidLauncher({ socket, state }: { socket: Socket; state: RoomState }) {
             ? 'Il faut au moins deux joueurs connectés dans un crew.'
             : 'Possible seulement entre deux jeux, quand rien d’autre n’est en cours.'}
       </p>
-      <button className="danger-button host-main-action" disabled={!ready} onClick={() => socket.emit('host:raid-start')} type="button">Lancer une descente</button>
+      <button className="secondary-button host-main-action" disabled={!ready} onClick={() => socket.emit('host:raid-start')} type="button">Lancer une descente</button>
     </article>
   )
 }
