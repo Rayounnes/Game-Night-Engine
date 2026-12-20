@@ -507,6 +507,20 @@ export type SegmentId =
   | 'switch'
   | 'fm'
 
+export type SoundSettings = {
+  enabled: boolean
+  volume: number
+  tickFrom: number
+  ambienceUrl: string | null
+  ambienceVolume: number
+}
+
+// Live TV sound, changed by the host. Starts from the sound settings of the show.
+export type LiveSoundState = {
+  muted: boolean
+  volume: number
+}
+
 export type PublicShowSettings = {
   revision: number
   event: {
@@ -519,6 +533,7 @@ export type PublicShowSettings = {
     cyan: { name: string }
   }
   buzzer: { points: number }
+  sound: SoundSettings
   sequence: SegmentId[]
   gameNames: {
     quiz: string
@@ -590,6 +605,7 @@ export type RoomState = {
   theSwitch: TheSwitchState
   viceFm: ViceFmState
   finale: FinaleState
+  sound: LiveSoundState
   updatedAt: number
   serverNow: number
 }

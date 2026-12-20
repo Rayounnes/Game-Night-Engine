@@ -76,6 +76,17 @@ export const SEGMENT_IDS = [
 
 export type SegmentId = (typeof SEGMENT_IDS)[number]
 
+export type SoundConfig = {
+  enabled: boolean
+  // 0 to 1.
+  volume: number
+  // Seconds left when the countdown starts ticking. 0 turns the tick off.
+  tickFrom: number
+  // A file of the local audio library (/vice-fm/...) looped quietly between games, or null.
+  ambienceUrl: string | null
+  ambienceVolume: number
+}
+
 export type ShowConfig = {
   schemaVersion: 2
   revision: number
@@ -91,6 +102,8 @@ export type ShowConfig = {
   buzzer: {
     points: number
   }
+  // TV sound. enabled/volume are the starting values of the live mute and volume.
+  sound: SoundConfig
   sequence: SegmentId[]
   games: {
     quiz: {
@@ -217,7 +230,7 @@ export type ShowConfig = {
   }
 }
 
-export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' | 'sequence' | 'revision'> & {
+export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' | 'sound' | 'sequence' | 'revision'> & {
   gameNames: {
     quiz: string
     emoji: string
@@ -270,6 +283,13 @@ export const defaultShowConfig: ShowConfig = {
   },
   buzzer: {
     points: 100,
+  },
+  sound: {
+    enabled: true,
+    volume: 0.7,
+    tickFrom: 10,
+    ambienceUrl: null,
+    ambienceVolume: 0.25,
   },
   // The order of the night. Segments left out stay available to add back in the admin.
   sequence: [
@@ -430,6 +450,7 @@ export function getPublicShowSettings(): PublicShowSettings {
     event: structuredClone(currentConfig.event),
     teams: structuredClone(currentConfig.teams),
     buzzer: structuredClone(currentConfig.buzzer),
+    sound: structuredClone(currentConfig.sound),
     sequence: [...currentConfig.sequence],
     gameNames: {
       quiz: currentConfig.games.quiz.name,
@@ -687,6 +708,17 @@ export function validateShowConfig(value: unknown): string[] {
     errors.push('buzzer est obligatoire.')
   } else {
     validateInteger(buzzer.points, 'buzzer.points', 0, 10_000, errors)
+  }
+
+  const sound = isRecord(value.sound) ? value.sound : null
+  if (!sound) {
+    errors.push('sound est obligatoire.')
+  } else {
+    if (typeof sound.enabled !== 'boolean') errors.push('sound.enabled doit être vrai ou faux.')
+    validateUnitNumber(sound.volume, 'sound.volume', errors)
+    validateInteger(sound.tickFrom, 'sound.tickFrom', 0, 30, errors)
+    validateUnitNumber(sound.ambienceVolume, 'sound.ambienceVolume', errors)
+    if (sound.ambienceUrl !== null) validateMediaPath(sound.ambienceUrl, 'sound.ambienceUrl', 'vice-fm', errors)
   }
 
   if (!Array.isArray(value.sequence)) {
@@ -1026,6 +1058,18 @@ function migrateShowConfig(value: unknown): unknown {
   if (!isRecord(value) || !isRecord(value.games)) return value
   const migrated = structuredClone(value)
   if (!isRecord(migrated.buzzer)) migrated.buzzer = structuredClone(defaultShowConfig.buzzer)
+  // Field-level fill: saved shows from before the sound work have no sound block, or a partial one.
+  const soundDefaults = defaultShowConfig.sound
+  const savedSound = isRecord(migrated.sound) ? migrated.sound : {}
+  migrated.sound = {
+    enabled: typeof savedSound.enabled === 'boolean' ? savedSound.enabled : soundDefaults.enabled,
+    volume: typeof savedSound.volume === 'number' ? savedSound.volume : soundDefaults.volume,
+    tickFrom: Number.isInteger(savedSound.tickFrom) ? savedSound.tickFrom : soundDefaults.tickFrom,
+    ambienceUrl: typeof savedSound.ambienceUrl === 'string' ? savedSound.ambienceUrl : soundDefaults.ambienceUrl,
+    ambienceVolume: typeof savedSound.ambienceVolume === 'number'
+      ? savedSound.ambienceVolume
+      : soundDefaults.ambienceVolume,
+  }
   const emoji = isRecord(migrated.games.emoji) ? migrated.games.emoji : null
   const emojiScoring = emoji && isRecord(emoji.scoring) ? emoji.scoring : null
   if (emojiScoring && (!Number.isInteger(emojiScoring.award) || !Number.isInteger(emojiScoring.deduct))) {
@@ -1195,7 +1239,7 @@ function isMediaReferenced(path: string): boolean {
     (round) => round.image === path,
   ) || currentConfig.games.fm.rounds.some(
     (round) => round.audioUrl === path || round.revealAudioUrl === path,
-  )
+  ) || currentConfig.sound.ambienceUrl === path
 }
 
 function ensureDirectories() {
@@ -1293,6 +1337,12 @@ function validateUniquePublicIds(value: unknown, path: string, errors: string[])
     .map((item) => item.publicId)
     .filter((id): id is string => typeof id === 'string')
   if (new Set(ids).size !== ids.length) errors.push(`${path} contient des identifiants publics en double.`)
+}
+
+function validateUnitNumber(value: unknown, path: string, errors: string[]) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+    errors.push(`${path} doit être un nombre entre 0 et 1.`)
+  }
 }
 
 function validateInteger(

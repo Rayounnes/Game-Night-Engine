@@ -205,6 +205,13 @@ export function AdminPage() {
     updateConfig((draft) => setAtPath(draft, path, Math.round(parsed * factor)))
   }
 
+  // A 0 to 100 field stored as a fraction between 0 and 1.
+  function updatePercent(path: string[], value: string) {
+    const parsed = Number(value)
+    if (!Number.isFinite(parsed)) return
+    updateConfig((draft) => setAtPath(draft, path, Math.min(100, Math.max(0, Math.round(parsed))) / 100))
+  }
+
   function moveSegment(index: number, offset: -1 | 1) {
     updateConfig((draft) => {
       const target = index + offset
@@ -938,6 +945,21 @@ export function AdminPage() {
           <label><span>Équipe cyan</span><input value={config.teams.cyan.name} onChange={(event) => updateText(['teams', 'cyan', 'name'], event.target.value)} /></label>
           <label><span>Points du buzzer</span><input min="0" max="10000" type="number" value={config.buzzer.points} onChange={(event) => updateNumber(['buzzer', 'points'], event.target.value)} /></label>
         </div>
+        {config.sound && (
+          <>
+            <div className="admin-section-heading admin-subheading">
+              <div><h2>Son de la télé</h2></div>
+              <p>Le son joue sur le grand écran seulement. L’hôte peut le couper ou le baisser en direct.</p>
+            </div>
+            <div className="admin-fields-grid">
+              <label className="admin-switch-field"><span>Son activé au départ</span><input checked={Boolean(config.sound.enabled)} onChange={(event) => updateConfig((draft) => setAtPath(draft, ['sound', 'enabled'], event.target.checked))} type="checkbox" /></label>
+              <label><span>Volume au départ (%)</span><input min="0" max="100" type="number" value={Math.round(config.sound.volume * 100)} onChange={(event) => updatePercent(['sound', 'volume'], event.target.value)} /></label>
+              <label><span>Tic-tac à partir de (secondes, 0 = aucun)</span><input min="0" max="30" type="number" value={config.sound.tickFrom} onChange={(event) => updateNumber(['sound', 'tickFrom'], event.target.value)} /></label>
+              <label><span>Musique d’ambiance (lobby et entre les jeux)</span><select value={config.sound.ambienceUrl ?? ''} onChange={(event) => updateConfig((draft) => setAtPath(draft, ['sound', 'ambienceUrl'], event.target.value || null))}><option value="">Aucune</option>{media.viceFm.map((path) => <option key={path} value={path}>{mediaLabel(path)}</option>)}</select></label>
+              <label><span>Volume de la musique d’ambiance (%)</span><input min="0" max="100" type="number" value={Math.round(config.sound.ambienceVolume * 100)} onChange={(event) => updatePercent(['sound', 'ambienceVolume'], event.target.value)} /></label>
+            </div>
+          </>
+        )}
       </section>
 
       <section className="admin-section" hidden={activeSection !== 'order'}>

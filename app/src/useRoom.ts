@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { io, type Socket } from 'socket.io-client'
 import type { RoomState } from './types'
 
-const emptyState: RoomState = {
+export const emptyState: RoomState = {
   roomCode: '',
   roomOpen: false,
   showView: 'lobby',
@@ -19,6 +19,7 @@ const emptyState: RoomState = {
       cyan: { name: 'CITY' },
     },
     buzzer: { points: 100 },
+    sound: { enabled: true, volume: 0.7, tickFrom: 10, ambienceUrl: null, ambienceVolume: 0.25 },
     sequence: [
       'quiz',
       'emoji-films',
@@ -321,6 +322,7 @@ const emptyState: RoomState = {
     steps: ['ready', 'winner'],
     winnerTeam: null,
   },
+  sound: { muted: false, volume: 0.7 },
   updatedAt: 0,
   serverNow: 0,
 }

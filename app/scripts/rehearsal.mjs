@@ -216,6 +216,13 @@ try {
     acceptedAnswers: ['test'],
     multiplier: 1,
   })
+  editedConfig.sound = {
+    enabled: false,
+    volume: 0.5,
+    tickFrom: 6,
+    ambienceUrl: uploadedAudio.path,
+    ambienceVolume: 0.3,
+  }
   const streetIndex = editedConfig.sequence.indexOf('street')
   const priceIndex = editedConfig.sequence.indexOf('price')
   ;[editedConfig.sequence[streetIndex], editedConfig.sequence[priceIndex]] = [
@@ -260,6 +267,45 @@ try {
   if (state.settings.sequence.indexOf('price') > state.settings.sequence.indexOf('street')) {
     throw new Error('Admin sequence reorder failed')
   }
+
+  // Sound settings: the config sets the live starting values, the host changes them live,
+  // and bad values are refused at the server.
+  await waitFor(
+    () => state.settings.sound.tickFrom === 6 &&
+      state.settings.sound.ambienceUrl === uploadedAudio.path &&
+      state.settings.sound.ambienceVolume === 0.3 &&
+      state.sound.muted === true &&
+      state.sound.volume === 0.5,
+    'sound settings applied from the config',
+  )
+  host.emit('host:set-sound-muted', 'oui')
+  host.emit('host:set-sound-muted', 1)
+  host.emit('host:set-sound-volume', 1.5)
+  host.emit('host:set-sound-volume', -0.1)
+  host.emit('host:set-sound-volume', '0.3')
+  host.emit('host:set-sound-volume', Number.NaN)
+  await sleep(150)
+  if (state.sound.muted !== true || state.sound.volume !== 0.5) {
+    throw new Error('Invalid live sound values were accepted')
+  }
+  host.emit('host:set-sound-muted', false)
+  host.emit('host:set-sound-volume', 0.35)
+  await waitFor(() => state.sound.muted === false && state.sound.volume === 0.35, 'live sound change')
+  const badSound = structuredClone(savedConfig.config)
+  badSound.sound.volume = 2
+  const refusedSound = await acknowledge(admin, 'admin:save-config', {
+    config: badSound,
+    expectedRevision: savedConfig.config.revision,
+  })
+  if (refusedSound.ok) throw new Error('An out-of-range sound volume was accepted')
+  const badAmbience = structuredClone(savedConfig.config)
+  badAmbience.sound.ambienceUrl = '/vice-fm/does-not-exist.mp3'
+  const refusedAmbience = await acknowledge(admin, 'admin:save-config', {
+    config: badAmbience,
+    expectedRevision: savedConfig.config.revision,
+  })
+  if (refusedAmbience.ok) throw new Error('A missing ambience file was accepted')
+  passed('sound settings: config defaults, live mute and volume, validation')
   const blockedImageDelete = await acknowledge(
     admin,
     'admin:delete-media',

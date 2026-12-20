@@ -8,6 +8,7 @@ const config = getShowConfig()
 const summary = () => ({
   title: config.event.title,
   schemaVersion: config.schemaVersion,
+  sound: config.sound,
   sequence: config.sequence,
   games: ['safe', 'dye', 'alibi', 'buyin'].filter((key) => config.games[key]),
   mini: Object.fromEntries(['emoji', 'street', 'price', 'bar', 'wanted', 'focus', 'safe', 'dye', 'fm']

@@ -103,6 +103,19 @@ withAccepted.games.street.rounds.forEach((round) => { round.acceptedAnswers = [r
 assert(probe('load', withAccepted).title === defaultShowConfig.event.title, 'a config with Street Scramble accepted answers was rejected')
 console.log('✓ old Street Scramble accepted answers still load')
 
+// (b4) Saved files without a sound block, or with half of one, get the sound defaults field by field.
+const withoutSound = structuredClone(defaultShowConfig)
+delete withoutSound.sound
+assert(JSON.stringify(probe('load', withoutSound).sound) === JSON.stringify(defaultShowConfig.sound), 'a file without sound did not get the sound defaults')
+const halfSound = structuredClone(defaultShowConfig)
+halfSound.sound = { volume: 0.2, tickFrom: 4 }
+assert(
+  JSON.stringify(probe('load', halfSound).sound) === JSON.stringify({ ...defaultShowConfig.sound, volume: 0.2, tickFrom: 4 }),
+  'a partial sound block was not filled field by field',
+)
+assert(JSON.stringify(probe('load', version1Config()).sound) === JSON.stringify(defaultShowConfig.sound), 'a version 1 file did not get the sound defaults')
+console.log('✓ saved files without sound settings load with the defaults')
+
 // (c) Backup restore still works, for version 2 and version 1 backups.
 const restored = probe('restore', structuredClone(defaultShowConfig), { LEGACY_CONFIG: JSON.stringify(version1Config()) })
 assert(restored.title === defaultShowConfig.event.title, 'restoring a version 2 backup did not bring back the saved version')

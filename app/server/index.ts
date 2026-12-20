@@ -158,6 +158,7 @@ const state: RoomState = {
   theSwitch: createEmptyTheSwitchState(),
   viceFm: createEmptyViceFmState(),
   finale: createEmptyFinaleState(),
+  sound: { muted: !showConfig.sound.enabled, volume: showConfig.sound.volume },
   updatedAt: Date.now(),
   serverNow: Date.now(),
 }
@@ -428,6 +429,16 @@ hostIo.on('connection', (socket) => {
       state.viceFm.status !== 'idle'
     ) return
     updateState({ roomOpen })
+  })
+
+  // Live TV sound. Values are checked here; anything else is ignored.
+  socket.on('host:set-sound-muted', (muted: unknown) => {
+    if (typeof muted !== 'boolean') return
+    updateState({ sound: { ...state.sound, muted } })
+  })
+  socket.on('host:set-sound-volume', (volume: unknown) => {
+    if (typeof volume !== 'number' || !Number.isFinite(volume) || volume < 0 || volume > 1) return
+    updateState({ sound: { ...state.sound, volume } })
   })
 
   socket.on('host:remove-player', (playerId: unknown) => {
@@ -4285,6 +4296,7 @@ function applyShowConfig(nextConfig: ShowConfig) {
 
   state.roomCode = roomCode
   state.settings = getPublicShowSettings()
+  state.sound = { muted: !showConfig.sound.enabled, volume: showConfig.sound.volume }
   state.showFlow = {
     currentIndex: 0,
     currentSegment: showConfig.sequence[0]!,

@@ -1,5 +1,6 @@
 import type { Socket } from 'socket.io-client'
 import { PlayerAvatar } from '../components/PlayerAvatar'
+import { SoundControl } from '../components/SoundControl'
 import type { FinaleStep, RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
@@ -192,6 +193,7 @@ export function HostPage() {
           <p className="eyebrow">CONSOLE HÔTE</p>
           <h1>{state.settings.event.title}</h1>
         </div>
+        <SoundControl socket={socket} state={state} />
         <div className="host-status">
           <span className={`connection-dot ${connected ? 'is-live' : ''}`} />
           {connected ? 'Connecté' : 'Déconnecté'}

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ChevronRight, Eye, EyeOff, RotateCcw } from 'lucide-react'
 import type { Socket } from 'socket.io-client'
 import type { RoomState, SegmentId, TestSegmentId } from '../types'
+import { SoundControl } from './SoundControl'
 
 type TestAction = {
   disabled?: boolean
@@ -68,6 +69,8 @@ export function TestControlDock({ socket, state }: TestControlDockProps) {
           <EyeOff aria-hidden="true" />
         </button>
       </header>
+
+      <SoundControl compact socket={socket} state={state} />
 
       <div className="test-dock-meta">
         <span>{connectedPlayers} joueur{connectedPlayers === 1 ? '' : 's'} en ligne</span>
