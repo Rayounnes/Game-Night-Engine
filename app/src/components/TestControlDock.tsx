@@ -164,7 +164,7 @@ function getTestActions(state: RoomState): TestAction[] {
         : [{ event: 'host:quiz-next', label: 'Question suivante' }]
     }
     if (quiz.status === 'leaderboard') {
-      return [{ event: 'host:quiz-form-teams', label: 'Former les équipes' }]
+      return [{ event: 'host:quiz-form-teams', label: `Former les ${state.settings.labels.crew}s` }]
     }
     return []
   }
@@ -183,7 +183,7 @@ function getTestActions(state: RoomState): TestAction[] {
       if (state.buzzer.status === 'buzzed') {
         return [
           { event: 'host:emoji-award', label: 'Bonne réponse' },
-          { event: 'host:emoji-deduct', label: 'Retirer des points', tone: 'danger' },
+          { event: 'host:emoji-deduct', label: 'Retirer de l’argent', tone: 'danger' },
           { event: 'host:emoji-retry', label: 'Rouvrir sans pénalité', tone: 'secondary' },
         ]
       }
@@ -197,7 +197,7 @@ function getTestActions(state: RoomState): TestAction[] {
     }
     if (game.status === 'reveal') {
       return game.clueIndex === game.totalClues - 1
-        ? lastRevealAction(mini, 'emoji', game.nextGame, { event: 'host:emoji-scoreboard', label: 'Afficher les scores' })
+        ? lastRevealAction(mini, 'emoji', game.nextGame, { event: 'host:emoji-scoreboard', label: `Afficher le ${state.settings.labels.ledger}` })
         : [{ event: 'host:emoji-next', label: 'Indice suivant' }]
     }
     if (game.status === 'scoreboard') {
@@ -218,7 +218,7 @@ function getTestActions(state: RoomState): TestAction[] {
     }
     if (game.status === 'reveal') {
       return game.roundIndex === game.totalRounds - 1
-        ? lastRevealAction(mini, 'street', game.nextGame, { event: 'host:street-scoreboard', label: 'Afficher les scores' })
+        ? lastRevealAction(mini, 'street', game.nextGame, { event: 'host:street-scoreboard', label: `Afficher le ${state.settings.labels.ledger}` })
         : [{ event: 'host:street-next', label: 'Mot suivant' }]
     }
     if (game.status === 'scoreboard') return [{ event: 'host:street-finish', label: `Continuer vers ${game.nextGame}` }]
@@ -231,7 +231,7 @@ function getTestActions(state: RoomState): TestAction[] {
     if (game.status === 'round') return [{ event: 'host:price-reveal', label: 'Révéler le prix', tone: 'danger' }]
     if (game.status === 'reveal') {
       return game.roundIndex === game.totalRounds - 1
-        ? lastRevealAction(mini, 'price', game.nextGame, { event: 'host:price-scoreboard', label: 'Afficher les scores' })
+        ? lastRevealAction(mini, 'price', game.nextGame, { event: 'host:price-scoreboard', label: `Afficher le ${state.settings.labels.ledger}` })
         : [{ event: 'host:price-next', label: 'Produit suivant' }]
     }
     if (game.status === 'scoreboard') return [{ event: 'host:price-finish', label: `Continuer vers ${game.nextGame}` }]
@@ -244,7 +244,7 @@ function getTestActions(state: RoomState): TestAction[] {
     if (game.status === 'round') return [{ event: 'host:bar-reveal', label: 'Révéler le verdict', tone: 'danger' }]
     if (game.status === 'reveal') {
       return game.roundIndex === game.totalRounds - 1
-        ? lastRevealAction(mini, 'bar', game.nextGame, { event: 'host:bar-scoreboard', label: 'Afficher les scores' })
+        ? lastRevealAction(mini, 'bar', game.nextGame, { event: 'host:bar-scoreboard', label: `Afficher le ${state.settings.labels.ledger}` })
         : [{ event: 'host:bar-next', label: 'Phrase suivante' }]
     }
     if (game.status === 'scoreboard') return [{ event: 'host:bar-finish', label: `Continuer vers ${game.nextGame}` }]
@@ -257,7 +257,7 @@ function getTestActions(state: RoomState): TestAction[] {
     if (game.status === 'round') return [{ event: 'host:wanted-reveal', label: 'Révéler le suspect', tone: 'danger' }]
     if (game.status === 'reveal') {
       return game.roundIndex === game.totalRounds - 1
-        ? lastRevealAction(mini, 'wanted', game.nextGame, { event: 'host:wanted-scoreboard', label: 'Afficher les scores' })
+        ? lastRevealAction(mini, 'wanted', game.nextGame, { event: 'host:wanted-scoreboard', label: `Afficher le ${state.settings.labels.ledger}` })
         : [{ event: 'host:wanted-next', label: 'Suspect suivant' }]
     }
     if (game.status === 'scoreboard') return [{ event: 'host:wanted-finish', label: `Continuer vers ${game.nextGame}` }]
@@ -276,7 +276,7 @@ function getTestActions(state: RoomState): TestAction[] {
     }
     if (game.status === 'reveal') {
       return game.roundIndex === game.totalRounds - 1
-        ? lastRevealAction(mini, 'focus', game.nextGame, { event: 'host:focus-scoreboard', label: 'Afficher les scores' })
+        ? lastRevealAction(mini, 'focus', game.nextGame, { event: 'host:focus-scoreboard', label: `Afficher le ${state.settings.labels.ledger}` })
         : [{ event: 'host:focus-next', label: 'Image suivante' }]
     }
     if (game.status === 'scoreboard') return [{ event: 'host:focus-finish', label: `Continuer vers ${game.nextGame}` }]
@@ -305,7 +305,7 @@ function getTestActions(state: RoomState): TestAction[] {
     if (game.status === 'round') return [{ event: 'host:safe-reveal', label: 'Révéler les coffres', tone: 'danger' }]
     if (game.status === 'reveal') {
       return game.roundIndex === game.totalRounds - 1
-        ? lastRevealAction(mini, 'safe', game.nextGame, { event: 'host:safe-scoreboard', label: 'Afficher les scores' })
+        ? lastRevealAction(mini, 'safe', game.nextGame, { event: 'host:safe-scoreboard', label: `Afficher le ${state.settings.labels.ledger}` })
         : [{ event: 'host:safe-next', label: 'Coffre suivant' }]
     }
     if (game.status === 'scoreboard') return [{ event: 'host:safe-finish', label: `Continuer vers ${game.nextGame}` }]
@@ -324,7 +324,7 @@ function getTestActions(state: RoomState): TestAction[] {
     }
     if (game.status === 'boom') {
       return game.roundIndex === game.totalRounds - 1
-        ? lastRevealAction(mini, 'dye', game.nextGame, { event: 'host:dye-next', label: 'Afficher les scores' })
+        ? lastRevealAction(mini, 'dye', game.nextGame, { event: 'host:dye-next', label: `Afficher le ${state.settings.labels.ledger}` })
         : [{ event: 'host:dye-next', label: 'Sac suivant' }]
     }
     if (game.status === 'scoreboard') return [{ event: 'host:dye-finish', label: `Continuer vers ${game.nextGame}` }]
@@ -345,7 +345,7 @@ function getTestActions(state: RoomState): TestAction[] {
       ]
     }
     if (game.status === 'verdict') return [{ event: 'host:alibi-next', label: game.questionIndex + 1 < game.totalQuestions ? 'Question suivante' : 'Bilan du tour' }]
-    if (game.status === 'summary') return [{ event: 'host:alibi-next', label: game.turnIndex + 1 < game.totalTurns ? 'Tour suivant' : 'Afficher les scores' }]
+    if (game.status === 'summary') return [{ event: 'host:alibi-next', label: game.turnIndex + 1 < game.totalTurns ? 'Tour suivant' : `Afficher le ${state.settings.labels.ledger}` }]
     if (game.status === 'scoreboard') return [{ event: 'host:alibi-finish', label: `Continuer vers ${game.nextGame}` }]
     return []
   }
@@ -362,7 +362,7 @@ function getTestActions(state: RoomState): TestAction[] {
       { event: 'host:switch-decide', label: 'Tester : garder', payload: 'keep' },
       { event: 'host:switch-decide', label: 'Tester : échanger', payload: 'switch', tone: 'secondary' },
     ]
-    if (game.status === 'result') return [{ event: 'host:switch-next', label: game.roundIndex === game.totalRounds - 1 ? 'Afficher les scores' : 'Duel suivant' }]
+    if (game.status === 'result') return [{ event: 'host:switch-next', label: game.roundIndex === game.totalRounds - 1 ? `Afficher le ${state.settings.labels.ledger}` : 'Duel suivant' }]
     if (game.status === 'scoreboard') return [{ event: 'host:switch-finish', label: `Continuer vers ${game.nextGame}` }]
     return []
   }
@@ -373,7 +373,7 @@ function getTestActions(state: RoomState): TestAction[] {
     if (game.status === 'round') return [{ event: 'host:fm-reveal', label: 'Révéler la chanson', tone: 'danger' }]
     if (game.status === 'reveal') {
       return game.roundIndex === game.totalRounds - 1
-        ? lastRevealAction(mini, 'fm', game.nextGame, { event: 'host:fm-scoreboard', label: 'Afficher les scores' })
+        ? lastRevealAction(mini, 'fm', game.nextGame, { event: 'host:fm-scoreboard', label: `Afficher le ${state.settings.labels.ledger}` })
         : [{ event: 'host:fm-next', label: 'Piste suivante' }]
     }
     if (game.status === 'scoreboard') return [{ event: 'host:fm-finish', label: `Continuer vers ${game.nextGame}` }]

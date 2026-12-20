@@ -1,6 +1,7 @@
 import type { Socket } from 'socket.io-client'
 import { PlayerAvatar } from '../components/PlayerAvatar'
 import { SoundControl } from '../components/SoundControl'
+import { crewWord, formatMoney, formatMoneyDelta } from '../money'
 import type { FinaleStep, RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
@@ -258,7 +259,7 @@ export function HostPage() {
                   <strong>{player.nickname}</strong>
                   <span>
                     {player.team
-                      ? `Équipe ${state.settings.teams[player.team].name} · ${player.teamScore} pts`
+                      ? `${crewWord(state)} ${state.settings.teams[player.team].name} · ${formatMoney(player.teamScore)}`
                       : `${player.quizScore} points`}
                   </span>
                 </div>
@@ -298,7 +299,7 @@ export function HostPage() {
           )}
           {buzzer.context !== 'emoji' && buzzer.status === 'idle' && (
             <>
-              <p className="host-note">Pose ta question, puis active tous les téléphones. Bonne réponse : {buzzer.points} points.</p>
+              <p className="host-note">Pose ta question, puis active tous les téléphones. Bonne réponse : {formatMoney(buzzer.points)}.</p>
               <button className="primary-button host-main-action" disabled={!canOpenBuzzer} onClick={() => socket.emit('host:buzzer-open')} type="button">Activer les buzzers</button>
             </>
           )}
@@ -323,7 +324,7 @@ export function HostPage() {
           )}
           {buzzer.context !== 'emoji' && buzzer.status === 'correct' && (
             <>
-              <p className="host-note">{buzzerPlayer?.nickname} gagne {buzzer.pointsAwarded} points.</p>
+              <p className="host-note">{buzzerPlayer?.nickname} gagne {formatMoney(buzzer.pointsAwarded)}.</p>
               <div className="heist-host-actions">
                 <button className="primary-button" onClick={() => socket.emit('host:buzzer-open')} type="button">Nouvelle question</button>
                 <button className="secondary-button" onClick={() => socket.emit('host:buzzer-close')} type="button">Fermer</button>
@@ -386,13 +387,13 @@ export function HostPage() {
             <>
               <p className="host-note">Le classement est affiché. Les scores seront remis à zéro.</p>
               <button className="primary-button host-main-action" onClick={() => socket.emit('host:quiz-form-teams')} type="button">
-                Former les équipes
+                Former les {state.settings.labels.crew}s
               </button>
             </>
           )}
 
           {quiz.status === 'teams' && (
-            <p className="host-note">Les équipes sont formées.</p>
+            <p className="host-note">Les {state.settings.labels.crew}s sont formés.</p>
           )}
 
           {quiz.status !== 'idle' && (
@@ -418,7 +419,7 @@ export function HostPage() {
             state.showFlow.currentSegment === `emoji-${emojiGang.topic}` &&
             !emojiGang.playedTopics.includes(emojiGang.topic) && (
             <>
-              <p className="host-note">Les joueurs buzzent, puis répondent à voix haute. +{emojiGang.awardPoints} si correct, −{emojiGang.deductPoints} si pénalisé.</p>
+              <p className="host-note">Les joueurs buzzent, puis répondent à voix haute. {formatMoneyDelta(emojiGang.awardPoints)} si correct, {formatMoneyDelta(-emojiGang.deductPoints)} si pénalisé.</p>
               <button
                 className="primary-button host-main-action"
                 disabled={!canStart}
@@ -461,8 +462,8 @@ export function HostPage() {
                   )}
                   {buzzer.context === 'emoji' && buzzer.status === 'buzzed' && (
                     <div className="emoji-buzzer-actions">
-                      <button className="primary-button" onClick={() => socket.emit('host:emoji-award')} type="button">Bonne réponse · +{emojiGang.awardPoints}</button>
-                      <button className="danger-button" onClick={() => socket.emit('host:emoji-deduct')} type="button">Mauvaise réponse · −{emojiGang.deductPoints}</button>
+                      <button className="primary-button" onClick={() => socket.emit('host:emoji-award')} type="button">Bonne réponse · {formatMoneyDelta(emojiGang.awardPoints)}</button>
+                      <button className="danger-button" onClick={() => socket.emit('host:emoji-deduct')} type="button">Mauvaise réponse · {formatMoneyDelta(-emojiGang.deductPoints)}</button>
                       <button className="secondary-button" onClick={() => socket.emit('host:emoji-retry')} type="button">Rouvrir sans pénalité</button>
                     </div>
                   )}
@@ -470,7 +471,7 @@ export function HostPage() {
                 </>
               ) : finalEmojiClue ? (
                 <button className="primary-button host-main-action" onClick={() => socket.emit(mini.has('emoji') ? 'host:emoji-finish' : 'host:emoji-scoreboard')} type="button">
-                  {mini.has('emoji') ? `Continuer vers ${emojiGang.nextGame}` : 'Afficher les scores'}
+                  {mini.has('emoji') ? `Continuer vers ${emojiGang.nextGame}` : `Afficher le ${state.settings.labels.ledger}`}
                 </button>
               ) : (
                 <button className="primary-button host-main-action" onClick={() => socket.emit('host:emoji-next')} type="button">
@@ -546,7 +547,7 @@ export function HostPage() {
               )}
               {streetScramble.status === 'reveal' && (finalStreetRound ? (
                 <button className="primary-button host-main-action" onClick={() => socket.emit(mini.has('street') ? 'host:street-finish' : 'host:street-scoreboard')} type="button">
-                  {mini.has('street') ? `Continuer vers ${streetScramble.nextGame}` : 'Afficher les scores'}
+                  {mini.has('street') ? `Continuer vers ${streetScramble.nextGame}` : `Afficher le ${state.settings.labels.ledger}`}
                 </button>
               ) : (
                 <button className="primary-button host-main-action" onClick={() => socket.emit('host:street-next')} type="button">
@@ -566,7 +567,7 @@ export function HostPage() {
           )}
 
           {streetScramble.completed && (
-            <p className="host-note">{state.settings.gameNames.street} terminé. Les scores sont conservés.</p>
+            <p className="host-note">{state.settings.gameNames.street} terminé. Les montants sont conservés.</p>
           )}
         </article>
 
@@ -614,7 +615,7 @@ export function HostPage() {
                 </button>
               ) : finalPriceRound ? (
                 <button className="primary-button host-main-action" onClick={() => socket.emit(mini.has('price') ? 'host:price-finish' : 'host:price-scoreboard')} type="button">
-                  {mini.has('price') ? `Continuer vers ${vicePrice.nextGame}` : 'Afficher les scores'}
+                  {mini.has('price') ? `Continuer vers ${vicePrice.nextGame}` : `Afficher le ${state.settings.labels.ledger}`}
                 </button>
               ) : (
                 <button className="primary-button host-main-action" onClick={() => socket.emit('host:price-next')} type="button">
@@ -634,7 +635,7 @@ export function HostPage() {
           )}
 
           {vicePrice.completed && (
-            <p className="host-note">{state.settings.gameNames.price} terminé. Les scores sont conservés.</p>
+            <p className="host-note">{state.settings.gameNames.price} terminé. Les montants sont conservés.</p>
           )}
         </article>
         <article className="host-panel bar-control-panel">
@@ -673,7 +674,7 @@ export function HostPage() {
               {barOuPasBar.status === 'round' ? (
                 <button className="danger-button host-main-action" onClick={() => socket.emit('host:bar-reveal')} type="button">Révéler le verdict</button>
               ) : finalBarRound ? (
-                <button className="primary-button host-main-action" onClick={() => socket.emit(mini.has('bar') ? 'host:bar-finish' : 'host:bar-scoreboard')} type="button">{mini.has('bar') ? `Continuer vers ${barOuPasBar.nextGame}` : 'Afficher les scores'}</button>
+                <button className="primary-button host-main-action" onClick={() => socket.emit(mini.has('bar') ? 'host:bar-finish' : 'host:bar-scoreboard')} type="button">{mini.has('bar') ? `Continuer vers ${barOuPasBar.nextGame}` : `Afficher le ${state.settings.labels.ledger}`}</button>
               ) : (
                 <button className="primary-button host-main-action" onClick={() => socket.emit('host:bar-next')} type="button">Punchline suivante</button>
               )}
@@ -705,7 +706,7 @@ export function HostPage() {
             mostWanted.status === 'idle' &&
             !mostWanted.completed && (
             <>
-              <p className="host-note">Huit suspects. Trente secondes. Jusqu'à 100 points.</p>
+              <p className="host-note">Huit suspects. Trente secondes. Jusqu'à $10K.</p>
               <button
                 className="primary-button host-main-action"
                 disabled={!canStart}
@@ -738,7 +739,7 @@ export function HostPage() {
                 </button>
               ) : finalWantedRound ? (
                 <button className="primary-button host-main-action" onClick={() => socket.emit(mini.has('wanted') ? 'host:wanted-finish' : 'host:wanted-scoreboard')} type="button">
-                  {mini.has('wanted') ? `Continuer vers ${mostWanted.nextGame}` : 'Afficher les scores'}
+                  {mini.has('wanted') ? `Continuer vers ${mostWanted.nextGame}` : `Afficher le ${state.settings.labels.ledger}`}
                 </button>
               ) : (
                 <button className="primary-button host-main-action" onClick={() => socket.emit('host:wanted-next')} type="button">
@@ -758,7 +759,7 @@ export function HostPage() {
           )}
 
           {mostWanted.completed && (
-            <p className="host-note">{state.settings.gameNames.wanted} terminé. Les scores sont conservés.</p>
+            <p className="host-note">{state.settings.gameNames.wanted} terminé. Les montants sont conservés.</p>
           )}
         </article>
         <article className="host-panel focus-control-panel">
@@ -809,7 +810,7 @@ export function HostPage() {
                 <button className="danger-button host-main-action" onClick={() => socket.emit('host:focus-reveal')} type="button">Révéler l’image</button>
               )}
               {focus.status === 'reveal' && (finalFocusRound ? (
-                <button className="primary-button host-main-action" onClick={() => socket.emit(mini.has('focus') ? 'host:focus-finish' : 'host:focus-scoreboard')} type="button">{mini.has('focus') ? `Continuer vers ${focus.nextGame}` : 'Afficher les scores'}</button>
+                <button className="primary-button host-main-action" onClick={() => socket.emit(mini.has('focus') ? 'host:focus-finish' : 'host:focus-scoreboard')} type="button">{mini.has('focus') ? `Continuer vers ${focus.nextGame}` : `Afficher le ${state.settings.labels.ledger}`}</button>
               ) : (
                 <button className="primary-button host-main-action" onClick={() => socket.emit('host:focus-next')} type="button">Image suivante</button>
               ))}
@@ -834,7 +835,7 @@ export function HostPage() {
 
           {quiz.status === 'teams' && state.showFlow.currentSegment === 'buyin' && buyIn.status === 'idle' && !buyIn.completed && (
             <>
-              <p className="host-note">Chaque équipe mise en secret sur {buyIn.target}. L’équipe qui marque le plus gagne sa mise, l’autre perd la sienne.</p>
+              <p className="host-note">Chaque crew mise en secret sur {buyIn.target}. Le crew qui marque le plus gagne sa mise, l’autre perd la sienne.</p>
               <button className="primary-button host-main-action" disabled={!canStart} onClick={() => socket.emit('host:buyin-start')} type="button">Démarrer {state.settings.gameNames.buyin}</button>
             </>
           )}
@@ -890,7 +891,7 @@ export function HostPage() {
             theHeist.status === 'idle' &&
             !theHeist.completed && (
             <>
-              <p className="host-note">Quatre manches. Dix mots. Cent points par mot.</p>
+              <p className="host-note">Quatre manches. Dix mots. $10K par mot.</p>
               <button
                 className="primary-button host-main-action"
                 disabled={!canStart}
@@ -910,7 +911,7 @@ export function HostPage() {
             <>
               <div className="host-question-summary">
                 <span>MANCHE {theHeist.turnIndex + 1}/{theHeist.totalTurns}</span>
-                <strong>Équipe {state.settings.teams[theHeist.currentTeam].name}</strong>
+                <strong>{crewWord(state)} {state.settings.teams[theHeist.currentTeam].name}</strong>
                 <small>Guide : {heistClueGiver?.nickname ?? 'Joueur inconnu'}</small>
               </div>
               <button
@@ -949,11 +950,11 @@ export function HostPage() {
             <>
               <div className="host-question-summary">
                 <span>MANCHE TERMINÉE</span>
-                <strong>{theHeist.correctCount} mots · +{theHeist.correctCount * 100} points</strong>
+                <strong>{theHeist.correctCount} mots · {formatMoneyDelta(theHeist.correctCount * 100)}</strong>
                 <small>{theHeist.passedCount} mots passés</small>
               </div>
               <button className="primary-button host-main-action" onClick={() => socket.emit('host:heist-next')} type="button">
-                {finalHeistTurn ? 'Afficher les scores' : 'Préparer la manche suivante'}
+                {finalHeistTurn ? `Afficher le ${state.settings.labels.ledger}` : 'Préparer la manche suivante'}
               </button>
             </>
           )}
@@ -968,7 +969,7 @@ export function HostPage() {
           )}
 
           {theHeist.completed && (
-            <p className="host-note">{state.settings.gameNames.heist} terminé. Les scores sont conservés.</p>
+            <p className="host-note">{state.settings.gameNames.heist} terminé. Les montants sont conservés.</p>
           )}
         </article>
         <article className="host-panel safe-control-panel">
@@ -979,7 +980,7 @@ export function HostPage() {
 
           {quiz.status === 'teams' && state.showFlow.currentSegment === 'safe' && safeCracker.status === 'idle' && !safeCracker.completed && (
             <>
-              <p className="host-note">Chaque équipe a son coffre. Chaque téléphone cache un indice. Les deux équipes jouent en même temps.</p>
+              <p className="host-note">Chaque crew a son coffre. Chaque téléphone cache un indice. Les deux crews jouent en même temps.</p>
               <button className="primary-button host-main-action" disabled={!canStart} onClick={() => socket.emit('host:safe-start')} type="button">Démarrer {state.settings.gameNames.safe}</button>
             </>
           )}
@@ -1006,12 +1007,12 @@ export function HostPage() {
               <div className="host-question-summary">
                 <span>COFFRE {safeCracker.roundIndex + 1}/{safeCracker.totalRounds}</span>
                 <strong>
-                  {state.settings.teams.pink.name} : {safeCracker.crews.pink.open ? `+${safeCracker.crews.pink.points}` : 'échec'}
+                  {state.settings.teams.pink.name} : {safeCracker.crews.pink.open ? formatMoneyDelta(safeCracker.crews.pink.points) : 'échec'}
                   {' · '}
-                  {state.settings.teams.cyan.name} : {safeCracker.crews.cyan.open ? `+${safeCracker.crews.cyan.points}` : 'échec'}
+                  {state.settings.teams.cyan.name} : {safeCracker.crews.cyan.open ? formatMoneyDelta(safeCracker.crews.cyan.points) : 'échec'}
                 </strong>
               </div>
-              <button className="primary-button host-main-action" onClick={() => socket.emit(finalSafeRound && mini.has('safe') ? 'host:safe-finish' : 'host:safe-next')} type="button">{finalSafeRound ? (mini.has('safe') ? `Continuer vers ${safeCracker.nextGame}` : 'Afficher les scores') : 'Coffre suivant'}</button>
+              <button className="primary-button host-main-action" onClick={() => socket.emit(finalSafeRound && mini.has('safe') ? 'host:safe-finish' : 'host:safe-next')} type="button">{finalSafeRound ? (mini.has('safe') ? `Continuer vers ${safeCracker.nextGame}` : `Afficher le ${state.settings.labels.ledger}`) : 'Coffre suivant'}</button>
             </>
           )}
 
@@ -1032,7 +1033,7 @@ export function HostPage() {
 
           {quiz.status === 'teams' && state.showFlow.currentSegment === 'dye' && dyePack.status === 'idle' && !dyePack.completed && (
             <>
-              <p className="host-note">Un sac, une bombe d’encre cachée. Le sac change d’équipe à chaque réponse validée.</p>
+              <p className="host-note">Un sac, une bombe d’encre cachée. Le sac change de crew à chaque réponse validée.</p>
               <button className="primary-button host-main-action" disabled={!canStart} onClick={() => socket.emit('host:dye-start')} type="button">Démarrer {state.settings.gameNames.dye}</button>
             </>
           )}
@@ -1068,9 +1069,9 @@ export function HostPage() {
             <>
               <div className="host-question-summary">
                 <span>BOOM</span>
-                <strong>Équipe {dyePack.boomTeam ? state.settings.teams[dyePack.boomTeam].name : ''} perd {dyePack.penalty}</strong>
+                <strong>{crewWord(state)} {dyePack.boomTeam ? state.settings.teams[dyePack.boomTeam].name : ''} perd {formatMoney(dyePack.penalty)}</strong>
               </div>
-              <button className="primary-button host-main-action" onClick={() => socket.emit(finalDyeRound && mini.has('dye') ? 'host:dye-finish' : 'host:dye-next')} type="button">{finalDyeRound ? (mini.has('dye') ? `Continuer vers ${dyePack.nextGame}` : 'Afficher les scores') : 'Sac suivant'}</button>
+              <button className="primary-button host-main-action" onClick={() => socket.emit(finalDyeRound && mini.has('dye') ? 'host:dye-finish' : 'host:dye-next')} type="button">{finalDyeRound ? (mini.has('dye') ? `Continuer vers ${dyePack.nextGame}` : `Afficher le ${state.settings.labels.ledger}`) : 'Sac suivant'}</button>
             </>
           )}
 
@@ -1091,8 +1092,8 @@ export function HostPage() {
 
           {quiz.status === 'teams' && state.showFlow.currentSegment === 'alibi' && alibi.status === 'idle' && !alibi.completed && (
             <>
-              <p className="host-note">Deux suspects d’une même équipe répondent séparément aux mêmes questions. Chaque version qui colle rapporte des points.</p>
-              {!alibiCanStart && <p className="host-note">Impossible de démarrer : il faut au moins deux joueurs connectés dans une équipe.</p>}
+              <p className="host-note">Deux suspects d’un même crew répondent séparément aux mêmes questions. Chaque version qui colle rapporte de l’argent.</p>
+              {!alibiCanStart && <p className="host-note">Impossible de démarrer : il faut au moins deux joueurs connectés dans un crew.</p>}
               <button className="primary-button host-main-action" disabled={!alibiCanStart} onClick={() => socket.emit('host:alibi-start')} type="button">Démarrer {state.settings.gameNames.alibi}</button>
             </>
           )}
@@ -1102,7 +1103,7 @@ export function HostPage() {
           {alibi.status === 'setup' && (
             <>
               <div className="host-question-summary">
-                <span>TOUR {alibi.turnIndex + 1}/{alibi.totalTurns} · ÉQUIPE {alibi.team ? state.settings.teams[alibi.team].name : ''}</span>
+                <span>TOUR {alibi.turnIndex + 1}/{alibi.totalTurns} · {crewWord(state, true)} {alibi.team ? state.settings.teams[alibi.team].name : ''}</span>
                 <strong>{alibiSuspects.join(' et ')}</strong>
                 <small>{alibi.scenario}</small>
               </div>
@@ -1144,7 +1145,7 @@ export function HostPage() {
             <>
               <div className="host-question-summary">
                 <span>{alibi.matched ? 'ÇA COLLE' : 'GRILLÉS'}</span>
-                <strong>{alibi.matched ? `+${alibi.matchPoints} points` : 'Aucun point'}</strong>
+                <strong>{alibi.matched ? formatMoneyDelta(alibi.matchPoints) : 'Rien'}</strong>
               </div>
               <button className="primary-button host-main-action" onClick={() => socket.emit('host:alibi-next')} type="button">{alibi.questionIndex + 1 < alibi.totalQuestions ? 'Question suivante' : 'Bilan du tour'}</button>
             </>
@@ -1154,9 +1155,9 @@ export function HostPage() {
             <>
               <div className="host-question-summary">
                 <span>TOUR {alibi.turnIndex + 1} TERMINÉ</span>
-                <strong>+{alibi.turnPoints} points</strong>
+                <strong>{formatMoneyDelta(alibi.turnPoints)}</strong>
               </div>
-              <button className="primary-button host-main-action" onClick={() => socket.emit('host:alibi-next')} type="button">{alibi.turnIndex + 1 < alibi.totalTurns ? 'Tour suivant' : 'Afficher les scores'}</button>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:alibi-next')} type="button">{alibi.turnIndex + 1 < alibi.totalTurns ? 'Tour suivant' : `Afficher le ${state.settings.labels.ledger}`}</button>
             </>
           )}
 
@@ -1178,7 +1179,7 @@ export function HostPage() {
           {quiz.status === 'teams' && state.showFlow.currentSegment === 'switch' && theSwitch.status === 'idle' && !theSwitch.completed && (
             <>
               <p className="host-note">Un duel par paire adverse. Chaque joueur passe une fois.</p>
-              {!switchCanStart && <p className="host-note">Il faut le même nombre de joueurs connectés dans chaque équipe.</p>}
+              {!switchCanStart && <p className="host-note">Il faut le même nombre de joueurs connectés dans chaque crew.</p>}
               <button className="primary-button host-main-action" disabled={!switchCanStart} onClick={() => socket.emit('host:switch-start')} type="button">Démarrer {state.settings.gameNames.switch}</button>
             </>
           )}
@@ -1226,9 +1227,9 @@ export function HostPage() {
               <div className="host-question-summary">
                 <span>{theSwitch.choice === 'keep' ? 'SACS GARDÉS' : 'SACS ÉCHANGÉS'}</span>
                 <strong>{switchMoneyHolder?.nickname} repart avec $50K</strong>
-                <small>+{theSwitch.pointsAwarded} points pour l’équipe {theSwitch.winnerTeam ? state.settings.teams[theSwitch.winnerTeam].name : ''}</small>
+                <small>{formatMoneyDelta(theSwitch.pointsAwarded)} pour le {state.settings.labels.crew.toLowerCase()} {theSwitch.winnerTeam ? state.settings.teams[theSwitch.winnerTeam].name : ''}</small>
               </div>
-              <button className="primary-button host-main-action" onClick={() => socket.emit('host:switch-next')} type="button">{finalSwitchRound ? 'Afficher les scores' : 'Duel suivant'}</button>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:switch-next')} type="button">{finalSwitchRound ? `Afficher le ${state.settings.labels.ledger}` : 'Duel suivant'}</button>
             </>
           )}
 
@@ -1289,7 +1290,7 @@ export function HostPage() {
                 </button>
               ) : finalFmRound ? (
                 <button className="primary-button host-main-action" onClick={() => socket.emit(mini.has('fm') ? 'host:fm-finish' : 'host:fm-scoreboard')} type="button">
-                  {mini.has('fm') ? `Continuer vers ${viceFm.nextGame}` : 'Afficher les scores'}
+                  {mini.has('fm') ? `Continuer vers ${viceFm.nextGame}` : `Afficher le ${state.settings.labels.ledger}`}
                 </button>
               ) : (
                 <button className="primary-button host-main-action" onClick={() => socket.emit('host:fm-next')} type="button">
@@ -1301,7 +1302,7 @@ export function HostPage() {
 
           {viceFm.status === 'scoreboard' && (
             <>
-              <p className="host-note">Les scores sont affichés.</p>
+              <p className="host-note">Le {state.settings.labels.ledger} est affiché.</p>
               <button className="primary-button host-main-action" onClick={() => socket.emit('host:fm-finish')} type="button">
                 Continuer vers {viceFm.nextGame}
               </button>
@@ -1349,7 +1350,7 @@ function FinalePanel({ socket, state }: { socket: Socket; state: RoomState }) {
       )}
       {finale.status === 'winner' && (
         <p className="host-note">
-          {finale.winnerTeam === 'tie' ? 'Égalité finale.' : `Équipe ${winnerName} gagne la soirée.`}
+          {finale.winnerTeam === 'tie' ? 'Égalité finale.' : `${state.settings.labels.topCrew} : ${winnerName}.`}
         </p>
       )}
     </article>
@@ -1541,7 +1542,7 @@ function quizLabel(status: string): string {
     case 'question': return 'Question active'
     case 'reveal': return 'Réponse affichée'
     case 'leaderboard': return 'Classement'
-    case 'teams': return 'Équipes formées'
+    case 'teams': return 'Crews formés'
     default: return status
   }
 }

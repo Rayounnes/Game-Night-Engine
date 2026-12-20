@@ -9,6 +9,7 @@ import { PlayerAvatar } from '../components/PlayerAvatar'
 import { PlayerIdCard } from '../components/PlayerIdCard'
 import { VicePriceIcon } from '../components/VicePriceIcon'
 import { formatPrice } from '../formatPrice'
+import { crewTotalLabel, crewWord, formatMoney, formatMoneyDelta } from '../money'
 import {
   AVATARS,
   type AnswerResult,
@@ -1272,7 +1273,7 @@ function TheSwitchRoundPhone({ answerPending, bag, connected, error, onChoice, p
     message = isDecider ? 'Garde les sacs en place ou échange-les.' : 'La décision arrive.'
   } else if (game.status === 'result') {
     title = wonMoney ? 'TU REPARS AVEC $50K' : `${moneyHolder?.nickname ?? 'Un joueur'} A LES $50K`
-    message = wonMoney ? `+${game.pointsAwarded} points pour ton équipe.` : `Équipe ${game.winnerTeam ? state.settings.teams[game.winnerTeam].name : ''} : +${game.pointsAwarded} points.`
+    message = wonMoney ? `${formatMoneyDelta(game.pointsAwarded)} pour ton crew.` : `${crewWord(state)} ${game.winnerTeam ? state.settings.teams[game.winnerTeam].name : ''} : ${formatMoneyDelta(game.pointsAwarded)}.`
   }
 
   return (
@@ -1307,9 +1308,9 @@ function TheSwitchScoreboardPhone({ connected, player, state }: { connected: boo
       <PhoneTopbar connected={connected} label={`${state.settings.gameNames.switch.toUpperCase()} TERMINÉ`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={58} aria-hidden="true" />
-        <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
-        <h1>{teamScore}</h1>
-        <strong className="result-score">POINTS</strong>
+        <p className="eyebrow">{crewWord(state, true)} {teamName(state, player.team)}</p>
+        <h1>{formatMoney(teamScore)}</h1>
+        <strong className="result-score">{crewTotalLabel(state).toUpperCase()}</strong>
         <p className="waiting-message">Prochaine étape : {state.theSwitch.nextGame}.</p>
       </motion.section>
     </main>
@@ -1328,9 +1329,9 @@ function SafeCrackerTransitionPhone({ connected, player, state }: { connected: b
         <p className="eyebrow">{state.settings.gameNames.safe.toUpperCase()}</p>
         <h1>Ouvre<br />le coffre.</h1>
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
-        <p className="waiting-message">Ton indice reste secret. Parle avec ton équipe.</p>
+        <p className="waiting-message">Ton indice reste secret. Parle avec ton crew.</p>
         <div className="pulse-line"><span /></div>
-        <small>ÉQUIPE {teamName(state, player.team)}</small>
+        <small>{crewWord(state, true)} {teamName(state, player.team)}</small>
       </motion.section>
     </main>
   )
@@ -1429,9 +1430,9 @@ function SafeCrackerScoreboardPhone({ connected, player, state }: { connected: b
       <PhoneTopbar connected={connected} label={`${state.settings.gameNames.safe.toUpperCase()} TERMINÉ`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={58} aria-hidden="true" />
-        <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
-        <h1>{teamScore}</h1>
-        <strong className="result-score">POINTS</strong>
+        <p className="eyebrow">{crewWord(state, true)} {teamName(state, player.team)}</p>
+        <h1>{formatMoney(teamScore)}</h1>
+        <strong className="result-score">{crewTotalLabel(state).toUpperCase()}</strong>
         <p className="waiting-message">Prochaine étape : {state.safeCracker.nextGame}.</p>
       </motion.section>
     </main>
@@ -1452,7 +1453,7 @@ function DyePackTransitionPhone({ connected, player, state }: { connected: boole
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
         <p className="waiting-message">Il peut exploser à tout moment.</p>
         <div className="pulse-line"><span /></div>
-        <small>ÉQUIPE {teamName(state, player.team)}</small>
+        <small>{crewWord(state, true)} {teamName(state, player.team)}</small>
       </motion.section>
     </main>
   )
@@ -1484,9 +1485,9 @@ function DyePackScoreboardPhone({ connected, player, state }: { connected: boole
       <PhoneTopbar connected={connected} label={`${state.settings.gameNames.dye.toUpperCase()} TERMINÉ`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={58} aria-hidden="true" />
-        <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
-        <h1>{teamScore}</h1>
-        <strong className="result-score">POINTS</strong>
+        <p className="eyebrow">{crewWord(state, true)} {teamName(state, player.team)}</p>
+        <h1>{formatMoney(teamScore)}</h1>
+        <strong className="result-score">{crewTotalLabel(state).toUpperCase()}</strong>
         <p className="waiting-message">Prochaine étape : {state.dyePack.nextGame}.</p>
       </motion.section>
     </main>
@@ -1507,7 +1508,7 @@ function AlibiTransitionPhone({ connected, player, state }: { connected: boolean
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
         <p className="waiting-message">Deux suspects par tour. Les autres regardent.</p>
         <div className="pulse-line"><span /></div>
-        <small>ÉQUIPE {teamName(state, player.team)}</small>
+        <small>{crewWord(state, true)} {teamName(state, player.team)}</small>
       </motion.section>
     </main>
   )
@@ -1576,9 +1577,9 @@ function AlibiScoreboardPhone({ connected, player, state }: { connected: boolean
       <PhoneTopbar connected={connected} label={`${state.settings.gameNames.alibi.toUpperCase()} TERMINÉ`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={58} aria-hidden="true" />
-        <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
-        <h1>{teamScore}</h1>
-        <strong className="result-score">POINTS</strong>
+        <p className="eyebrow">{crewWord(state, true)} {teamName(state, player.team)}</p>
+        <h1>{formatMoney(teamScore)}</h1>
+        <strong className="result-score">{crewTotalLabel(state).toUpperCase()}</strong>
         <p className="waiting-message">Prochaine étape : {state.alibi.nextGame}.</p>
       </motion.section>
     </main>
@@ -1632,11 +1633,11 @@ function BuyInPhone({ bet, connected, onBet, player, state }: {
         <p className="eyebrow">MISE SUR {game.target.toUpperCase()}</p>
         {isBanker && sealedAmount === null && (
           <>
-            <h1 className="buyin-amount">{amount}</h1>
+            <h1 className="buyin-amount">{formatMoney(amount)}</h1>
             {options.length <= 9 ? (
               <div className="buyin-chips">
                 {options.map((option) => (
-                  <button aria-pressed={amount === option} className={amount === option ? 'is-selected' : ''} key={option} onClick={() => setAmount(option)} type="button">{option}</button>
+                  <button aria-pressed={amount === option} className={amount === option ? 'is-selected' : ''} key={option} onClick={() => setAmount(option)} type="button">{formatMoney(option)}</button>
                 ))}
               </div>
             ) : (
@@ -1650,13 +1651,13 @@ function BuyInPhone({ bet, connected, onBet, player, state }: {
           <div className="safe-phone-open">
             <Coins aria-hidden="true" />
             <h1>MISE SCELLÉE</h1>
-            <p className="buyin-amount">{sealedAmount}</p>
+            <p className="buyin-amount">{formatMoney(sealedAmount)}</p>
           </div>
         )}
         {!isBanker && (
           <div className="safe-phone-open">
             <Coins aria-hidden="true" />
-            <h1>{banker?.nickname ?? 'Ton banquier'} mise pour l’équipe</h1>
+            <h1>{banker?.nickname ?? 'Ton banquier'} mise pour le crew</h1>
             <p className="waiting-message">Conseillez votre banquier.</p>
           </div>
         )}
@@ -1692,7 +1693,7 @@ function ViceFmTransitionPhone({
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
         <p className="waiting-message">Dix pistes. La finale vaut double.</p>
         <div className="pulse-line"><span /></div>
-        <small>ÉQUIPE {teamName(state, player.team)}</small>
+        <small>{crewWord(state, true)} {teamName(state, player.team)}</small>
       </motion.section>
     </main>
   )
@@ -1757,7 +1758,7 @@ function ViceFmRoundPhone({
         </div>
         <Headphones size={58} aria-hidden="true" />
         <p className="eyebrow">{state.settings.gameNames.fm.toUpperCase()} · {fm.round?.modeLabel.toUpperCase()}</p>
-        {fm.round?.multiplier === 2 && <span className="fm-phone-double">POINTS ×2</span>}
+        {fm.round?.multiplier === 2 && <span className="fm-phone-double">GAINS ×2</span>}
         <h1>
           {fm.status === 'reveal'
             ? fm.revealedTitle
@@ -1791,7 +1792,7 @@ function ViceFmRoundPhone({
             {correct ? <Check aria-hidden="true" /> : missed ? <Lock aria-hidden="true" /> : <X aria-hidden="true" />}
             <strong>
               {correct
-                ? `Bonne réponse · +${result?.points}`
+                ? `Bonne réponse · ${formatMoneyDelta(result?.points ?? 0)}`
                 : missed
                   ? 'Pas de réponse'
                   : 'Mauvaise réponse'}
@@ -1801,8 +1802,8 @@ function ViceFmRoundPhone({
 
         {error && <p className="phone-answer-error" role="alert">{error}</p>}
         <div className="phone-quiz-footer">
-          <span>ÉQUIPE {teamName(state, player.team)}</span>
-          <span>{teamScore} PTS</span>
+          <span>{crewWord(state, true)} {teamName(state, player.team)}</span>
+          <span>{formatMoney(teamScore)}</span>
         </div>
       </motion.form>
     </main>
@@ -1825,9 +1826,9 @@ function ViceFmScoreboardPhone({
       <PhoneTopbar connected={connected} label={`${state.settings.gameNames.fm.toUpperCase()} TERMINÉ`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={58} aria-hidden="true" />
-        <p className="eyebrow">SCORES FINAUX</p>
-        <h1>{teamScore}</h1>
-        <strong className="result-score">POINTS</strong>
+        <p className="eyebrow">{state.settings.labels.ledger.toUpperCase()}</p>
+        <h1>{formatMoney(teamScore)}</h1>
+        <strong className="result-score">{crewTotalLabel(state).toUpperCase()}</strong>
         <p className="waiting-message">Le gagnant arrive.</p>
       </motion.section>
     </main>
@@ -1852,9 +1853,9 @@ function FinaleWinnerPhone({
       <PhoneTopbar connected={connected} label="FIN DE LA SOIRÉE" />
       <motion.section className="waiting-card result-phone-card fm-winner-phone glass-panel" initial={{ opacity: 0, scale: 0.82 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={64} aria-hidden="true" />
-        <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
+        <p className="eyebrow">{crewWord(state, true)} {teamName(state, player.team)}</p>
         <h1>{winner ? 'VICTOIRE' : 'BIEN JOUÉ'}</h1>
-        <strong className="result-score">{teamScore} POINTS</strong>
+        <strong className="result-score">{formatMoney(teamScore)}</strong>
         <p className="waiting-message">
           {finale.winnerTeam === 'tie' ? 'Égalité parfaite.' : winner ? 'La ville est à vous.' : 'À la prochaine partie.'}
         </p>
@@ -1910,7 +1911,7 @@ function BuzzerPhone({
           <>
             {isWinner ? <Trophy className="buzzer-status-icon" aria-hidden="true" /> : <Check className="buzzer-status-icon" aria-hidden="true" />}
             <h1>{winner?.nickname ?? 'Bonne réponse'}</h1>
-            <p className="waiting-message">{isWinner ? `+${buzzer.pointsAwarded} points` : 'Bonne réponse trouvée.'}</p>
+            <p className="waiting-message">{isWinner ? formatMoneyDelta(buzzer.pointsAwarded) : 'Bonne réponse trouvée.'}</p>
           </>
         )}
         {error && <p className="phone-answer-error" role="alert">{error}</p>}
@@ -1946,7 +1947,7 @@ function FocusTransitionPhone({
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
         <p className="waiting-message">Regarde l’écran. Buzze dès que tu reconnais l’image.</p>
         <div className="pulse-line"><span /></div>
-        <small>ÉQUIPE {teamName(state, player.team)}</small>
+        <small>{crewWord(state, true)} {teamName(state, player.team)}</small>
       </motion.section>
     </main>
   )
@@ -2008,11 +2009,11 @@ function FocusRoundPhone({
           <>
             {correct ? <Trophy size={62} aria-hidden="true" /> : <ScanSearch size={62} aria-hidden="true" />}
             <h1>{focus.revealedAnswer}</h1>
-            <p className="waiting-message">{correct ? `Bonne réponse · +${focus.pointsAwarded}` : 'Image révélée.'}</p>
+            <p className="waiting-message">{correct ? `Bonne réponse · ${formatMoneyDelta(focus.pointsAwarded)}` : 'Image révélée.'}</p>
           </>
         )}
         {error && <p className="phone-answer-error" role="alert">{error}</p>}
-        <div className="phone-quiz-footer"><span>ÉQUIPE {teamName(state, player.team)}</span><span>{teamScore} PTS</span></div>
+        <div className="phone-quiz-footer"><span>{crewWord(state, true)} {teamName(state, player.team)}</span><span>{formatMoney(teamScore)}</span></div>
       </motion.section>
     </main>
   )
@@ -2026,9 +2027,9 @@ function FocusScoreboardPhone({ connected, player, state }: { connected: boolean
       <PhoneTopbar connected={connected} label={`${state.settings.gameNames.focus.toUpperCase()} TERMINÉ`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
         <Trophy size={58} aria-hidden="true" />
-        <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
-        <h1>{teamScore}</h1>
-        <strong className="result-score">POINTS</strong>
+        <p className="eyebrow">{crewWord(state, true)} {teamName(state, player.team)}</p>
+        <h1>{formatMoney(teamScore)}</h1>
+        <strong className="result-score">{crewTotalLabel(state).toUpperCase()}</strong>
         <p className="waiting-message">Prochaine étape : {state.focus.nextGame}.</p>
       </motion.section>
     </main>
@@ -2060,9 +2061,9 @@ function TheHeistTransitionPhone({
         <p className="eyebrow">{state.settings.gameNames.heist.toUpperCase()}</p>
         <h1>Ouvre<br />le coffre.</h1>
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
-        <p className="waiting-message">Décris. Devine. Vole les points.</p>
+        <p className="waiting-message">Décris. Devine. Vole le butin.</p>
         <div className="pulse-line"><span /></div>
-        <small>ÉQUIPE {teamName(state, player.team)}</small>
+        <small>{crewWord(state, true)} {teamName(state, player.team)}</small>
       </motion.section>
     </main>
   )
@@ -2093,7 +2094,7 @@ function TheHeistSetupPhone({
             ? 'Tu es le guide'
             : isPlayingTeam
               ? `${clueGiver?.nickname} vous guide`
-              : `Équipe ${teamName(state, heist.currentTeam)}`}
+              : `${crewWord(state)} ${teamName(state, heist.currentTeam)}`}
         </h1>
         <p className="waiting-message">
           {isClueGiver
@@ -2152,7 +2153,7 @@ function TheHeistTurnPhone({
           <>
             <LockKeyhole size={64} aria-hidden="true" />
             <h1>Observe.</h1>
-            <p className="waiting-message">L'équipe adverse joue.</p>
+            <p className="waiting-message">Le crew adverse joue.</p>
           </>
         )}
         <div className="heist-phone-progress">
@@ -2160,8 +2161,8 @@ function TheHeistTurnPhone({
           <span>{heist.passedCount} passés</span>
         </div>
         <div className="phone-quiz-footer">
-          <span>ÉQUIPE {teamName(state, player.team)}</span>
-          <span>{teamScore} PTS</span>
+          <span>{crewWord(state, true)} {teamName(state, player.team)}</span>
+          <span>{formatMoney(teamScore)}</span>
         </div>
       </motion.section>
     </main>
@@ -2186,13 +2187,13 @@ function TheHeistSummaryPhone({
       <PhoneTopbar connected={connected} label="MANCHE TERMINÉE" />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={58} aria-hidden="true" />
-        <p className="eyebrow">ÉQUIPE {teamName(state, heist.currentTeam)}</p>
+        <p className="eyebrow">{crewWord(state, true)} {teamName(state, heist.currentTeam)}</p>
         <h1>+{heist.correctCount * 100}</h1>
         <strong className="result-score">{heist.correctCount} MOTS TROUVÉS</strong>
         <p className="waiting-message">
           {playedThisTurn ? 'Bien joué.' : 'À votre tour bientôt.'}
         </p>
-        <small>TON ÉQUIPE · {teamScore} POINTS</small>
+        <small>TON {crewWord(state, true)} · {formatMoney(teamScore)}</small>
       </motion.section>
     </main>
   )
@@ -2214,9 +2215,9 @@ function TheHeistScoreboardPhone({
       <PhoneTopbar connected={connected} label={`${state.settings.gameNames.heist.toUpperCase()} TERMINÉ`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={58} aria-hidden="true" />
-        <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
-        <h1>{teamScore}</h1>
-        <strong className="result-score">POINTS</strong>
+        <p className="eyebrow">{crewWord(state, true)} {teamName(state, player.team)}</p>
+        <h1>{formatMoney(teamScore)}</h1>
+        <strong className="result-score">{crewTotalLabel(state).toUpperCase()}</strong>
         <p className="waiting-message">Prochaine étape : {state.theHeist.nextGame}.</p>
       </motion.section>
     </main>
@@ -2242,7 +2243,7 @@ function BarTransitionPhone({ connected, player, state }: { connected: boolean; 
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
         <p className="waiting-message">Lis la punchline. Vote avant le verdict.</p>
         <div className="pulse-line"><span /></div>
-        <small>ÉQUIPE {teamName(state, player.team)}</small>
+        <small>{crewWord(state, true)} {teamName(state, player.team)}</small>
       </motion.section>
     </main>
   )
@@ -2296,12 +2297,12 @@ function BarRoundPhone({
         ) : (
           <div className={`emoji-phone-result ${correct ? 'is-correct' : selectedChoice ? 'is-wrong' : 'is-missed'}`}>
             {correct ? <Check aria-hidden="true" /> : <X aria-hidden="true" />}
-            <strong>{correct ? `Bon vote · +${result?.points}` : selectedChoice ? 'Mauvais vote' : 'Pas de vote'}</strong>
+            <strong>{correct ? `Bon vote · ${formatMoneyDelta(result?.points ?? 0)}` : selectedChoice ? 'Mauvais vote' : 'Pas de vote'}</strong>
           </div>
         )}
         {selectedChoice && game.status === 'round' && <p className="bar-vote-sent">Vote envoyé : {selectedChoice === 'bar' ? 'BAR' : 'PAS BAR'}</p>}
         {error && <p className="phone-answer-error" role="alert">{error}</p>}
-        <div className="phone-quiz-footer"><span>ÉQUIPE {teamName(state, player.team)}</span><span>{teamScore} PTS</span></div>
+        <div className="phone-quiz-footer"><span>{crewWord(state, true)} {teamName(state, player.team)}</span><span>{formatMoney(teamScore)}</span></div>
       </motion.section>
     </main>
   )
@@ -2315,9 +2316,9 @@ function BarScoreboardPhone({ connected, player, state }: { connected: boolean; 
       <PhoneTopbar connected={connected} label={`${state.settings.gameNames.bar.toUpperCase()} TERMINÉ`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
         <Trophy size={58} aria-hidden="true" />
-        <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
-        <h1>{teamScore}</h1>
-        <strong className="result-score">POINTS</strong>
+        <p className="eyebrow">{crewWord(state, true)} {teamName(state, player.team)}</p>
+        <h1>{formatMoney(teamScore)}</h1>
+        <strong className="result-score">{crewTotalLabel(state).toUpperCase()}</strong>
         <p className="waiting-message">Prochaine étape : {state.barOuPasBar.nextGame}.</p>
       </motion.section>
     </main>
@@ -2351,7 +2352,7 @@ function MostWantedTransitionPhone({
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
         <p className="waiting-message">Une photo modifiée.<br />Tape le vrai nom.</p>
         <div className="pulse-line"><span /></div>
-        <small>ÉQUIPE {teamName(state, player.team)}</small>
+        <small>{crewWord(state, true)} {teamName(state, player.team)}</small>
       </motion.section>
     </main>
   )
@@ -2448,7 +2449,7 @@ function MostWantedPhone({
             {correct ? <Check aria-hidden="true" /> : missed ? <Lock aria-hidden="true" /> : <X aria-hidden="true" />}
             <strong>
               {correct
-                ? `Bonne réponse · +${result?.points}`
+                ? `Bonne réponse · ${formatMoneyDelta(result?.points ?? 0)}`
                 : missed
                   ? 'Pas de réponse'
                   : 'Mauvaise réponse'}
@@ -2458,8 +2459,8 @@ function MostWantedPhone({
 
         {error && <p className="phone-answer-error" role="alert">{error}</p>}
         <div className="phone-quiz-footer">
-          <span>ÉQUIPE {teamName(state, player.team)}</span>
-          <span>{teamScore} PTS</span>
+          <span>{crewWord(state, true)} {teamName(state, player.team)}</span>
+          <span>{formatMoney(teamScore)}</span>
         </div>
       </motion.form>
     </main>
@@ -2482,9 +2483,9 @@ function MostWantedScoreboardPhone({
       <PhoneTopbar connected={connected} label={`${state.settings.gameNames.wanted.toUpperCase()} TERMINÉ`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={58} aria-hidden="true" />
-        <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
-        <h1>{teamScore}</h1>
-        <strong className="result-score">POINTS</strong>
+        <p className="eyebrow">{crewWord(state, true)} {teamName(state, player.team)}</p>
+        <h1>{formatMoney(teamScore)}</h1>
+        <strong className="result-score">{crewTotalLabel(state).toUpperCase()}</strong>
         <p className="waiting-message">Prochaine étape : {state.mostWanted.nextGame}.</p>
       </motion.section>
     </main>
@@ -2518,7 +2519,7 @@ function VicePriceTransitionPhone({
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
         <p className="waiting-message">Ne dépasse pas le vrai prix.<br />Le plus proche gagne.</p>
         <div className="pulse-line"><span /></div>
-        <small>ÉQUIPE {teamName(state, player.team)}</small>
+        <small>{crewWord(state, true)} {teamName(state, player.team)}</small>
       </motion.section>
     </main>
   )
@@ -2636,8 +2637,8 @@ function VicePricePhone({
 
         {error && <p className="phone-answer-error" role="alert">{error}</p>}
         <div className="phone-quiz-footer">
-          <span>ÉQUIPE {teamName(state, player.team)}</span>
-          <span>{teamScore} PTS</span>
+          <span>{crewWord(state, true)} {teamName(state, player.team)}</span>
+          <span>{formatMoney(teamScore)}</span>
         </div>
       </motion.form>
     </main>
@@ -2660,9 +2661,9 @@ function VicePriceScoreboardPhone({
       <PhoneTopbar connected={connected} label={`${state.settings.gameNames.price.toUpperCase()} TERMINÉ`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={58} aria-hidden="true" />
-        <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
-        <h1>{teamScore}</h1>
-        <strong className="result-score">POINTS</strong>
+        <p className="eyebrow">{crewWord(state, true)} {teamName(state, player.team)}</p>
+        <h1>{formatMoney(teamScore)}</h1>
+        <strong className="result-score">{crewTotalLabel(state).toUpperCase()}</strong>
         <p className="waiting-message">Prochaine étape : {state.vicePrice.nextGame}.</p>
       </motion.section>
     </main>
@@ -2688,7 +2689,7 @@ function StreetTransitionPhone({
   return (
     <main className="phone-page phone-waiting street-transition-phone">
       <MiamiBackdrop />
-      <PhoneTopbar connected={connected} label="PREMIER JEU EN ÉQUIPE" />
+      <PhoneTopbar connected={connected} label="PREMIER JEU EN CREW" />
       <motion.section className="waiting-card glass-panel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
         <Shuffle size={62} aria-hidden="true" />
         <p className="eyebrow">{state.settings.gameNames.street.toUpperCase()}</p>
@@ -2696,7 +2697,7 @@ function StreetTransitionPhone({
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
         <p className="waiting-message">Buzze dès que tu as le mot.<br />Réponds à voix haute.</p>
         <div className="pulse-line"><span /></div>
-        <small>ÉQUIPE {teamName(state, player.team)}</small>
+        <small>{crewWord(state, true)} {teamName(state, player.team)}</small>
       </motion.section>
     </main>
   )
@@ -2756,11 +2757,11 @@ function StreetScramblePhone({
           <>
             {correct ? <Trophy size={62} aria-hidden="true" /> : <Shuffle size={62} aria-hidden="true" />}
             <h1>{street.revealedAnswer}</h1>
-            <p className="waiting-message">{correct ? `Bonne réponse · +${street.pointsAwarded}` : 'Mot révélé.'}</p>
+            <p className="waiting-message">{correct ? `Bonne réponse · ${formatMoneyDelta(street.pointsAwarded)}` : 'Mot révélé.'}</p>
           </>
         )}
         {error && <p className="phone-answer-error" role="alert">{error}</p>}
-        <div className="phone-quiz-footer"><span>ÉQUIPE {teamName(state, player.team)}</span><span>{teamScore} PTS</span></div>
+        <div className="phone-quiz-footer"><span>{crewWord(state, true)} {teamName(state, player.team)}</span><span>{formatMoney(teamScore)}</span></div>
       </motion.section>
     </main>
   )
@@ -2782,9 +2783,9 @@ function StreetScoreboardPhone({
       <PhoneTopbar connected={connected} label={`${state.settings.gameNames.street.toUpperCase()} TERMINÉ`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={58} aria-hidden="true" />
-        <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
-        <h1>{teamScore}</h1>
-        <strong className="result-score">POINTS</strong>
+        <p className="eyebrow">{crewWord(state, true)} {teamName(state, player.team)}</p>
+        <h1>{formatMoney(teamScore)}</h1>
+        <strong className="result-score">{crewTotalLabel(state).toUpperCase()}</strong>
         <p className="waiting-message">Prochaine étape : {state.streetScramble.nextGame}.</p>
       </motion.section>
     </main>
@@ -2819,7 +2820,7 @@ function EmojiTransitionPhone({
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
         <p className="waiting-message">Regarde le grand écran.<br />{emojiGang.instruction}</p>
         <div className="pulse-line"><span /></div>
-        <small>ÉQUIPE {teamName(state, player.team)}</small>
+        <small>{crewWord(state, true)} {teamName(state, player.team)}</small>
       </motion.section>
     </main>
   )
@@ -2857,12 +2858,12 @@ function EmojiGangPhone({
         ) : (
           <div className={`emoji-phone-result ${result && result.points > 0 ? 'is-correct' : result && result.points < 0 ? 'is-wrong' : 'is-missed'}`} aria-live="polite">
             {result && result.points > 0 ? <Check aria-hidden="true" /> : result && result.points < 0 ? <X aria-hidden="true" /> : <Lock aria-hidden="true" />}
-            <strong>{result ? `${result.points > 0 ? '+' : ''}${result.points} points` : 'Réponse révélée'}</strong>
+            <strong>{result ? formatMoneyDelta(result.points) : 'Réponse révélée'}</strong>
           </div>
         )}
         <div className="phone-quiz-footer">
-          <span>ÉQUIPE {teamName(state, player.team)}</span>
-          <span>{teamScore} PTS</span>
+          <span>{crewWord(state, true)} {teamName(state, player.team)}</span>
+          <span>{formatMoney(teamScore)}</span>
         </div>
       </motion.section>
     </main>
@@ -2885,9 +2886,9 @@ function EmojiScoreboardPhone({
       <PhoneTopbar connected={connected} label={`${state.settings.gameNames.emoji.toUpperCase()} TERMINÉ`} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={58} aria-hidden="true" />
-        <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
-        <h1>{teamScore}</h1>
-        <strong className="result-score">POINTS</strong>
+        <p className="eyebrow">{crewWord(state, true)} {teamName(state, player.team)}</p>
+        <h1>{formatMoney(teamScore)}</h1>
+        <strong className="result-score">{crewTotalLabel(state).toUpperCase()}</strong>
         <p className="waiting-message">Prochain jeu : {state.emojiGang.nextGame}.</p>
       </motion.section>
     </main>
@@ -2921,6 +2922,7 @@ function WaitingPhone({ connected, player, state }: { connected: boolean; player
         </div>
         <PlayerIdCard
           avatar={player.avatar}
+          crew={player.team ? { word: crewWord(state, true), name: teamName(state, player.team), team: player.team } : null}
           connected={connected}
           date={state.settings.event.date}
           nickname={player.nickname}
@@ -2942,7 +2944,7 @@ function LeaderboardPhone({ connected, player, rank }: { connected: boolean; pla
         <p className="eyebrow">CLASSEMENT INDIVIDUEL</p>
         <h1>#{rank}</h1>
         <strong className="result-score">{player.quizScore} POINTS</strong>
-        <p className="waiting-message">Les équipes vont être formées.</p>
+        <p className="waiting-message">Les crews vont être formés.</p>
       </motion.section>
     </main>
   )
@@ -2964,22 +2966,32 @@ function TeamPhone({
   return (
     <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
       <MiamiBackdrop />
-      <PhoneTopbar connected={connected} label={afterIntermission ? 'PROCHAIN JEU' : 'ÉQUIPES FORMÉES'} />
+      <PhoneTopbar connected={connected} label={afterIntermission ? 'PROCHAIN JEU' : 'CREWS FORMÉS'} />
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, rotate: -2, scale: 0.92 }} animate={{ opacity: 1, rotate: 0, scale: 1 }}>
-        <PlayerAvatar avatar={player.avatar} size="large" />
+        {afterIntermission || !player.team ? (
+          <PlayerAvatar avatar={player.avatar} size="large" />
+        ) : (
+          <PlayerIdCard
+            avatar={player.avatar}
+            crew={{ word: crewWord(state, true), name: teamName(state, player.team), team: player.team }}
+            date={state.settings.event.date}
+            nickname={player.nickname}
+            playerId={player.id}
+          />
+        )}
         <p className="eyebrow">
-          {afterIntermission ? `ÉQUIPE ${teamName(state, player.team)}` : 'TU REJOINS'}
+          {afterIntermission ? `${crewWord(state, true)} ${teamName(state, player.team)}` : 'TU REJOINS'}
         </p>
         <h1>
           {afterIntermission
             ? nextSegment
-            : <>ÉQUIPE<br />{teamName(state, player.team)}</>}
+            : <>{crewWord(state, true)}<br />{teamName(state, player.team)}</>}
         </h1>
-        <strong className="result-score">SCORE {teamScore}</strong>
+        <strong className="result-score">{crewTotalLabel(state).toUpperCase()} {formatMoney(teamScore)}</strong>
         <p className="waiting-message">
           {afterIntermission
             ? 'Regarde le grand écran.'
-            : 'Tous tes prochains points seront pour ton équipe.'}
+            : 'Tout le butin ira à ton crew.'}
         </p>
       </motion.section>
     </main>
@@ -3029,8 +3041,8 @@ function priceResultLabel(
 ): string {
   if (!result?.submitted) return 'Pas de prix envoyé'
   if (result.over) return 'Prix dépassé'
-  if (result.rank === 1) return `Meilleure estimation · +${result.points}`
-  if (result.rank === 2) return `Deuxième place · +${result.points}`
+  if (result.rank === 1) return `Meilleure estimation · ${formatMoneyDelta(result.points)}`
+  if (result.rank === 2) return `Deuxième place · ${formatMoneyDelta(result.points)}`
   return 'Estimation valide'
 }
 
@@ -3041,7 +3053,7 @@ function getTeamScore(players: Player[], player: Player): number {
 }
 
 function teamName(state: RoomState, team: Player['team']): string {
-  return team ? state.settings.teams[team].name : 'SANS ÉQUIPE'
+  return team ? state.settings.teams[team].name : 'SANS CREW'
 }
 
 function segmentName(state: RoomState, segment: RoomState['showFlow']['currentSegment']): string {

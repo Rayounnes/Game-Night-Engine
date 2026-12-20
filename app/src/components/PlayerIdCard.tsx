@@ -1,7 +1,15 @@
 import type { AvatarId } from '../types'
 import { PlayerAvatar } from './PlayerAvatar'
 
+export type CrewStamp = {
+  word: string
+  name: string
+  team: 'pink' | 'cyan'
+}
+
 type PlayerIdCardProps = {
+  // Set once crews are formed. The stamp is drawn over the card, so the card never changes size.
+  crew?: CrewStamp | null
   avatar: AvatarId
   compact?: boolean
   connected?: boolean
@@ -11,6 +19,7 @@ type PlayerIdCardProps = {
 }
 
 export function PlayerIdCard({
+  crew = null,
   avatar,
   compact = false,
   connected = true,
@@ -65,6 +74,13 @@ export function PlayerIdCard({
           <span>{licenseNumber}</span>
         </div>
       </div>
+
+      {crew && (
+        <div className={`vice-id-stamp vice-id-stamp-${crew.team}`} aria-label={`${crew.word} ${crew.name}`}>
+          <span>{crew.word}</span>
+          <strong>{crew.name}</strong>
+        </div>
+      )}
 
       <footer className="vice-id-footer">
         <span>GAME NIGHT · NOT VALID FOR DRIVING</span>

@@ -9,6 +9,7 @@ import { PlayerIdCard } from '../components/PlayerIdCard'
 import { VicePriceIcon } from '../components/VicePriceIcon'
 import { formatPrice } from '../formatPrice'
 import { formatEventDate } from '../formatEventDate'
+import { crewTotalLabel, crewWord, formatMoney, formatMoneyDelta } from '../money'
 import type { Player, RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
@@ -32,6 +33,39 @@ function activeScreenTheme(state: RoomState) {
   if (state.emojiGang.status !== 'idle') return 'emoji'
   if (state.quiz.status !== 'idle') return 'quiz'
   return 'lobby'
+}
+
+type BeatKey = keyof RoomState['settings']['beats']
+
+// The heist step a game stands for. Emoji Gang has one per topic. Empty means no line.
+function beatFor(state: RoomState, key: BeatKey): string {
+  if (key === 'emoji') return state.settings.emojiTopicBeats[state.emojiGang.topic] ?? state.settings.beats.emoji
+  return state.settings.beats[key]
+}
+
+function BeatLine({ state, game }: { state: RoomState; game: BeatKey }) {
+  const beat = beatFor(state, game)
+  return beat ? <p className="beat-line">{beat}</p> : null
+}
+
+function beatForSegment(state: RoomState, segment: string): string {
+  if (segment.startsWith('emoji-')) {
+    return state.settings.emojiTopicBeats[segment.slice(6) as keyof RoomState['settings']['emojiTopicBeats']] ?? ''
+  }
+  return state.settings.beats[segment as BeatKey] ?? ''
+}
+
+function isMiniGame(state: RoomState, key: BeatKey): boolean {
+  const { miniSegments } = state.settings
+  if (key === 'emoji') return miniSegments.includes(state.showFlow.currentSegment)
+  return miniSegments.includes(key)
+}
+
+// Round header name. Minis have no intro, so their header carries the beat.
+function headerName(state: RoomState, key: BeatKey): string {
+  const name = state.settings.gameNames[key].toUpperCase()
+  const beat = beatFor(state, key)
+  return isMiniGame(state, key) && beat ? `${name} · ${beat.toUpperCase()}` : name
 }
 
 export function ScreenPage() {
@@ -184,7 +218,7 @@ function BuzzerScreenOverlay({ state }: { state: RoomState }) {
           <p className="eyebrow">{winner ? 'BONNE RÉPONSE' : 'PREMIER BUZZ'}</p>
           {activePlayer && <PlayerAvatar avatar={activePlayer.avatar} size="large" />}
           <h1>{activePlayer?.nickname}</h1>
-          {winner ? <strong>+{buzzer.pointsAwarded} POINTS</strong> : <p>Donne ta réponse.</p>}
+          {winner ? <strong>{formatMoneyDelta(buzzer.pointsAwarded)}</strong> : <p>Donne ta réponse.</p>}
         </>
       )}
     </motion.section>
@@ -228,7 +262,7 @@ function LobbyScreen({ state }: { state: RoomState }) {
           </h1>
           <div className="lobby-meta">
             <span>{formatEventDate(state.settings.event.date)}</span>
-            <span>8 JOUEURS · 2 ÉQUIPES</span>
+            <span>8 JOUEURS · 2 {crewWord(state, true)}S</span>
           </div>
         </motion.div>
 
@@ -254,7 +288,7 @@ function LobbyScreen({ state }: { state: RoomState }) {
         </motion.div>
       </section>
 
-      <PlayerDock date={state.settings.event.date} players={state.players} />
+      <PlayerDock crewWordText={crewWord(state, true)} date={state.settings.event.date} players={state.players} teamNames={{ pink: state.settings.teams.pink.name, cyan: state.settings.teams.cyan.name }} />
     </motion.div>
   )
 }
@@ -283,8 +317,9 @@ function QuizTransitionScreen({ state }: { state: RoomState }) {
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: .12 }}
       >
-        {state.settings.gameNames.quiz.toUpperCase()}
+        {headerName(state, 'quiz')}
       </motion.p>
+      {quiz.questionIndex === 0 && <BeatLine game="quiz" state={state} />}
       <motion.div
         className="quiz-transition-number"
         initial={{ opacity: 0, y: 28, scale: .9 }}
@@ -334,7 +369,7 @@ function QuizScreen({ state }: { state: RoomState }) {
     >
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">{state.settings.gameNames.quiz.toUpperCase()}</p>
+          <p className="eyebrow">{headerName(state, 'quiz')}</p>
           <strong>QUESTION {quiz.questionIndex + 1}/{quiz.totalQuestions}</strong>
         </div>
         <div
@@ -408,6 +443,7 @@ function TheSwitchTransitionScreen({ state }: { state: RoomState }) {
     <motion.section className="screen-content switch-transition-screen" initial={{ opacity: 0, scale: 1.04 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
       <div className="switch-case-mark"><BriefcaseBusiness aria-hidden="true" /></div>
       <p className="eyebrow">DERNIER COUP</p>
+      <BeatLine game="switch" state={state} />
       <h1>{state.settings.gameNames.switch}</h1>
       <p>UN SAC CONTIENT $50K. L’AUTRE EST VIDE.</p>
       <strong className="transition-countdown">{Math.ceil(remainingMs / 1000)}</strong>
@@ -422,6 +458,7 @@ function TheSwitchRoundScreen({ state }: { state: RoomState }) {
   const moneyHolder = state.players.find((player) => player.id === game.moneyHolderId)
   const remainingMs = useCountdown(game.startedAt, game.durationMs, game.status === 'bluff', state.serverNow)
   const insiderHasMoney = game.status === 'result' && game.moneyHolderId === game.insiderId
+  const bagMoney = game.pointsAwarded > 0 ? formatMoney(game.pointsAwarded) : '$50K'
   const deciderHasMoney = game.status === 'result' && game.moneyHolderId === game.deciderId
 
   const headline = game.status === 'setup'
@@ -435,7 +472,7 @@ function TheSwitchRoundScreen({ state }: { state: RoomState }) {
   return (
     <motion.section className={`screen-content switch-round-screen switch-${game.status}`} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -18 }}>
       <div className="quiz-topline">
-        <div><p className="eyebrow">{state.settings.gameNames.switch.toUpperCase()}</p><strong>DUEL {game.roundIndex + 1}/{game.totalRounds}</strong></div>
+        <div><p className="eyebrow">{headerName(state, 'switch')}</p><strong>DUEL {game.roundIndex + 1}/{game.totalRounds}</strong></div>
         {game.status === 'bluff' && (
           <div className="tv-timer" style={{ '--timer-progress': game.durationMs ? remainingMs / game.durationMs : 0 } as CSSProperties}>
             {Math.ceil(remainingMs / 1000)}
@@ -454,20 +491,20 @@ function TheSwitchRoundScreen({ state }: { state: RoomState }) {
         <article className={`switch-player-card team-${insider?.team ?? 'none'}`}>
           {insider && <PlayerAvatar avatar={insider.avatar} size="large" />}
           <span>INITIÉ</span><strong>{insider?.nickname ?? 'Joueur'}</strong>
-          <div className={`switch-bag ${game.status === 'result' ? (insiderHasMoney ? 'has-money' : 'is-empty') : ''}`}><BriefcaseBusiness aria-hidden="true" /><b>{game.status === 'result' ? (insiderHasMoney ? '$50K' : 'VIDE') : '?'}</b></div>
+          <div className={`switch-bag ${game.status === 'result' ? (insiderHasMoney ? 'has-money' : 'is-empty') : ''}`}><BriefcaseBusiness aria-hidden="true" /><b>{game.status === 'result' ? (insiderHasMoney ? bagMoney : 'VIDE') : '?'}</b></div>
         </article>
         <ArrowLeftRight className={`switch-arrow ${game.choice === 'switch' ? 'did-switch' : ''}`} aria-hidden="true" />
         <article className={`switch-player-card team-${decider?.team ?? 'none'}`}>
           {decider && <PlayerAvatar avatar={decider.avatar} size="large" />}
           <span>DÉCIDEUR</span><strong>{decider?.nickname ?? 'Joueur'}</strong>
-          <div className={`switch-bag ${game.status === 'result' ? (deciderHasMoney ? 'has-money' : 'is-empty') : ''}`}><BriefcaseBusiness aria-hidden="true" /><b>{game.status === 'result' ? (deciderHasMoney ? '$50K' : 'VIDE') : '?'}</b></div>
+          <div className={`switch-bag ${game.status === 'result' ? (deciderHasMoney ? 'has-money' : 'is-empty') : ''}`}><BriefcaseBusiness aria-hidden="true" /><b>{game.status === 'result' ? (deciderHasMoney ? bagMoney : 'VIDE') : '?'}</b></div>
         </article>
       </div>
 
       {game.status === 'setup' && <p className="switch-instruction">Regardez les téléphones. Le bluff commence sur ordre de l’hôte.</p>}
       {game.status === 'bluff' && <p className="switch-instruction">{decider?.nickname}, écoute bien. Tu décideras à la fin du chrono.</p>}
       {game.status === 'decision' && <p className="switch-instruction">{decider?.nickname}, choisis GARDER ou ÉCHANGER sur ton téléphone.</p>}
-      {game.status === 'result' && <p className="switch-result-points">+{game.pointsAwarded} POINTS · ÉQUIPE {game.winnerTeam ? state.settings.teams[game.winnerTeam].name.toUpperCase() : ''}</p>}
+      {game.status === 'result' && <p className="switch-result-points">{formatMoneyDelta(game.pointsAwarded)} · {crewWord(state, true)} {game.winnerTeam ? state.settings.teams[game.winnerTeam].name.toUpperCase() : ''}</p>}
       <TeamScoresBar state={state} />
     </motion.section>
   )
@@ -485,13 +522,13 @@ function TheSwitchScoreboard({ state }: { state: RoomState }) {
     >
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.switch.toUpperCase()} TERMINÉ</p>
-        <h1>Les sacs sont fermés</h1>
+        <h1>{state.settings.labels.ledger}</h1>
         <p>Prochaine étape : {state.theSwitch.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -518,10 +555,11 @@ function SafeCrackerTransitionScreen({ state }: { state: RoomState }) {
         <i /><i /><i /><i />
       </div>
       <p className="eyebrow">PROCHAIN JEU</p>
+      <BeatLine game="safe" state={state} />
       <h1>{state.settings.gameNames.safe}</h1>
       <div className="transition-topic">UN CODE. QUATRE INDICES.</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
-      <p>Chaque joueur cache un indice. Ouvrez le coffre avant l’autre équipe.</p>
+      <p>Chaque joueur cache un indice. Ouvrez le coffre avant l’autre crew.</p>
     </motion.section>
   )
 }
@@ -530,7 +568,7 @@ function SafeCrewPanel({ state, team }: { state: RoomState; team: 'pink' | 'cyan
   const crew = state.safeCracker.crews[team]
   return (
     <article className={`safe-crew-panel team-${team} ${crew.open ? 'is-open' : ''}`}>
-      <span className="safe-crew-name">ÉQUIPE {state.settings.teams[team].name}</span>
+      <span className="safe-crew-name">{crewWord(state, true)} {state.settings.teams[team].name}</span>
       <div className="safe-crew-lock" aria-hidden="true">{crew.open ? <LockKeyholeOpen /> : <LockKeyhole />}</div>
       <strong>{!crew.hasPlayers ? 'ABSENTS' : crew.open ? 'OUVERT' : 'VERROUILLÉ'}</strong>
       {crew.open && <span className="safe-crew-time">{formatClock(crew.openedAfterMs)}</span>}
@@ -554,7 +592,7 @@ function SafeCrackerRoundScreen({ state }: { state: RoomState }) {
     >
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">{state.settings.gameNames.safe.toUpperCase()}</p>
+          <p className="eyebrow">{headerName(state, 'safe')}</p>
           <strong>COFFRE {game.roundIndex + 1}/{game.totalRounds}</strong>
         </div>
         <div className="tv-timer" style={{ '--timer-progress': progress } as CSSProperties}>
@@ -584,7 +622,7 @@ function SafeCrackerRevealScreen({ state }: { state: RoomState }) {
     >
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">{state.settings.gameNames.safe.toUpperCase()}</p>
+          <p className="eyebrow">{headerName(state, 'safe')}</p>
           <strong>COFFRE {game.roundIndex + 1}/{game.totalRounds}</strong>
         </div>
         <div className="tv-timer timer-reveal"><Check aria-hidden="true" /></div>
@@ -595,11 +633,11 @@ function SafeCrackerRevealScreen({ state }: { state: RoomState }) {
           const crewReveal = reveal[team]
           return (
             <article className={`safe-crew-panel safe-reveal-panel team-${team} ${crew.open ? 'is-open' : 'is-failed'}`} key={team}>
-              <span className="safe-crew-name">ÉQUIPE {state.settings.teams[team].name}</span>
+              <span className="safe-crew-name">{crewWord(state, true)} {state.settings.teams[team].name}</span>
               <div className="safe-code" aria-label={`Code ${crewReveal.code}`}>
                 {crewReveal.code.split('').map((digit, index) => <b key={index}>{digit}</b>)}
               </div>
-              <strong className="safe-result">{!crew.hasPlayers ? 'ABSENTS' : crew.open ? `+${crew.points}` : 'ÉCHEC'}</strong>
+              <strong className="safe-result">{!crew.hasPlayers ? 'ABSENTS' : crew.open ? formatMoneyDelta(crew.points) : 'ÉCHEC'}</strong>
               <ul className="safe-clue-list">
                 {crewReveal.clues.map((clue) => (
                   <li key={clue.text}>
@@ -629,13 +667,13 @@ function SafeCrackerScoreboard({ state }: { state: RoomState }) {
     >
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.safe.toUpperCase()} TERMINÉ</p>
-        <h1>Les coffres sont vidés</h1>
+        <h1>{state.settings.labels.ledger}</h1>
         <p>Prochaine étape : {state.safeCracker.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -653,10 +691,11 @@ function DyePackTransitionScreen({ state }: { state: RoomState }) {
     >
       <div className="dye-bag-mark" aria-hidden="true"><Bomb /></div>
       <p className="eyebrow">PROCHAIN JEU</p>
+      <BeatLine game="dye" state={state} />
       <h1>{state.settings.gameNames.dye}</h1>
       <div className="transition-topic">NE GARDE PAS LE SAC</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
-      <p>Une réponse à voix haute, et le sac passe à l’autre équipe.</p>
+      <p>Une réponse à voix haute, et le sac passe à l’autre crew.</p>
     </motion.section>
   )
 }
@@ -675,7 +714,7 @@ function DyePackScreen({ state }: { state: RoomState }) {
     >
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">{state.settings.gameNames.dye.toUpperCase()}</p>
+          <p className="eyebrow">{headerName(state, 'dye')}</p>
           <strong>SAC {game.roundIndex + 1}/{game.totalRounds}</strong>
         </div>
       </div>
@@ -687,7 +726,7 @@ function DyePackScreen({ state }: { state: RoomState }) {
         {game.status === 'boom' ? (
           <div className="dye-holder">
             <strong className="dye-boom-word">BOOM</strong>
-            <span>ÉQUIPE {teamLabel} PERD {game.penalty}</span>
+            <span>{crewWord(state, true)} {teamLabel} PERD {formatMoney(game.penalty)}</span>
           </div>
         ) : (
           <div className="dye-holder">
@@ -696,7 +735,7 @@ function DyePackScreen({ state }: { state: RoomState }) {
               {holder && <PlayerAvatar avatar={holder.avatar} size="large" />}
               <strong>{holder?.nickname ?? ''}</strong>
             </div>
-            <em>ÉQUIPE {teamLabel}</em>
+            <em>{crewWord(state, true)} {teamLabel}</em>
           </div>
         )}
       </div>
@@ -712,13 +751,13 @@ function DyePackScoreboard({ state }: { state: RoomState }) {
     <motion.section className="screen-content teams-screen" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.dye.toUpperCase()} TERMINÉ</p>
-        <h1>Le sac est vide</h1>
+        <h1>{state.settings.labels.ledger}</h1>
         <p>Prochaine étape : {state.dyePack.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -736,6 +775,7 @@ function AlibiTransitionScreen({ state }: { state: RoomState }) {
     >
       <div className="dye-bag-mark" aria-hidden="true"><Fingerprint /></div>
       <p className="eyebrow">PROCHAIN JEU</p>
+      <BeatLine game="alibi" state={state} />
       <h1>{state.settings.gameNames.alibi}</h1>
       <div className="transition-topic">UNE SEULE VERSION</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
@@ -780,7 +820,7 @@ function AlibiScreen({ state }: { state: RoomState }) {
     >
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">{state.settings.gameNames.alibi.toUpperCase()} · ÉQUIPE {teamLabel}</p>
+          <p className="eyebrow">{headerName(state, 'alibi')} · {crewWord(state, true)} {teamLabel}</p>
           <strong>TOUR {game.turnIndex + 1}/{game.totalTurns}{game.question ? ` · QUESTION ${game.questionIndex + 1}/${game.totalQuestions}` : ''}</strong>
         </div>
         {timed && (
@@ -816,7 +856,7 @@ function AlibiScreen({ state }: { state: RoomState }) {
       {game.status === 'compare' && <p className="alibi-hint">Les versions collent-elles ?</p>}
       {game.status === 'verdict' && (
         <p className={`alibi-stamp ${game.matched ? 'is-match' : 'is-miss'}`}>
-          {game.matched ? `ÇA COLLE +${game.matchPoints}` : 'GRILLÉS'}
+          {game.matched ? `ÇA COLLE ${formatMoneyDelta(game.matchPoints)}` : 'GRILLÉS'}
         </p>
       )}
       <TeamScoresBar state={state} />
@@ -831,7 +871,7 @@ function AlibiSummaryScreen({ state }: { state: RoomState }) {
   return (
     <motion.section className={`screen-content alibi-summary-screen alibi-team-${game.team ?? 'none'}`} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
       <p className="eyebrow">TOUR {game.turnIndex + 1} TERMINÉ</p>
-      <h1>ÉQUIPE {teamLabel}</h1>
+      <h1>{crewWord(state, true)} {teamLabel}</h1>
       <ul className="alibi-results">
         {game.turnResults.map((result) => (
           <li className={result.matched ? 'is-match' : 'is-miss'} key={result.question}>
@@ -842,8 +882,7 @@ function AlibiSummaryScreen({ state }: { state: RoomState }) {
       </ul>
       <div className="heist-summary-score">
         <span>{matches} VERSION{matches > 1 ? 'S' : ''} QUI COLLENT</span>
-        <strong>+{game.turnPoints}</strong>
-        <em>POINTS</em>
+        <strong>{formatMoneyDelta(game.turnPoints)}</strong>
       </div>
       <TeamScoresBar state={state} />
     </motion.section>
@@ -857,13 +896,13 @@ function AlibiScoreboard({ state }: { state: RoomState }) {
     <motion.section className="screen-content teams-screen" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.alibi.toUpperCase()} TERMINÉ</p>
-        <h1>L’enquête est close</h1>
+        <h1>{state.settings.labels.ledger}</h1>
         <p>Prochaine étape : {state.alibi.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -877,7 +916,7 @@ function BuyInBettingScreen({ state }: { state: RoomState }) {
     <motion.section className="screen-content buyin-screen" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -18 }}>
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">{state.settings.gameNames.buyin.toUpperCase()}</p>
+          <p className="eyebrow">{headerName(state, 'buyin')}</p>
           <strong>MISEZ SUR {game.target.toUpperCase()}</strong>
         </div>
         <div className="tv-timer" style={{ '--timer-progress': progress } as CSSProperties}>{Math.ceil(remainingMs / 1000)}</div>
@@ -887,7 +926,7 @@ function BuyInBettingScreen({ state }: { state: RoomState }) {
           const banker = state.players.find((player) => player.id === game.bankerIds[team])
           return (
             <article className={`safe-crew-panel buyin-crew team-${team} ${game.sealed[team] ? 'is-open' : ''}`} key={team}>
-              <span className="safe-crew-name">ÉQUIPE {state.settings.teams[team].name}</span>
+              <span className="safe-crew-name">{crewWord(state, true)} {state.settings.teams[team].name}</span>
               {banker ? <PlayerAvatar avatar={banker.avatar} size="large" /> : <div className="safe-crew-lock"><Coins aria-hidden="true" /></div>}
               <strong>{banker?.nickname ?? 'Pas de banquier'}</strong>
               <span className="safe-crew-misses">{game.sealed[team] ? 'MISE SCELLÉE' : 'Réfléchit…'}</span>
@@ -905,9 +944,9 @@ function BuyInSealedScreen({ state }: { state: RoomState }) {
   return (
     <motion.section className="screen-content buyin-sealed-screen" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
       <div className="dye-bag-mark" aria-hidden="true"><LockKeyhole /></div>
-      <p className="eyebrow">{state.settings.gameNames.buyin.toUpperCase()}</p>
+      <p className="eyebrow">{headerName(state, 'buyin')}</p>
       <h1>LES MISES SONT SCELLÉES</h1>
-      <p className="alibi-hint">Sur {game.target}, l’équipe qui marque le plus de points gagne sa mise. L’autre perd la sienne.</p>
+      <p className="alibi-hint">Sur {game.target}, le crew qui marque le plus gagne sa mise. L’autre perd la sienne.</p>
       <TeamScoresBar state={state} />
     </motion.section>
   )
@@ -921,7 +960,7 @@ function BuyInPayoutScreen({ state }: { state: RoomState }) {
     <motion.section className="screen-content buyin-screen buyin-payout-screen" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">{state.settings.gameNames.buyin.toUpperCase()}</p>
+          <p className="eyebrow">{headerName(state, 'buyin')}</p>
           <strong>RÉSULTAT DES MISES · {game.target.toUpperCase()}</strong>
         </div>
       </div>
@@ -930,12 +969,12 @@ function BuyInPayoutScreen({ state }: { state: RoomState }) {
           const crew = payout[team]
           return (
             <article className={`safe-crew-panel buyin-crew team-${team} ${payout.winner === team ? 'is-open' : ''}`} key={team}>
-              <span className="safe-crew-name">ÉQUIPE {state.settings.teams[team].name}</span>
+              <span className="safe-crew-name">{crewWord(state, true)} {state.settings.teams[team].name}</span>
               <dl className="buyin-figures">
-                <div><dt>GAGNÉ SUR {game.target.toUpperCase()}</dt><dd>{crew.gain >= 0 ? '+' : ''}{crew.gain}</dd></div>
-                <div><dt>MISE</dt><dd>{crew.bet}</dd></div>
+                <div><dt>GAGNÉ SUR {game.target.toUpperCase()}</dt><dd>{formatMoneyDelta(crew.gain)}</dd></div>
+                <div><dt>MISE</dt><dd>{formatMoney(crew.bet)}</dd></div>
               </dl>
-              <strong className={`buyin-delta ${crew.delta > 0 ? 'is-gain' : crew.delta < 0 ? 'is-loss' : ''}`}>{crew.delta > 0 ? '+' : crew.delta < 0 ? '−' : ''}{Math.abs(crew.delta)}</strong>
+              <strong className={`buyin-delta ${crew.delta > 0 ? 'is-gain' : crew.delta < 0 ? 'is-loss' : ''}`}>{formatMoneyDelta(crew.delta)}</strong>
               <span className="safe-crew-misses">{crew.bet === 0 ? 'PAS DE MISE' : payout.winner === 'tie' ? 'ÉGALITÉ · MISES RENDUES' : payout.winner === team ? 'MISE EMPOCHÉE' : 'MISE PERDUE'}</span>
             </article>
           )
@@ -963,6 +1002,7 @@ function ViceFmTransitionScreen({ state }: { state: RoomState }) {
     >
       <div className="fm-radio-halo" aria-hidden="true"><Radio /></div>
       <p className="eyebrow">GRANDE FINALE</p>
+      <BeatLine game="fm" state={state} />
       <h1>{state.settings.gameNames.fm}</h1>
       <div className="transition-topic">100.7 · VICE CITY</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
@@ -1001,7 +1041,7 @@ function ViceFmRoundScreen({ state }: { state: RoomState }) {
     >
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">{state.settings.gameNames.fm.toUpperCase()} · {fm.round.modeLabel.toUpperCase()}</p>
+          <p className="eyebrow">{headerName(state, 'fm')} · {fm.round.modeLabel.toUpperCase()}</p>
           <strong>PISTE {fm.roundIndex + 1}/{fm.totalRounds}</strong>
         </div>
         <div
@@ -1022,7 +1062,7 @@ function ViceFmRoundScreen({ state }: { state: RoomState }) {
             />
           ))}
         </div>
-        {fm.round.multiplier === 2 && <span className="fm-double-badge">POINTS ×2</span>}
+        {fm.round.multiplier === 2 && <span className="fm-double-badge">GAINS ×2</span>}
       </div>
 
       {activeAudioUrl && (
@@ -1042,8 +1082,8 @@ function ViceFmRoundScreen({ state }: { state: RoomState }) {
           <h1>{fm.revealedTitle}</h1>
           <h2>{fm.revealedArtist}</h2>
           <div className="emoji-team-gains">
-            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>+{viceGain}</strong></div>
-            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>+{cityGain}</strong></div>
+            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>{formatMoneyDelta(viceGain)}</strong></div>
+            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>{formatMoneyDelta(cityGain)}</strong></div>
           </div>
           <CorrectPlayers players={state.players} results={correctResults} />
         </div>
@@ -1077,13 +1117,13 @@ function ViceFmScoreboard({ state }: { state: RoomState }) {
     >
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.fm.toUpperCase()} TERMINÉ</p>
-        <h1>Scores</h1>
-        <p>Les scores sont conservés.</p>
+        <h1>{state.settings.labels.ledger}</h1>
+        <p>Les montants sont conservés.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -1100,9 +1140,9 @@ function FinaleReadyScreen({ state }: { state: RoomState }) {
       <p className="eyebrow">{state.settings.event.title}</p>
       <h1>VERDICT FINAL</h1>
       <div className="finale-crews">
-        <strong className="team-pink">ÉQUIPE {state.settings.teams.pink.name}</strong>
+        <strong className="team-pink">{crewWord(state, true)} {state.settings.teams.pink.name}</strong>
         <i>VS</i>
-        <strong className="team-cyan">ÉQUIPE {state.settings.teams.cyan.name}</strong>
+        <strong className="team-cyan">{crewWord(state, true)} {state.settings.teams.cyan.name}</strong>
       </div>
       <p>Qui gagne la ville ?</p>
     </motion.section>
@@ -1135,12 +1175,12 @@ function FinaleWinnerScreen({ state }: { state: RoomState }) {
       <div className="winner-rays" aria-hidden="true" />
       <Trophy aria-hidden="true" />
       <p className="eyebrow">{state.settings.event.title}</p>
-      <h1>{tie ? 'ÉGALITÉ' : `ÉQUIPE ${winnerName}`}</h1>
+      <h1>{tie ? 'ÉGALITÉ' : `${state.settings.labels.topCrew.toUpperCase()} ${winnerName}`}</h1>
       <h2>{tie ? 'TOUT LE MONDE GAGNE' : 'GAGNE LA VILLE'}</h2>
       <div className="fm-final-score">
-        <span>{state.settings.teams.pink.name} <strong>{viceScore}</strong></span>
+        <span>{state.settings.teams.pink.name} <strong>{formatMoney(viceScore)}</strong></span>
         <i>—</i>
-        <span><strong>{cityScore}</strong> {state.settings.teams.cyan.name}</span>
+        <span><strong>{formatMoney(cityScore)}</strong> {state.settings.teams.cyan.name}</span>
       </div>
       <div className="fm-winner-players">
         {winners.map((player) => (
@@ -1166,6 +1206,7 @@ function FocusTransitionScreen({ state }: { state: RoomState }) {
     <motion.section className="screen-content city-transition-screen focus-transition-screen" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <div className="focus-lens" aria-hidden="true"><ScanSearch /></div>
       <p className="eyebrow">PROCHAIN JEU</p>
+      <BeatLine game="focus" state={state} />
       <h1>{state.settings.gameNames.focus}</h1>
       <div className="transition-topic">BUZZE AVANT LES AUTRES</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
@@ -1197,7 +1238,7 @@ function FocusRoundScreen({ state }: { state: RoomState }) {
     <motion.section className="screen-content focus-round-screen" initial={{ opacity: 0, scale: 1.04 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">{state.settings.gameNames.focus.toUpperCase()}</p>
+          <p className="eyebrow">{headerName(state, 'focus')}</p>
           <strong>IMAGE {focus.roundIndex + 1}/{focus.totalRounds}</strong>
         </div>
         <div className={`tv-timer ${focus.status === 'reveal' ? 'timer-reveal' : ''}`}>
@@ -1225,7 +1266,7 @@ function FocusRoundScreen({ state }: { state: RoomState }) {
           <span>LA RÉPONSE</span>
           <h1>{focus.revealedAnswer}</h1>
           {correctPlayer ? (
-            <div><PlayerAvatar avatar={correctPlayer.avatar} size="small" /><strong>{correctPlayer.nickname}</strong><em>+{focus.pointsAwarded}</em></div>
+            <div><PlayerAvatar avatar={correctPlayer.avatar} size="small" /><strong>{correctPlayer.nickname}</strong><em>{formatMoneyDelta(focus.pointsAwarded)}</em></div>
           ) : <p>Personne n’a trouvé.</p>}
         </div>
       ) : focus.status === 'buzzed' ? (
@@ -1247,13 +1288,13 @@ function FocusScoreboard({ state }: { state: RoomState }) {
     <motion.section className="screen-content teams-screen" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.focus.toUpperCase()} TERMINÉ</p>
-        <h1>Scores des équipes</h1>
+        <h1>{state.settings.labels.ledger}</h1>
         <p>Prochaine étape : {state.focus.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -1280,10 +1321,11 @@ function TheHeistTransitionScreen({ state }: { state: RoomState }) {
         <i /><i /><i /><i />
       </div>
       <p className="eyebrow">PROCHAIN JEU</p>
+      <BeatLine game="heist" state={state} />
       <h1>{state.settings.gameNames.heist}</h1>
       <div className="transition-topic">OUVRE LE COFFRE</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
-      <p>Quatre manches. Soixante secondes. Cent points par mot.</p>
+      <p>Quatre manches. Soixante secondes. $10K par mot.</p>
     </motion.section>
   )
 }
@@ -1299,15 +1341,15 @@ function TheHeistSetupScreen({ state }: { state: RoomState }) {
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0 }}
     >
-      <p className="eyebrow">{state.settings.gameNames.heist.toUpperCase()} · MANCHE {heist.turnIndex + 1}/{heist.totalTurns}</p>
-      <h1>ÉQUIPE {teamName}</h1>
+      <p className="eyebrow">{headerName(state, 'heist')} · MANCHE {heist.turnIndex + 1}/{heist.totalTurns}</p>
+      <h1>{crewWord(state, true)} {teamName}</h1>
       <div className="heist-clue-giver">
         {clueGiver && <PlayerAvatar avatar={clueGiver.avatar} size="large" />}
         <span>LE GUIDE</span>
         <strong>{clueGiver?.nickname ?? 'Préparation…'}</strong>
       </div>
       <p>Le mot secret apparaît seulement sur son téléphone.</p>
-      <div className="heist-setup-rule">10 MOTS · 60 SECONDES · 100 POINTS</div>
+      <div className="heist-setup-rule">10 MOTS · 60 SECONDES · $10K PAR MOT</div>
       <TeamScoresBar state={state} />
     </motion.section>
   )
@@ -1334,7 +1376,7 @@ function TheHeistTurnScreen({ state }: { state: RoomState }) {
     >
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">{state.settings.gameNames.heist.toUpperCase()} · ÉQUIPE {teamName}</p>
+          <p className="eyebrow">{headerName(state, 'heist')} · {crewWord(state, true)} {teamName}</p>
           <strong>MANCHE {heist.turnIndex + 1}/{heist.totalTurns}</strong>
         </div>
         <div
@@ -1356,7 +1398,7 @@ function TheHeistTurnScreen({ state }: { state: RoomState }) {
       <div className="heist-live-stats">
         <div><span>TROUVÉS</span><strong>{heist.correctCount}</strong></div>
         <div><span>PASSÉS</span><strong>{heist.passedCount}</strong></div>
-        <div><span>POINTS</span><strong>+{heist.correctCount * 100}</strong></div>
+        <div><span>BUTIN</span><strong>{formatMoneyDelta(heist.correctCount * 100)}</strong></div>
       </div>
       <TeamScoresBar state={state} />
     </motion.section>
@@ -1374,12 +1416,11 @@ function TheHeistSummaryScreen({ state }: { state: RoomState }) {
       exit={{ opacity: 0 }}
     >
       <p className="eyebrow">MANCHE {heist.turnIndex + 1} TERMINÉE</p>
-      <h1>ÉQUIPE {teamName}</h1>
+      <h1>{crewWord(state, true)} {teamName}</h1>
       <HeistVaultProgress state={state} />
       <div className="heist-summary-score">
         <span>{heist.correctCount} MOTS TROUVÉS</span>
-        <strong>+{heist.correctCount * 100}</strong>
-        <em>POINTS</em>
+        <strong>{formatMoneyDelta(heist.correctCount * 100)}</strong>
       </div>
       <p>{heist.passedCount} mot{heist.passedCount === 1 ? '' : 's'} passé{heist.passedCount === 1 ? '' : 's'}.</p>
       <TeamScoresBar state={state} />
@@ -1399,13 +1440,13 @@ function TheHeistScoreboard({ state }: { state: RoomState }) {
     >
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.heist.toUpperCase()} TERMINÉ</p>
-        <h1>Le coffre est ouvert</h1>
+        <h1>{state.settings.labels.ledger}</h1>
         <p>Prochaine étape : {state.theHeist.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -1446,6 +1487,7 @@ function BarTransitionScreen({ state }: { state: RoomState }) {
     <motion.section className="screen-content city-transition-screen bar-transition-screen" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <div className="bar-transition-icons" aria-hidden="true"><Flame /><ThumbsDown /></div>
       <p className="eyebrow">PROCHAIN JEU</p>
+      <BeatLine game="bar" state={state} />
       <h1>{state.settings.gameNames.bar}</h1>
       <div className="transition-topic">BAR OU PAS BAR ?</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
@@ -1472,7 +1514,7 @@ function BarRoundScreen({ state }: { state: RoomState }) {
     <motion.section className="screen-content bar-round-screen" initial={{ opacity: 0, y: 50 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -40 }}>
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">{state.settings.gameNames.bar.toUpperCase()}</p>
+          <p className="eyebrow">{headerName(state, 'bar')}</p>
           <strong>PUNCHLINE {game.roundIndex + 1}/{game.totalRounds}</strong>
         </div>
         <div className={`tv-timer ${game.status === 'reveal' ? 'timer-reveal' : ''}`}>
@@ -1493,8 +1535,8 @@ function BarRoundScreen({ state }: { state: RoomState }) {
             <div><span>PAS BAR</span><strong>{game.choiceCounts.pasBar}</strong></div>
           </div>
           <div className="emoji-team-gains">
-            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>+{viceGain}</strong></div>
-            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>+{cityGain}</strong></div>
+            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>{formatMoneyDelta(viceGain)}</strong></div>
+            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>{formatMoneyDelta(cityGain)}</strong></div>
           </div>
           <CorrectPlayers players={state.players} results={correctResults} />
         </div>
@@ -1523,13 +1565,13 @@ function BarScoreboard({ state }: { state: RoomState }) {
     <motion.section className="screen-content teams-screen" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.bar.toUpperCase()} TERMINÉ</p>
-        <h1>Scores des équipes</h1>
+        <h1>{state.settings.labels.ledger}</h1>
         <p>Prochaine étape : {state.barOuPasBar.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -1553,6 +1595,7 @@ function MostWantedTransitionScreen({ state }: { state: RoomState }) {
     >
       <div className="wanted-scanlines" aria-hidden="true" />
       <p className="eyebrow">PROCHAIN JEU</p>
+      <BeatLine game="wanted" state={state} />
       <h1>{state.settings.gameNames.wanted}</h1>
       <div className="transition-topic">IDENTIFIE LA CIBLE</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
@@ -1588,7 +1631,7 @@ function MostWantedScreen({ state }: { state: RoomState }) {
     >
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">{state.settings.gameNames.wanted.toUpperCase()}</p>
+          <p className="eyebrow">{headerName(state, 'wanted')}</p>
           <strong>SUSPECT {wanted.roundIndex + 1}/{wanted.totalRounds}</strong>
         </div>
         <div
@@ -1621,8 +1664,8 @@ function MostWantedScreen({ state }: { state: RoomState }) {
           <span>IDENTITÉ CONFIRMÉE</span>
           <h1>{wanted.revealedAnswer}</h1>
           <div className="emoji-team-gains">
-            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>+{viceGain}</strong></div>
-            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>+{cityGain}</strong></div>
+            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>{formatMoneyDelta(viceGain)}</strong></div>
+            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>{formatMoneyDelta(cityGain)}</strong></div>
           </div>
           <CorrectPlayers players={state.players} results={correctResults} />
         </div>
@@ -1652,13 +1695,13 @@ function MostWantedScoreboard({ state }: { state: RoomState }) {
     >
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.wanted.toUpperCase()} TERMINÉ</p>
-        <h1>Scores des équipes</h1>
+        <h1>{state.settings.labels.ledger}</h1>
         <p>Prochaine étape : {state.mostWanted.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -1682,6 +1725,7 @@ function VicePriceTransitionScreen({ state }: { state: RoomState }) {
     >
       <div className="drive-lanes" aria-hidden="true"><i /><i /><i /></div>
       <p className="eyebrow">PROCHAIN JEU</p>
+      <BeatLine game="price" state={state} />
       <h1>{state.settings.gameNames.price}</h1>
       <div className="transition-topic">LE PLUS PROCHE GAGNE</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
@@ -1721,7 +1765,7 @@ function VicePriceScreen({ state }: { state: RoomState }) {
     >
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">{state.settings.gameNames.price.toUpperCase()}</p>
+          <p className="eyebrow">{headerName(state, 'price')}</p>
           <strong>PRODUIT {price.roundIndex + 1}/{price.totalRounds}</strong>
         </div>
         <div
@@ -1797,15 +1841,15 @@ function VicePriceScreen({ state }: { state: RoomState }) {
                     <PlayerAvatar avatar={player.avatar} size="small" />
                     <span>{result.rank === 1 ? 'MEILLEUR PRIX' : 'DEUXIÈME'}</span>
                     <strong>{player.nickname}</strong>
-                    <em>+{result.points}</em>
+                    <em>{formatMoneyDelta(result.points)}</em>
                   </div>
                 ) : null
               })}
           </div>
 
           <div className="emoji-team-gains">
-            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>+{viceGain}</strong></div>
-            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>+{cityGain}</strong></div>
+            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>{formatMoneyDelta(viceGain)}</strong></div>
+            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>{formatMoneyDelta(cityGain)}</strong></div>
           </div>
         </div>
       ) : (
@@ -1834,13 +1878,13 @@ function VicePriceScoreboard({ state }: { state: RoomState }) {
     >
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.price.toUpperCase()} TERMINÉ</p>
-        <h1>Scores des équipes</h1>
+        <h1>{state.settings.labels.ledger}</h1>
         <p>Prochaine étape : {state.vicePrice.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -1863,7 +1907,8 @@ function StreetTransitionScreen({ state }: { state: RoomState }) {
       exit={{ opacity: 0, scale: 1.05 }}
     >
       <div className="drive-lanes" aria-hidden="true"><i /><i /><i /></div>
-      <p className="eyebrow">PREMIER JEU EN ÉQUIPE</p>
+      <p className="eyebrow">PREMIER JEU EN CREW</p>
+      <BeatLine game="street" state={state} />
       <h1>{state.settings.gameNames.street}</h1>
       <div className="transition-topic">DÉMÊLE LES MOTS</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
@@ -1896,7 +1941,7 @@ function StreetScrambleScreen({ state }: { state: RoomState }) {
     >
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">{state.settings.gameNames.street.toUpperCase()}</p>
+          <p className="eyebrow">{headerName(state, 'street')}</p>
           <strong>MOT {street.roundIndex + 1}/{street.totalRounds}</strong>
         </div>
         <div
@@ -1930,7 +1975,7 @@ function StreetScrambleScreen({ state }: { state: RoomState }) {
           <span>LA RÉPONSE</span>
           <h1>{street.revealedAnswer}</h1>
           {correctPlayer ? (
-            <div className="street-reveal-winner"><PlayerAvatar avatar={correctPlayer.avatar} size="small" /><strong>{correctPlayer.nickname}</strong><em>+{street.pointsAwarded}</em></div>
+            <div className="street-reveal-winner"><PlayerAvatar avatar={correctPlayer.avatar} size="small" /><strong>{correctPlayer.nickname}</strong><em>{formatMoneyDelta(street.pointsAwarded)}</em></div>
           ) : <p>Personne n’a trouvé.</p>}
         </div>
       ) : street.status === 'buzzed' ? (
@@ -1960,13 +2005,13 @@ function StreetScrambleScoreboard({ state }: { state: RoomState }) {
     >
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.street.toUpperCase()} TERMINÉ</p>
-        <h1>Scores des équipes</h1>
+        <h1>{state.settings.labels.ledger}</h1>
         <p>Prochaine étape : {state.streetScramble.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -1991,6 +2036,7 @@ function CityTransitionScreen({ state }: { state: RoomState }) {
     >
       <div className="drive-lanes" aria-hidden="true"><i /><i /><i /></div>
       <p className="eyebrow">PROCHAINE ÉTAPE</p>
+      <BeatLine game="emoji" state={state} />
       <h1>{state.settings.gameNames.emoji}</h1>
       <div className="transition-topic">{emojiGang.topicLabel}</div>
       <div className="transition-countdown">{seconds}</div>
@@ -2038,7 +2084,7 @@ function EmojiGangScreen({ state }: { state: RoomState }) {
     >
       <div className="quiz-topline">
         <div>
-          <p className="eyebrow">{state.settings.gameNames.emoji.toUpperCase()} · {emojiGang.topicLabel.toUpperCase()}</p>
+          <p className="eyebrow">{headerName(state, 'emoji')} · {emojiGang.topicLabel.toUpperCase()}</p>
           <strong>{emojiGang.itemLabel.toUpperCase()} {emojiGang.clueIndex + 1}/{emojiGang.totalClues}</strong>
         </div>
         <div
@@ -2056,8 +2102,8 @@ function EmojiGangScreen({ state }: { state: RoomState }) {
           <span>LA RÉPONSE</span>
           <h1>{emojiGang.revealedAnswer}</h1>
           <div className="emoji-team-gains">
-            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>{viceGain >= 0 ? '+' : ''}{viceGain}</strong></div>
-            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>{cityGain >= 0 ? '+' : ''}{cityGain}</strong></div>
+            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>{formatMoneyDelta(viceGain)}</strong></div>
+            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>{formatMoneyDelta(cityGain)}</strong></div>
           </div>
           <div className="emoji-winners">
             {correctResults.length === 0 && <p>Aucune bonne réponse.</p>}
@@ -2107,13 +2153,13 @@ function EmojiGangScoreboard({ state }: { state: RoomState }) {
     >
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.emoji.toUpperCase()} TERMINÉ</p>
-        <h1>Scores des équipes</h1>
+        <h1>{state.settings.labels.ledger}</h1>
         <p>Prochain jeu : {state.emojiGang.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -2187,8 +2233,9 @@ function TeamScoresBar({ state }: { state: RoomState }) {
 
   return (
     <div className="team-scores-bar">
-      <div className="score-vice"><span>{state.settings.teams.pink.name}</span><strong>{viceScore}</strong></div>
-      <div className="score-city"><strong>{cityScore}</strong><span>{state.settings.teams.cyan.name}</span></div>
+      <div className="score-vice"><span>{state.settings.teams.pink.name}</span><strong>{formatMoney(viceScore)}</strong></div>
+      <small className="team-scores-label">{crewTotalLabel(state)}</small>
+      <div className="score-city"><strong>{formatMoney(cityScore)}</strong><span>{state.settings.teams.cyan.name}</span></div>
     </div>
   )
 }
@@ -2235,6 +2282,7 @@ function TeamsScreen({ state }: { state: RoomState }) {
   const cyan = state.players.filter((player) => player.team === 'cyan')
   const afterIntermission = state.showFlow.currentIndex > 1
   const nextSegment = segmentName(state, state.showFlow.currentSegment)
+  const nextBeat = beatForSegment(state, state.showFlow.currentSegment)
 
   return (
     <motion.section
@@ -2244,41 +2292,58 @@ function TeamsScreen({ state }: { state: RoomState }) {
     >
       <div className="leaderboard-heading">
         <p className="eyebrow">{afterIntermission ? 'PROCHAIN JEU' : 'NOUVELLE PARTIE'}</p>
-        <h1>{afterIntermission ? nextSegment : 'Les équipes'}</h1>
+        {afterIntermission && nextBeat && <p className="beat-line">{nextBeat}</p>}
+        <h1>{afterIntermission ? nextSegment : `Les ${state.settings.labels.crew}s`}</h1>
         <p>
           {afterIntermission
-            ? 'Les scores sont conservés.'
-            : 'Les scores repartent maintenant à zéro.'}
+            ? 'Les montants sont conservés.'
+            : 'Les montants repartent à zéro.'}
         </p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard cards={afterIntermission ? undefined : { date: state.settings.event.date, word: crewWord(state, true), crewName: state.settings.teams.pink.name }} name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard cards={afterIntermission ? undefined : { date: state.settings.event.date, word: crewWord(state, true), crewName: state.settings.teams.cyan.name }} name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
 }
 
-function TeamCard({ name, players, team }: { name: string; players: Player[]; team: 'pink' | 'cyan' }) {
+function TeamCard({ cards, name, players, team }: { cards?: { date: string; word: string; crewName: string }; name: string; players: Player[]; team: 'pink' | 'cyan' }) {
   const score = players.reduce((total, player) => total + player.teamScore, 0)
   return (
     <article className={`team-card team-${team}`}>
       <span>{name}</span>
-      <strong>{score}</strong>
-      <div>
-        {players.map((player) => (
-          <div className="team-player" key={player.id}>
-            <PlayerAvatar avatar={player.avatar} size="small" />
-            <span>{player.nickname}</span>
-          </div>
-        ))}
-      </div>
+      <strong>{formatMoney(score)}</strong>
+      {cards ? (
+        <div className="team-id-cards">
+          {players.map((player) => (
+            <PlayerIdCard
+              avatar={player.avatar}
+              compact
+              crew={{ word: cards.word, name: cards.crewName, team }}
+              date={cards.date}
+              key={player.id}
+              nickname={player.nickname}
+              playerId={player.id}
+            />
+          ))}
+        </div>
+      ) : (
+        <div>
+          {players.map((player) => (
+            <div className="team-player" key={player.id}>
+              <PlayerAvatar avatar={player.avatar} size="small" />
+              <span>{player.nickname}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </article>
   )
 }
 
-function PlayerDock({ date, players }: { date: string; players: Player[] }) {
+function PlayerDock({ crewWordText, date, players, teamNames }: { crewWordText: string; date: string; players: Player[]; teamNames: { pink: string; cyan: string } }) {
   return (
     <section className="player-dock player-id-dock">
       <div className="player-dock-heading">
@@ -2302,6 +2367,7 @@ function PlayerDock({ date, players }: { date: string; players: Player[] }) {
             >
               <PlayerIdCard
                 avatar={player.avatar}
+                crew={player.team ? { word: crewWordText, name: teamNames[player.team], team: player.team } : null}
                 compact
                 connected={player.connected}
                 date={date}
