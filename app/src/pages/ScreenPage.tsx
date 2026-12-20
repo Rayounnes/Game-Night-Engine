@@ -1522,13 +1522,15 @@ function RaidResult({ state }: { state: RoomState }) {
       <p className="eyebrow">DESCENTE DE POLICE</p>
       <h1 className="raid-caught">{caught?.nickname ?? 'Quelqu’un'} se fait attraper</h1>
       {caught && team && (
-        <PlayerIdCard
-          avatar={caught.avatar}
-          crew={{ word: crewWord(state, true), name: state.settings.teams[team].name, team }}
-          date={state.settings.event.date}
-          nickname={caught.nickname}
-          playerId={caught.id}
-        />
+        <div className="raid-card">
+          <PlayerIdCard
+            avatar={caught.avatar}
+            crew={{ word: crewWord(state, true), name: state.settings.teams[team].name, team }}
+            date={state.settings.event.date}
+            nickname={caught.nickname}
+            playerId={caught.id}
+          />
+        </div>
       )}
       <p className="raid-order">{raid.touched ? 'Le plus lent à toucher son téléphone.' : 'N’a pas touché son téléphone.'}</p>
       {raid.fine > 0 && team && <p className="raid-fine">{crewWord(state, true)} {state.settings.teams[team].name} {formatMoneyDelta(-raid.fine)}</p>}
