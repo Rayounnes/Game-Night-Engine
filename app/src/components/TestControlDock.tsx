@@ -124,6 +124,16 @@ function getTestActions(state: RoomState): TestAction[] {
   const canStart = connectedPlayers > 0 && state.buzzer.status === 'idle'
   const segment = state.showFlow.currentSegment
 
+  // The Buy-In payout shows on top of whatever game just ended.
+  if (state.buyIn.status === 'payout') return [{ event: 'host:buyin-dismiss', label: 'Fermer le résultat des mises' }]
+  if (segment === 'buyin') {
+    const game = state.buyIn
+    if (game.status === 'idle') return [{ event: 'host:buyin-start', label: 'Démarrer The Buy-In', disabled: !canStart }]
+    if (game.status === 'betting') return [{ event: 'host:buyin-close', label: 'Fermer les mises', tone: 'danger' }]
+    if (game.status === 'sealed') return [{ event: 'host:buyin-continue', label: `Continuer vers ${game.target}` }]
+    return []
+  }
+
   if (segment === 'quiz') {
     const quiz = state.quiz
     if (quiz.status === 'idle') {
@@ -366,6 +376,7 @@ function segmentLabel(state: RoomState, segment: SegmentId): string {
     case 'safe': return state.settings.gameNames.safe
     case 'dye': return state.settings.gameNames.dye
     case 'alibi': return state.settings.gameNames.alibi
+    case 'buyin': return state.settings.gameNames.buyin
     case 'switch': return state.settings.gameNames.switch
     case 'fm': return state.settings.gameNames.fm
   }

@@ -1,0 +1,84 @@
+// Checks the show configuration migration (schema version 1 -> 2).
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { defaultShowConfig } from '../server/showConfig.ts'
+
+const cwd = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const newGames = ['safe', 'dye', 'alibi', 'buyin']
+const expectedV2Order = [
+  'quiz', 'emoji-films', 'street', 'emoji-places', 'price', 'bar', 'emoji-people', 'wanted',
+  'focus', 'emoji-songs', 'buyin', 'heist', 'safe', 'dye', 'alibi', 'switch', 'fm',
+]
+
+function version1Config() {
+  const legacy = structuredClone(defaultShowConfig)
+  legacy.schemaVersion = 1
+  legacy.event.title = 'Soirée du propriétaire'
+  legacy.sequence = expectedV2Order.filter((segment) => !['buyin', 'safe', 'dye', 'alibi'].includes(segment))
+  for (const key of newGames) delete legacy.games[key]
+  return legacy
+}
+
+function probe(mode, config, extraEnv = {}) {
+  const directory = mkdtempSync(join(tmpdir(), 'vice-city-migration-'))
+  try {
+    writeFileSync(join(directory, 'show.json'), JSON.stringify(config))
+    const result = spawnSync('node', ['--import', 'tsx', 'scripts/migration-probe.mjs', mode], {
+      cwd,
+      env: { ...process.env, SHOW_CONFIG_DATA_DIR: directory, ...extraEnv },
+      encoding: 'utf8',
+    })
+    if (result.status !== 0 || result.stderr.includes('Invalid show configuration')) throw new Error(`probe ${mode} failed: ${result.stderr || result.stdout}`)
+    return JSON.parse(result.stdout.trim().split('\n').at(-1))
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+}
+
+function assert(condition, message) {
+  if (!condition) {
+    console.error(`✗ ${message}`)
+    process.exit(1)
+  }
+}
+
+// (a) A version 1 file without the new games gets all four, placed once.
+const upgraded = probe('load', version1Config())
+assert(upgraded.title === 'Soirée du propriétaire', 'version 1 file was replaced by defaults instead of upgraded')
+assert(upgraded.schemaVersion === 2, 'version 1 file was not marked as version 2')
+assert(newGames.every((key) => upgraded.games.includes(key)), 'version 1 file is missing a new game block')
+assert(JSON.stringify(upgraded.sequence) === JSON.stringify(expectedV2Order), `version 1 sequence upgraded wrongly: ${upgraded.sequence.join(',')}`)
+console.log('✓ version 1 file upgrades to version 2 with all four games placed')
+
+// (a2) Without The Heist the new segments go before Vice FM.
+const noHeist = version1Config()
+noHeist.sequence = noHeist.sequence.filter((segment) => segment !== 'heist')
+const noHeistResult = probe('load', noHeist)
+assert(
+  JSON.stringify(noHeistResult.sequence) === JSON.stringify([
+    'quiz', 'emoji-films', 'street', 'emoji-places', 'price', 'bar', 'emoji-people', 'wanted',
+    'focus', 'emoji-songs', 'switch', 'buyin', 'safe', 'dye', 'alibi', 'fm',
+  ]),
+  `upgrade without heist placed segments wrongly: ${noHeistResult.sequence.join(',')}`,
+)
+console.log('✓ upgrade without The Heist inserts the segments before Vice FM')
+
+// (b) A version 2 file that omits segments keeps omitting them.
+const trimmed = structuredClone(defaultShowConfig)
+trimmed.event.title = 'Soirée du propriétaire'
+trimmed.sequence = expectedV2Order.filter((segment) => !['dye', 'buyin', 'switch'].includes(segment))
+const kept = probe('load', trimmed)
+assert(kept.title === 'Soirée du propriétaire', 'version 2 file was replaced by defaults')
+assert(JSON.stringify(kept.sequence) === JSON.stringify(trimmed.sequence), `version 2 sequence changed on reload: ${kept.sequence.join(',')}`)
+console.log('✓ version 2 file keeps the segments the owner removed')
+
+// (c) Backup restore still works, for version 2 and version 1 backups.
+const restored = probe('restore', structuredClone(defaultShowConfig), { LEGACY_CONFIG: JSON.stringify(version1Config()) })
+assert(restored.title === defaultShowConfig.event.title, 'restoring a version 2 backup did not bring back the saved version')
+assert(restored.legacy.schemaVersion === 2 && JSON.stringify(restored.legacy.sequence) === JSON.stringify(expectedV2Order), 'restoring a version 1 backup did not upgrade it')
+console.log('✓ backup restore works for version 2 and upgrades version 1 backups')
+
+console.log('PASS: configuration migration')

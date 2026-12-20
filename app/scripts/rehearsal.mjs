@@ -187,6 +187,7 @@ try {
   editedConfig.games.safe.lockoutMs = 3_000
   editedConfig.games.dye.penalty = 300
   editedConfig.games.alibi.matchPoints = 175
+  editedConfig.games.buyin.durationMs = 25_000
   editedConfig.games.switch.name = 'LE DERNIER ÉCHANGE'
   editedConfig.games.switch.bluffDurationMs = 23_000
   editedConfig.games.switch.points = 650
@@ -238,6 +239,7 @@ try {
       state.safeCracker.lockoutMs === 3_000 &&
       state.dyePack.penalty === 300 &&
       state.alibi.matchPoints === 175 &&
+      state.buyIn.durationMs === 25_000 &&
       state.settings.gameNames.switch === 'LE DERNIER ÉCHANGE' &&
       state.theSwitch.durationMs === 23_000 &&
       state.viceFm.totalRounds === 11,
@@ -292,6 +294,7 @@ try {
       state.safeCracker.lockoutMs === 5_000 &&
       state.dyePack.penalty === 250 &&
       state.alibi.matchPoints === 150 &&
+      state.buyIn.durationMs === 30_000 &&
       state.settings.gameNames.switch === 'The Switch' &&
       state.theSwitch.durationMs === 20_000 &&
       state.viceFm.totalRounds === 10,
@@ -316,6 +319,7 @@ try {
   const playerSecrets = new Map()
   const playerSwitchBags = new Map()
   const playerSafeClues = new Map()
+  const playerBuyInBets = new Map()
 
   for (let index = 0; index < 8; index += 1) {
     const socket = io(playerUrl)
@@ -323,6 +327,7 @@ try {
     socket.on('player:heist-secret', (secret) => { playerSecrets.set(index, secret) })
     socket.on('player:switch-bag', (bag) => { playerSwitchBags.set(index, bag) })
     socket.on('player:safe-clues', (clues) => { playerSafeClues.set(index, clues) })
+    socket.on('player:buyin-bet', (amount) => { playerBuyInBets.set(index, amount) })
     sockets.push(socket)
     await waitFor(() => socket.connected, `player ${index + 1} connect`)
     const joined = await acknowledge(socket, 'player:join', {
@@ -448,6 +453,13 @@ try {
   host.emit('host:buzzer-close')
   await waitFor(() => state.buzzer.status === 'idle', 'buzzer close')
   passed('host-activated buzzer lock, retry, scoring, and TV sync')
+
+  const crewScore = (team) => state.players
+    .filter((player) => player.team === team)
+    .reduce((total, player) => total + player.teamScore, 0)
+  const crewIndexes = (team) => state.players
+    .map((player) => (player.team === team ? playerIds.indexOf(player.id) : -1))
+    .filter((index) => index >= 0)
 
   async function playEmoji(topic) {
     host.emit('host:emoji-start', topic)
@@ -683,6 +695,67 @@ try {
 
   await playEmoji('songs')
 
+  const scoreBeforeBuyIn = { pink: crewScore('pink'), cyan: crewScore('cyan') }
+  host.emit('host:buyin-start')
+  await waitFor(() => state.buyIn.status === 'betting', 'buyin betting')
+  if (state.buyIn.target !== 'The Heist' || state.buyIn.durationMs !== 30_000) throw new Error('Buy-In target or duration is wrong')
+  const bankerIndex = {
+    pink: playerIds.indexOf(state.buyIn.bankerIds.pink),
+    cyan: playerIds.indexOf(state.buyIn.bankerIds.cyan),
+  }
+  for (const team of ['pink', 'cyan']) {
+    if (state.players.find((player) => player.id === playerIds[bankerIndex[team]])?.team !== team) {
+      throw new Error('Buy-In banker is not in their own crew')
+    }
+    if (state.buyIn.caps[team] !== Math.max(0, Math.min(Math.floor(scoreBeforeBuyIn[team] / 250) * 250, 1_000))) {
+      throw new Error('Buy-In cap is wrong')
+    }
+  }
+  const pinkBet = Math.min(state.buyIn.caps.pink, 500)
+  const cyanBet = Math.min(state.buyIn.caps.cyan, 250)
+  if (pinkBet <= cyanBet) throw new Error('Buy-In test needs distinct bets')
+  const teammate = crewIndexes('pink').find((index) => index !== bankerIndex.pink)
+  const refusals = [
+    await acknowledge(players[teammate], 'player:buyin-bet', pinkBet),
+    await acknowledge(players[bankerIndex.cyan], 'player:buyin-bet', state.buyIn.caps.cyan + 250),
+    await acknowledge(players[bankerIndex.cyan], 'player:buyin-bet', 125),
+    await acknowledge(players[bankerIndex.cyan], 'player:buyin-bet', -250),
+    await acknowledge(players[bankerIndex.cyan], 'player:buyin-bet', 250.5),
+    await acknowledge(players[bankerIndex.cyan], 'player:buyin-bet', '250'),
+  ]
+  if (refusals.some((result) => result.ok)) throw new Error('Buy-In accepted an invalid bet or a non-banker')
+  const sealedPink = await acknowledge(players[bankerIndex.pink], 'player:buyin-bet', pinkBet)
+  if (!sealedPink.ok) throw new Error('Buy-In banker bet refused')
+  await waitFor(() => state.buyIn.sealed.pink && !state.buyIn.sealed.cyan, 'buyin pink sealed')
+  const rebet = await acknowledge(players[bankerIndex.pink], 'player:buyin-bet', 0)
+  if (rebet.ok) throw new Error('Buy-In bet changed after sealing')
+  for (const visible of [state, screenState, ...playerStates.values()]) {
+    if (/"bets?"/.test(JSON.stringify(visible.buyIn)) || visible.buyIn.payout !== null) {
+      throw new Error('Buy-In bet leaked before the payout')
+    }
+  }
+  await waitFor(() => playerBuyInBets.get(bankerIndex.pink) === pinkBet, 'buyin banker private amount')
+  if (players.some((_socket, index) => index !== bankerIndex.pink && typeof playerBuyInBets.get(index) === 'number')) {
+    throw new Error('Buy-In amount reached another player')
+  }
+  const sealedCyan = await acknowledge(players[bankerIndex.cyan], 'player:buyin-bet', cyanBet)
+  if (!sealedCyan.ok) throw new Error('Cyan banker bet refused')
+  await waitFor(() => state.buyIn.status === 'sealed', 'buyin closes when both sealed')
+  const baselineBeforeContinue = { pink: crewScore('pink'), cyan: crewScore('cyan') }
+  host.emit('host:buyin-continue')
+  await waitFor(() => state.buyIn.status === 'pending' && state.showFlow.currentSegment === 'heist', 'buyin continue')
+  // Pink scores 100 extra before The Heist, so pink gains more in the target game.
+  host.emit('host:buzzer-open')
+  await waitFor(() => state.buzzer.status === 'open', 'buyin buzzer open')
+  const pinkBuzz = await acknowledgeOnly(players[crewIndexes('pink')[0]], 'player:buzzer-buzz')
+  if (!pinkBuzz.ok) throw new Error('Buzz during pending Buy-In failed')
+  await waitFor(() => state.buzzer.status === 'buzzed', 'buyin buzzer buzzed')
+  host.emit('host:buzzer-correct')
+  await waitFor(() => state.buzzer.status === 'correct', 'buyin buzzer correct')
+  host.emit('host:buzzer-close')
+  await waitFor(() => state.buzzer.status === 'idle', 'buyin buzzer close')
+  passed('The Buy-In betting rules and secrecy')
+
   host.emit('host:heist-start')
   for (let turnIndex = 0; turnIndex < 4; turnIndex += 1) {
     await waitFor(
@@ -757,17 +830,29 @@ try {
     () => state.theHeist.completed && state.showFlow.currentSegment === 'safe',
     'heist finish',
   )
+  await waitFor(() => state.buyIn.status === 'payout', 'buyin payout')
+  const payout = state.buyIn.payout
+  const finalScores = { pink: crewScore('pink'), cyan: crewScore('cyan') }
+  if (payout.winner !== 'pink' || payout.pink.delta !== pinkBet || payout.cyan.delta !== -cyanBet ||
+    payout.pink.bet !== pinkBet || payout.cyan.bet !== cyanBet ||
+    payout.pink.gain - payout.cyan.gain !== 100 ||
+    payout.pink.gain !== finalScores.pink - payout.pink.delta - baselineBeforeContinue.pink ||
+    payout.cyan.gain !== finalScores.cyan - payout.cyan.delta - baselineBeforeContinue.cyan) {
+    throw new Error('Buy-In payout signs or totals are wrong')
+  }
+  if (screenState.buyIn.payout?.winner !== 'pink') throw new Error('Buy-In payout did not reach the TV')
+  host.emit('host:safe-start')
+  await sleep(250)
+  if (state.safeCracker.status !== 'idle') throw new Error('A game started while the Buy-In payout was showing')
+  host.emit('host:buyin-dismiss')
+  await waitFor(() => state.buyIn.status === 'idle' && state.buyIn.completed, 'buyin dismiss')
+  passed('The Buy-In payout signs, totals, and show lock')
+
   passed('The Heist secrecy and reconnection')
 
   passed('all Emoji Gang intermissions')
 
   const originalSafes = loadedConfig.config.games.safe.rounds
-  const crewScore = (team) => state.players
-    .filter((player) => player.team === team)
-    .reduce((total, player) => total + player.teamScore, 0)
-  const crewIndexes = (team) => state.players
-    .map((player) => (player.team === team ? playerIds.indexOf(player.id) : -1))
-    .filter((index) => index >= 0)
   const publicStates = () => [screenState, ...[...playerStates.values()]]
   const scoreBeforeSafe = { pink: crewScore('pink'), cyan: crewScore('cyan') }
 
@@ -1112,6 +1197,69 @@ try {
   )
   if (!state.viceFm.winnerTeam) throw new Error('Vice FM winner missing')
   passed('Vice FM double-points finale')
+
+  // Buy-In on the last game: bets settle before Vice FM computes its winner.
+  host.emit('host:quiz-reset')
+  await waitFor(
+    () => state.showFlow.currentIndex === 0 && state.quiz.status === 'idle' && state.buyIn.status === 'idle',
+    'reset for the final Buy-In scenario',
+  )
+  const shortShow = await acknowledgeOnly(admin, 'admin:get-config')
+  const shortConfig = structuredClone(shortShow.config)
+  shortConfig.sequence = ['quiz', 'buyin', 'fm']
+  shortConfig.games.buyin.step = 50
+  shortConfig.games.buyin.maxBet = 100
+  const savedShort = await acknowledge(admin, 'admin:save-config', {
+    config: shortConfig,
+    expectedRevision: shortShow.config.revision,
+  })
+  if (!savedShort.ok) throw new Error(`Short show save failed: ${savedShort.errors.join(' ')}`)
+  await waitFor(() => state.settings.sequence.length === 3, 'short show applied')
+  host.emit('host:test-select-segment', 'buyin')
+  await waitFor(() => state.showFlow.currentSegment === 'buyin' && state.quiz.status === 'teams', 'short show buyin')
+  async function award(team, times) {
+    for (let count = 0; count < times; count += 1) {
+      host.emit('host:buzzer-open')
+      await waitFor(() => state.buzzer.status === 'open', 'final buzzer open')
+      const buzz = await acknowledgeOnly(players[crewIndexes(team)[0]], 'player:buzzer-buzz')
+      if (!buzz.ok) throw new Error('Final scenario buzz failed')
+      await waitFor(() => state.buzzer.status === 'buzzed', 'final buzzer buzzed')
+      host.emit('host:buzzer-correct')
+      await waitFor(() => state.buzzer.status === 'correct', 'final buzzer correct')
+      host.emit('host:buzzer-close')
+      await waitFor(() => state.buzzer.status === 'idle', 'final buzzer closed')
+    }
+  }
+  await award('cyan', 2)
+  await award('pink', 1)
+  host.emit('host:buyin-start')
+  await waitFor(() => state.buyIn.status === 'betting' && state.buyIn.target === 'Vice FM', 'final buyin betting')
+  if (state.buyIn.caps.pink !== 100 || state.buyIn.caps.cyan !== 100) throw new Error('Final Buy-In caps are wrong')
+  const finalPinkBanker = playerIds.indexOf(state.buyIn.bankerIds.pink)
+  const finalCyanBanker = playerIds.indexOf(state.buyIn.bankerIds.cyan)
+  await acknowledge(players[finalPinkBanker], 'player:buyin-bet', 100)
+  await acknowledge(players[finalCyanBanker], 'player:buyin-bet', 0)
+  await waitFor(() => state.buyIn.status === 'sealed', 'final buyin sealed')
+  host.emit('host:buyin-continue')
+  await waitFor(() => state.buyIn.status === 'pending' && state.showFlow.currentSegment === 'fm', 'final buyin pending')
+  await award('pink', 1)
+  host.emit('host:fm-start')
+  await waitFor(() => state.viceFm.status === 'round', 'final fm start', 12_000)
+  for (let roundIndex = 0; roundIndex < state.viceFm.totalRounds; roundIndex += 1) {
+    await waitFor(() => state.viceFm.status === 'round' && state.viceFm.roundIndex === roundIndex, `final fm round ${roundIndex + 1}`, 12_000)
+    host.emit('host:fm-reveal')
+    await waitFor(() => state.viceFm.status === 'reveal', `final fm reveal ${roundIndex + 1}`)
+    host.emit(roundIndex === state.viceFm.totalRounds - 1 ? 'host:fm-scoreboard' : 'host:fm-next')
+  }
+  await waitFor(() => state.viceFm.status === 'scoreboard', 'final fm scoreboard')
+  if (crewScore('pink') !== 200 || crewScore('cyan') !== 200) throw new Error('Final scenario setup is not a tie before the payout')
+  host.emit('host:fm-winner')
+  await waitFor(() => state.viceFm.status === 'winner' && state.buyIn.status === 'payout', 'final fm winner and payout')
+  if (crewScore('pink') !== 300 || crewScore('cyan') !== 200 || state.viceFm.winnerTeam !== 'pink') {
+    throw new Error('Vice FM computed its winner before the Buy-In was settled')
+  }
+  if (state.buyIn.payout.pink.delta !== 100 || state.buyIn.payout.cyan.delta !== 0) throw new Error('Final Buy-In payout is wrong')
+  passed('Buy-In on Vice FM settles before the winner is computed')
 
   console.log('\nPASS: complete show rehearsal')
 } finally {

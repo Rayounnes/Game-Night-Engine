@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeftRight, BellRing, Bomb, BriefcaseBusiness, Check, Disc3, Droplets, Fingerprint, Flame, LockKeyhole, LockKeyholeOpen, Radio, ScanSearch, ThumbsDown, ThumbsUp, Trophy, Vault, Volume2, X } from 'lucide-react'
+import { ArrowLeftRight, BellRing, Bomb, BriefcaseBusiness, Check, Coins, Disc3, Droplets, Fingerprint, Flame, LockKeyhole, LockKeyholeOpen, Radio, ScanSearch, ThumbsDown, ThumbsUp, Trophy, Vault, Volume2, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import type { CSSProperties } from 'react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
@@ -16,6 +16,7 @@ import { useRoom } from '../useRoom'
 const optionLetters = ['A', 'B', 'C', 'D']
 
 function activeScreenTheme(state: RoomState) {
+  if (state.buyIn.status === 'payout' || state.buyIn.status === 'betting' || state.buyIn.status === 'sealed') return 'buyin'
   if (state.viceFm.status !== 'idle') return 'fm'
   if (state.theSwitch.status !== 'idle') return 'switch'
   if (state.safeCracker.status !== 'idle') return 'safe'
@@ -40,7 +41,13 @@ export function ScreenPage() {
       <MiamiBackdrop />
       <ScreenHeader connected={connected} title={state.settings.event.title} />
       <AnimatePresence mode="wait">
-        {state.alibi.status === 'transition' ? (
+        {state.buyIn.status === 'payout' ? (
+          <BuyInPayoutScreen key="buyin-payout" state={state} />
+        ) : state.buyIn.status === 'betting' ? (
+          <BuyInBettingScreen key="buyin-betting" state={state} />
+        ) : state.buyIn.status === 'sealed' ? (
+          <BuyInSealedScreen key="buyin-sealed" state={state} />
+        ) : state.alibi.status === 'transition' ? (
           <AlibiTransitionScreen key="alibi-transition" state={state} />
         ) : ['setup', 'prep', 'question', 'compare', 'verdict'].includes(state.alibi.status) ? (
           <AlibiScreen key={`alibi-${state.alibi.turnIndex}`} state={state} />
@@ -853,6 +860,83 @@ function AlibiScoreboard({ state }: { state: RoomState }) {
         <div className="versus-mark">VS</div>
         <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
+    </motion.section>
+  )
+}
+
+function BuyInBettingScreen({ state }: { state: RoomState }) {
+  const game = state.buyIn
+  const remainingMs = useCountdown(game.startedAt, game.durationMs, game.status === 'betting', state.serverNow)
+  const progress = game.durationMs ? remainingMs / game.durationMs : 0
+  return (
+    <motion.section className="screen-content buyin-screen" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -18 }}>
+      <div className="quiz-topline">
+        <div>
+          <p className="eyebrow">{state.settings.gameNames.buyin.toUpperCase()}</p>
+          <strong>MISEZ SUR {game.target.toUpperCase()}</strong>
+        </div>
+        <div className="tv-timer" style={{ '--timer-progress': progress } as CSSProperties}>{Math.ceil(remainingMs / 1000)}</div>
+      </div>
+      <div className="safe-crews">
+        {(['pink', 'cyan'] as const).map((team) => {
+          const banker = state.players.find((player) => player.id === game.bankerIds[team])
+          return (
+            <article className={`safe-crew-panel buyin-crew team-${team} ${game.sealed[team] ? 'is-open' : ''}`} key={team}>
+              <span className="safe-crew-name">ÉQUIPE {state.settings.teams[team].name}</span>
+              {banker ? <PlayerAvatar avatar={banker.avatar} size="large" /> : <div className="safe-crew-lock"><Coins aria-hidden="true" /></div>}
+              <strong>{banker?.nickname ?? 'Pas de banquier'}</strong>
+              <span className="safe-crew-misses">{game.sealed[team] ? 'MISE SCELLÉE' : 'Réfléchit…'}</span>
+            </article>
+          )
+        })}
+      </div>
+      <TeamScoresBar state={state} />
+    </motion.section>
+  )
+}
+
+function BuyInSealedScreen({ state }: { state: RoomState }) {
+  const game = state.buyIn
+  return (
+    <motion.section className="screen-content buyin-sealed-screen" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
+      <div className="dye-bag-mark" aria-hidden="true"><LockKeyhole /></div>
+      <p className="eyebrow">{state.settings.gameNames.buyin.toUpperCase()}</p>
+      <h1>LES MISES SONT SCELLÉES</h1>
+      <p className="alibi-hint">Sur {game.target}, l’équipe qui marque le plus de points gagne sa mise. L’autre perd la sienne.</p>
+      <TeamScoresBar state={state} />
+    </motion.section>
+  )
+}
+
+function BuyInPayoutScreen({ state }: { state: RoomState }) {
+  const game = state.buyIn
+  const payout = game.payout
+  if (!payout) return null
+  return (
+    <motion.section className="screen-content buyin-screen buyin-payout-screen" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
+      <div className="quiz-topline">
+        <div>
+          <p className="eyebrow">{state.settings.gameNames.buyin.toUpperCase()}</p>
+          <strong>RÉSULTAT DES MISES · {game.target.toUpperCase()}</strong>
+        </div>
+      </div>
+      <div className="safe-crews">
+        {(['pink', 'cyan'] as const).map((team) => {
+          const crew = payout[team]
+          return (
+            <article className={`safe-crew-panel buyin-crew team-${team} ${payout.winner === team ? 'is-open' : ''}`} key={team}>
+              <span className="safe-crew-name">ÉQUIPE {state.settings.teams[team].name}</span>
+              <dl className="buyin-figures">
+                <div><dt>GAGNÉ SUR {game.target.toUpperCase()}</dt><dd>{crew.gain >= 0 ? '+' : ''}{crew.gain}</dd></div>
+                <div><dt>MISE</dt><dd>{crew.bet}</dd></div>
+              </dl>
+              <strong className={`buyin-delta ${crew.delta > 0 ? 'is-gain' : crew.delta < 0 ? 'is-loss' : ''}`}>{crew.delta > 0 ? '+' : crew.delta < 0 ? '−' : ''}{Math.abs(crew.delta)}</strong>
+              <span className="safe-crew-misses">{payout.winner === 'tie' ? 'ÉGALITÉ · MISES RENDUES' : payout.winner === team ? 'MISE EMPOCHÉE' : 'MISE PERDUE'}</span>
+            </article>
+          )
+        })}
+      </div>
+      <TeamScoresBar state={state} />
     </motion.section>
   )
 }
@@ -2052,6 +2136,7 @@ function segmentName(state: RoomState, segment: RoomState['showFlow']['currentSe
     case 'safe': return state.settings.gameNames.safe
     case 'dye': return state.settings.gameNames.dye
     case 'alibi': return state.settings.gameNames.alibi
+    case 'buyin': return state.settings.gameNames.buyin
     case 'switch': return state.settings.gameNames.switch
     case 'fm': return state.settings.gameNames.fm
   }

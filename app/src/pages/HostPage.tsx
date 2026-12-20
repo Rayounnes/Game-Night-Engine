@@ -18,6 +18,7 @@ export function HostPage() {
   const safeCracker = state.safeCracker
   const dyePack = state.dyePack
   const alibi = state.alibi
+  const buyIn = state.buyIn
   const viceFm = state.viceFm
   const remainingMs = useCountdown(
     quiz.startedAt,
@@ -105,6 +106,13 @@ export function HostPage() {
     state.serverNow,
   )
   const alibiSeconds = Math.ceil(alibiRemainingMs / 1000)
+  const buyInRemainingMs = useCountdown(
+    buyIn.startedAt,
+    buyIn.durationMs,
+    buyIn.status === 'betting',
+    state.serverNow,
+  )
+  const buyInSeconds = Math.ceil(buyInRemainingMs / 1000)
   const alibiSuspects = alibi.suspectIds.map((id) => state.players.find((player) => player.id === id)?.nickname ?? '')
   const dyeHolder = state.players.find((player) => player.id === dyePack.holderId)
   const finalDyeRound = dyePack.roundIndex === dyePack.totalRounds - 1
@@ -141,6 +149,7 @@ export function HostPage() {
     safeCracker.status === 'idle' &&
     dyePack.status === 'idle' &&
     alibi.status === 'idle' &&
+    ['idle', 'pending'].includes(buyIn.status) &&
     theSwitch.status === 'idle' &&
     viceFm.status === 'idle'
   const canStart = connectedPlayers > 0 && buzzer.status === 'idle'
@@ -203,6 +212,7 @@ export function HostPage() {
                 safeCracker.status !== 'idle' ||
                 dyePack.status !== 'idle' ||
                 alibi.status !== 'idle' ||
+                ['betting', 'sealed', 'payout'].includes(buyIn.status) ||
                 theSwitch.status !== 'idle' ||
                 viceFm.status !== 'idle'
               }
@@ -252,6 +262,7 @@ export function HostPage() {
                   safeCracker.status === 'idle' &&
                   dyePack.status === 'idle' &&
                   alibi.status === 'idle' &&
+                  ['idle', 'pending'].includes(buyIn.status) &&
                   theSwitch.status === 'idle' &&
                   viceFm.status === 'idle' && (
                   <button
@@ -797,6 +808,55 @@ export function HostPage() {
           {focus.completed && <p className="host-note">{state.settings.gameNames.focus} terminé.</p>}
         </article>
 
+        <article className="host-panel buyin-control-panel">
+          <div className="panel-title-row">
+            <h2>{state.settings.gameNames.buyin}</h2>
+            <span>{buyIn.status === 'betting' ? `${buyInSeconds}s` : buyInLabel(buyIn.status)}</span>
+          </div>
+
+          {quiz.status === 'teams' && state.showFlow.currentSegment === 'buyin' && buyIn.status === 'idle' && !buyIn.completed && (
+            <>
+              <p className="host-note">Chaque équipe mise en secret sur {buyIn.target}. L’équipe qui marque le plus gagne sa mise, l’autre perd la sienne.</p>
+              <button className="primary-button host-main-action" disabled={!canStart} onClick={() => socket.emit('host:buyin-start')} type="button">Démarrer {state.settings.gameNames.buyin}</button>
+            </>
+          )}
+
+          {buyIn.status === 'betting' && (
+            <>
+              <div className="host-question-summary">
+                <span>MISES SUR {buyIn.target.toUpperCase()}</span>
+                <strong>{state.settings.teams.pink.name} : {buyIn.sealed.pink ? 'scellée' : 'en cours'} · {state.settings.teams.cyan.name} : {buyIn.sealed.cyan ? 'scellée' : 'en cours'}</strong>
+                <small>Les montants restent secrets jusqu’au résultat.</small>
+              </div>
+              <button className="danger-button host-main-action" onClick={() => socket.emit('host:buyin-close')} type="button">Fermer les mises</button>
+            </>
+          )}
+
+          {buyIn.status === 'sealed' && (
+            <>
+              <p className="host-note">Mises scellées. Continue vers {buyIn.target} : le résultat s’affichera à la fin du jeu.</p>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:buyin-continue')} type="button">Continuer vers {buyIn.target}</button>
+            </>
+          )}
+
+          {buyIn.status === 'pending' && <p className="host-note">Mises en attente. Résultat à la fin de {buyIn.target}.</p>}
+
+          {buyIn.status === 'payout' && buyIn.payout && (
+            <>
+              <div className="host-question-summary">
+                <span>RÉSULTAT DES MISES</span>
+                <strong>
+                  {state.settings.teams.pink.name} {buyIn.payout.pink.delta >= 0 ? '+' : ''}{buyIn.payout.pink.delta}
+                  {' · '}
+                  {state.settings.teams.cyan.name} {buyIn.payout.cyan.delta >= 0 ? '+' : ''}{buyIn.payout.cyan.delta}
+                </strong>
+              </div>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:buyin-dismiss')} type="button">Fermer le résultat</button>
+            </>
+          )}
+
+          {buyIn.completed && buyIn.status === 'idle' && <p className="host-note">{state.settings.gameNames.buyin} terminé.</p>}
+        </article>
         <article className="host-panel heist-control-panel">
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.heist}</h2>
@@ -1246,6 +1306,9 @@ export function HostPage() {
 }
 
 function showLabel(state: RoomState): string {
+  if (state.buyIn.status === 'betting' || state.buyIn.status === 'sealed' || state.buyIn.status === 'payout') {
+    return `${state.settings.gameNames.buyin} · ${buyInLabel(state.buyIn.status)}`
+  }
   const { quiz, emojiGang, streetScramble, vicePrice, barOuPasBar, mostWanted, focus, theHeist, safeCracker, dyePack, alibi, theSwitch, viceFm } = state
   const names = state.settings.gameNames
   if (viceFm.status !== 'idle') return `${names.fm} · ${viceFmLabel(viceFm.status)}`
@@ -1262,6 +1325,17 @@ function showLabel(state: RoomState): string {
   return emojiGang.status === 'idle'
     ? quiz.status === 'idle' ? 'Lobby' : `${names.quiz} · ${quizLabel(quiz.status)}`
     : `${names.emoji} · ${emojiGangLabel(emojiGang.status)}`
+}
+
+function buyInLabel(status: string): string {
+  switch (status) {
+    case 'idle': return 'Prêt'
+    case 'betting': return 'Mises en cours'
+    case 'sealed': return 'Mises scellées'
+    case 'pending': return 'En attente du résultat'
+    case 'payout': return 'Résultat'
+    default: return status
+  }
 }
 
 function alibiLabel(status: string): string {

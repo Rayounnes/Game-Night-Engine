@@ -65,6 +65,7 @@ export const SEGMENT_IDS = [
   'wanted',
   'focus',
   'emoji-songs',
+  'buyin',
   'heist',
   'safe',
   'dye',
@@ -150,6 +151,12 @@ export type ShowConfig = {
       pointsPerWord: number
       words: string[]
     }
+    buyin: {
+      name: string
+      durationMs: number
+      step: number
+      maxBet: number
+    }
     alibi: {
       name: string
       prepDurationMs: number
@@ -205,6 +212,7 @@ export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' |
     safe: string
     dye: string
     alibi: string
+    buyin: string
     switch: string
     fm: string
   }
@@ -295,6 +303,12 @@ export const defaultShowConfig: ShowConfig = {
       pointsPerWord: 100,
       words: [...theHeistWords],
     },
+    buyin: {
+      name: 'The Buy-In',
+      durationMs: 30_000,
+      step: 250,
+      maxBet: 1_000,
+    },
     alibi: {
       name: 'The Alibi',
       prepDurationMs: 45_000,
@@ -337,6 +351,12 @@ export const defaultShowConfig: ShowConfig = {
   },
 }
 
+// Constants used while loading must exist before the first load below.
+const SCHEMA_VERSION = 2
+// Segments introduced by schema version 2, in the order they are inserted.
+// buyin goes right before heist; the others go right after it.
+const SCHEMA_V2_SEGMENTS_AFTER_HEIST: SegmentId[] = ['safe', 'dye', 'alibi']
+
 let currentConfig = loadConfig()
 
 export function getShowConfig(): ShowConfig {
@@ -362,6 +382,7 @@ export function getPublicShowSettings(): PublicShowSettings {
       safe: currentConfig.games.safe.name,
       dye: currentConfig.games.dye.name,
       alibi: currentConfig.games.alibi.name,
+      buyin: currentConfig.games.buyin.name,
       switch: currentConfig.games.switch.name,
       fm: currentConfig.games.fm.name,
     },
@@ -739,6 +760,7 @@ export function validateShowConfig(value: unknown): string[] {
   validateSafeCracker(games.safe, errors)
   validateDyePack(games.dye, errors)
   validateAlibi(games.alibi, errors)
+  validateBuyIn(games.buyin, errors)
 
   const switchGame = isRecord(games.switch) ? games.switch : null
   if (!switchGame) {
@@ -787,6 +809,21 @@ export function validateShowConfig(value: unknown): string[] {
   validateUniquePublicIds(isRecord(games.fm) ? games.fm.rounds : null, 'games.fm.rounds', errors)
 
   return errors.slice(0, 100)
+}
+
+function validateBuyIn(value: unknown, errors: string[]) {
+  const buyin = isRecord(value) ? value : null
+  if (!buyin) {
+    errors.push('games.buyin doit être un objet.')
+    return
+  }
+  validateText(buyin.name, 'games.buyin.name', 1, 40, errors)
+  validateInteger(buyin.durationMs, 'games.buyin.durationMs', 5_000, 120_000, errors)
+  validateInteger(buyin.step, 'games.buyin.step', 1, 10_000, errors)
+  validateInteger(buyin.maxBet, 'games.buyin.maxBet', 0, 100_000, errors)
+  if (Number.isInteger(buyin.step) && Number.isInteger(buyin.maxBet) && Number(buyin.maxBet) % Number(buyin.step) !== 0) {
+    errors.push('games.buyin.maxBet doit être un multiple de games.buyin.step.')
+  }
 }
 
 function validateAlibi(value: unknown, errors: string[]) {
@@ -885,12 +922,12 @@ function validateSafeCracker(value: unknown, errors: string[]) {
   validateUniqueIds(safe.rounds, 'games.safe.rounds', errors)
 }
 
-const SCHEMA_VERSION = 2
-// Segments introduced by schema version 2, in the order they are inserted.
-// buyin goes right before heist; the others go right after it.
-const SCHEMA_V2_SEGMENTS_AFTER_HEIST: SegmentId[] = ['safe', 'dye', 'alibi']
-
 function upgradeSequenceToV2(sequence: string[]) {
+  if (!sequence.includes('buyin')) {
+    const heistIndex = sequence.indexOf('heist')
+    const fmIndex = sequence.indexOf('fm')
+    sequence.splice(heistIndex >= 0 ? heistIndex : fmIndex >= 0 ? fmIndex : sequence.length, 0, 'buyin')
+  }
   let cursor = sequence.indexOf('heist')
   for (const segment of SCHEMA_V2_SEGMENTS_AFTER_HEIST) {
     if (sequence.includes(segment)) {
@@ -953,6 +990,7 @@ function migrateShowConfig(value: unknown): unknown {
   if (!isRecord(migrated.games.safe)) migrated.games.safe = structuredClone(defaultShowConfig.games.safe)
   if (!isRecord(migrated.games.dye)) migrated.games.dye = structuredClone(defaultShowConfig.games.dye)
   if (!isRecord(migrated.games.alibi)) migrated.games.alibi = structuredClone(defaultShowConfig.games.alibi)
+  if (!isRecord(migrated.games.buyin)) migrated.games.buyin = structuredClone(defaultShowConfig.games.buyin)
   // Segments are only inserted while upgrading a version 1 file, once. A version 2 file keeps
   // exactly the sequence the owner saved, even when a segment was removed on purpose.
   const legacyVersion = !Number.isInteger(migrated.schemaVersion) || Number(migrated.schemaVersion) < 2

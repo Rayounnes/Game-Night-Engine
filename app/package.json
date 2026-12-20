@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint src server scripts",
     "verify-safes": "node --import tsx scripts/verify-safes.mjs",
-    "rehearsal": "npm run build && npm run verify-safes && node scripts/rehearsal.mjs",
+    "check-migration": "node --import tsx scripts/check-migration.mjs",
+    "rehearsal": "npm run build && npm run verify-safes && npm run check-migration && node scripts/rehearsal.mjs",
     "start": "tsx server/index.ts",
     "serve": "npm run build && npm start"
   },

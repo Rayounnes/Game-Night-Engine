@@ -73,6 +73,7 @@ export type AlibiStatus =
   | 'verdict'
   | 'summary'
   | 'scoreboard'
+export type BuyInStatus = 'idle' | 'betting' | 'sealed' | 'pending' | 'payout'
 export type SwitchChoice = 'keep' | 'switch'
 export type SwitchBagContent = 'money' | 'empty'
 export type ViceFmStatus =
@@ -378,6 +379,27 @@ export type AlibiState = {
   turnPoints: number
 }
 
+export type BuyInPayoutCrew = {
+  gain: number
+  bet: number
+  delta: number
+}
+
+export type BuyInState = {
+  status: BuyInStatus
+  runId: string | null
+  completed: boolean
+  target: string
+  startedAt: number | null
+  durationMs: number
+  step: number
+  maxBet: number
+  bankerIds: Record<CrewId, string | null>
+  caps: Record<CrewId, number>
+  sealed: Record<CrewId, boolean>
+  payout: { pink: BuyInPayoutCrew; cyan: BuyInPayoutCrew; winner: CrewId | 'tie' } | null
+}
+
 export type PublicViceFmRound = {
   id: string
   modeLabel: string
@@ -476,6 +498,7 @@ export type SegmentId =
   | 'wanted'
   | 'focus'
   | 'emoji-songs'
+  | 'buyin'
   | 'heist'
   | 'safe'
   | 'dye'
@@ -508,6 +531,7 @@ export type PublicShowSettings = {
     safe: string
     dye: string
     alibi: string
+    buyin: string
     switch: string
     fm: string
   }
@@ -545,6 +569,7 @@ export type RoomState = {
   safeCracker: SafeCrackerState
   dyePack: DyePackState
   alibi: AlibiState
+  buyIn: BuyInState
   theSwitch: TheSwitchState
   viceFm: ViceFmState
   updatedAt: number
@@ -608,6 +633,7 @@ export type JoinResult =
       currentHeistSecret: string | null
       currentSwitchBag: SwitchBagContent | null
       currentSafeClues: string[] | null
+      currentBuyInBet: number | null
       currentViceFmAnswer: CurrentViceFmAnswer | null
       state: RoomState
     }
@@ -659,4 +685,8 @@ export type SafeCodeResult =
 
 export type AlibiAnswerResult =
   | { ok: true; answer: string }
+  | { ok: false; error: string }
+
+export type BuyInBetResult =
+  | { ok: true; amount: number }
   | { ok: false; error: string }

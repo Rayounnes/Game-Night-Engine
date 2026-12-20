@@ -1,0 +1,37 @@
+// Child process used by check-migration.mjs. SHOW_CONFIG_DATA_DIR points at a scratch directory.
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { getShowConfig, restoreShowConfigBackup, saveShowConfig, listShowConfigBackups } from '../server/showConfig.ts'
+
+const mode = process.argv[2]
+const config = getShowConfig()
+const summary = () => ({
+  title: config.event.title,
+  schemaVersion: config.schemaVersion,
+  sequence: config.sequence,
+  games: ['safe', 'dye', 'alibi', 'buyin'].filter((key) => config.games[key]),
+})
+
+if (mode === 'load') {
+  console.log(JSON.stringify(summary()))
+} else if (mode === 'restore') {
+  // A saved version 2 config can be restored from its own backup.
+  const edited = structuredClone(config)
+  edited.event.title = 'Probe edited'
+  const saved = saveShowConfig(edited, config.revision)
+  if (!saved.ok) throw new Error(saved.errors.join(' '))
+  const [backup] = listShowConfigBackups()
+  const restored = restoreShowConfigBackup(backup.id, saved.config.revision)
+  if (!restored.ok) throw new Error(restored.errors.join(' '))
+  // A version 1 backup is upgraded once when restored.
+  const legacy = JSON.parse(process.env.LEGACY_CONFIG)
+  const legacyId = 'show-1-1700000000000-abc123.json'
+  mkdirSync(join(process.env.SHOW_CONFIG_DATA_DIR, 'backups'), { recursive: true })
+  writeFileSync(join(process.env.SHOW_CONFIG_DATA_DIR, 'backups', legacyId), JSON.stringify(legacy))
+  const legacyRestored = restoreShowConfigBackup(legacyId, restored.config.revision)
+  if (!legacyRestored.ok) throw new Error(legacyRestored.errors.join(' '))
+  console.log(JSON.stringify({
+    title: restored.config.event.title,
+    legacy: { schemaVersion: legacyRestored.config.schemaVersion, sequence: legacyRestored.config.sequence, games: ['safe', 'dye', 'alibi', 'buyin'].filter((key) => legacyRestored.config.games[key]) },
+  }))
+}

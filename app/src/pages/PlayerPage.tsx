@@ -21,6 +21,7 @@ import {
   type MostWantedAnswerResult,
   type Player,
   type AlibiAnswerResult,
+  type BuyInBetResult,
   type RoomState,
   type SafeCodeResult,
   type StreetAnswerResult,
@@ -77,6 +78,7 @@ export function PlayerPage() {
   const [heistSecret, setHeistSecret] = useState<string | null>(null)
   const [switchBag, setSwitchBag] = useState<SwitchBagContent | null>(null)
   const [safeClues, setSafeClues] = useState<string[] | null>(null)
+  const [buyInBet, setBuyInBet] = useState<number | null>(null)
   const resuming = useRef(false)
 
   useEffect(() => {
@@ -91,11 +93,16 @@ export function PlayerPage() {
       setSafeClues(Array.isArray(clues) && clues.every((clue) => typeof clue === 'string') ? clues : null)
     }
     socket.on('player:switch-bag', onSwitchBag)
+    const onBuyInBet = (amount: unknown) => {
+      setBuyInBet(typeof amount === 'number' ? amount : null)
+    }
     socket.on('player:safe-clues', onSafeClues)
+    socket.on('player:buyin-bet', onBuyInBet)
     return () => {
       socket.off('player:heist-secret', onHeistSecret)
       socket.off('player:switch-bag', onSwitchBag)
       socket.off('player:safe-clues', onSafeClues)
+      socket.off('player:buyin-bet', onBuyInBet)
     }
   }, [socket])
 
@@ -226,6 +233,7 @@ export function PlayerPage() {
     setHeistSecret(result.currentHeistSecret)
     setSwitchBag(result.currentSwitchBag)
     setSafeClues(result.currentSafeClues)
+    setBuyInBet(result.currentBuyInBet)
     if (result.currentViceFmAnswer) {
       const key = fmAnswerKey(
         result.state.viceFm.runId,
@@ -427,6 +435,18 @@ export function PlayerPage() {
     )
   }
 
+  function sendBuyInBet(amount: number): Promise<BuyInBetResult | null> {
+    return new Promise((resolve) => {
+      socket.timeout(3_000).emit(
+        'player:buyin-bet',
+        amount,
+        (timeoutError: Error | null, result?: BuyInBetResult) => {
+          resolve(timeoutError || !result ? null : result)
+        },
+      )
+    })
+  }
+
   function sendAlibiAnswer(answer: string): Promise<AlibiAnswerResult | null> {
     return new Promise((resolve) => {
       socket.timeout(3_000).emit(
@@ -536,7 +556,9 @@ export function PlayerPage() {
         onPriceGuess={guessPrice}
         onStreetAnswer={answerStreet}
         onStreetDraftChange={updateStreetDraft}
+        buyInBet={buyInBet}
         onAlibiAnswer={sendAlibiAnswer}
+        onBuyInBet={sendBuyInBet}
         onSafeCode={sendSafeCode}
         onSwitchChoice={chooseSwitch}
         safeClues={safeClues}
@@ -652,7 +674,9 @@ function PlayerExperience({
   onPriceGuess,
   onStreetAnswer,
   onStreetDraftChange,
+  buyInBet,
   onAlibiAnswer,
+  onBuyInBet,
   onSafeCode,
   onSwitchChoice,
   onWantedAnswer,
@@ -686,7 +710,9 @@ function PlayerExperience({
   onPriceGuess: (roundId: string, guess: string) => void
   onStreetAnswer: (roundId: string, answer: string) => void
   onStreetDraftChange: (key: string, draft: string) => void
+  buyInBet: number | null
   onAlibiAnswer: (answer: string) => Promise<AlibiAnswerResult | null>
+  onBuyInBet: (amount: number) => Promise<BuyInBetResult | null>
   onSafeCode: (code: string) => Promise<SafeCodeResult | null>
   onSwitchChoice: (choice: SwitchChoice) => void
   onWantedAnswer: (roundId: string, answer: string) => void
@@ -715,7 +741,23 @@ function PlayerExperience({
   const safe = state.safeCracker
   const dye = state.dyePack
   const alibi = state.alibi
+  const buyIn = state.buyIn
   const fm = state.viceFm
+
+  if (buyIn.status === 'payout' || buyIn.status === 'sealed') return <LookAtTv />
+
+  if (buyIn.status === 'betting') {
+    return (
+      <BuyInPhone
+        bet={buyInBet}
+        connected={connected}
+        key={`buyin-${buyIn.runId}`}
+        onBet={onBuyInBet}
+        player={player}
+        state={state}
+      />
+    )
+  }
 
   if (state.buzzer.status !== 'idle') {
     return (
@@ -1579,6 +1621,86 @@ function AlibiScoreboardPhone({ connected, player, state }: { connected: boolean
         <strong className="result-score">POINTS</strong>
         <p className="waiting-message">Prochaine étape : {state.alibi.nextGame}.</p>
       </motion.section>
+    </main>
+  )
+}
+
+function BuyInPhone({ bet, connected, onBet, player, state }: {
+  bet: number | null
+  connected: boolean
+  onBet: (amount: number) => Promise<BuyInBetResult | null>
+  player: Player
+  state: RoomState
+}) {
+  const game = state.buyIn
+  const team = player.team
+  const isBanker = Boolean(team) && game.bankerIds[team!] === player.id
+  const banker = team ? state.players.find((candidate) => candidate.id === game.bankerIds[team]) : undefined
+  const cap = team ? game.caps[team] : 0
+  const [amount, setAmount] = useState(0)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const [lookUp, setLookUp] = useState(false)
+  const remainingMs = useCountdown(game.startedAt, game.durationMs, game.status === 'betting', state.serverNow)
+  const sealedAmount = bet
+  useEffect(() => {
+    if (sealedAmount === null) return
+    const timeout = window.setTimeout(() => setLookUp(true), 2_600)
+    return () => window.clearTimeout(timeout)
+  }, [sealedAmount])
+
+  if (!team || game.status !== 'betting' || lookUp) return <LookAtTv />
+  const options = Array.from({ length: Math.floor(cap / game.step) + 1 }, (_, index) => index * game.step)
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (pending || !isBanker || sealedAmount !== null) return
+    setPending(true)
+    setError('')
+    const result = await onBet(amount)
+    setPending(false)
+    if (!result) setError('Connexion perdue. Réessaie.')
+    else if (!result.ok) setError(result.error)
+  }
+
+  return (
+    <main className={`phone-page quiz-phone-page buyin-phone-page team-phone-${team}`}>
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label={state.settings.gameNames.buyin.toUpperCase()} />
+      <motion.form className="phone-quiz-card buyin-phone-card glass-panel" onSubmit={submit} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }}>
+        <PhoneTimer durationMs={game.durationMs} remainingMs={remainingMs} />
+        <p className="eyebrow">MISE SUR {game.target.toUpperCase()}</p>
+        {isBanker && sealedAmount === null && (
+          <>
+            <h1 className="buyin-amount">{amount}</h1>
+            {options.length <= 9 ? (
+              <div className="buyin-chips">
+                {options.map((option) => (
+                  <button aria-pressed={amount === option} className={amount === option ? 'is-selected' : ''} key={option} onClick={() => setAmount(option)} type="button">{option}</button>
+                ))}
+              </div>
+            ) : (
+              <input aria-label="Montant de la mise" className="buyin-range" max={cap} min={0} onChange={(event) => setAmount(Number(event.target.value))} step={game.step} type="range" value={amount} />
+            )}
+            <p className="safe-phone-status is-alarm" role="alert">{error}</p>
+            <button className="primary-button" disabled={pending} type="submit">{pending ? 'ENVOI…' : 'Sceller la mise'}</button>
+          </>
+        )}
+        {isBanker && sealedAmount !== null && (
+          <div className="safe-phone-open">
+            <Coins aria-hidden="true" />
+            <h1>MISE SCELLÉE</h1>
+            <p className="buyin-amount">{sealedAmount}</p>
+          </div>
+        )}
+        {!isBanker && (
+          <div className="safe-phone-open">
+            <Coins aria-hidden="true" />
+            <h1>{banker?.nickname ?? 'Ton banquier'} mise pour l’équipe</h1>
+            <p className="waiting-message">Conseillez votre banquier.</p>
+          </div>
+        )}
+      </motion.form>
     </main>
   )
 }
@@ -3018,6 +3140,7 @@ function segmentName(state: RoomState, segment: RoomState['showFlow']['currentSe
     case 'safe': return state.settings.gameNames.safe
     case 'dye': return state.settings.gameNames.dye
     case 'alibi': return state.settings.gameNames.alibi
+    case 'buyin': return state.settings.gameNames.buyin
     case 'switch': return state.settings.gameNames.switch
     case 'fm': return state.settings.gameNames.fm
   }

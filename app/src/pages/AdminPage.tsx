@@ -18,6 +18,7 @@ const segmentLabels: Record<string, string> = {
   safe: 'Safe Cracker',
   dye: 'Dye Pack',
   alibi: 'The Alibi',
+  buyin: 'The Buy-In',
   switch: 'The Switch',
   fm: 'Vice FM',
 }
@@ -52,6 +53,7 @@ const ruleCards: Array<{ key: string; fields: RuleField[] }> = [
   { key: 'bar', fields: [answerTime, transitionTime, ...baseScoring] },
   { key: 'wanted', fields: [answerTime, transitionTime, ...baseScoring] },
   { key: 'focus', fields: [answerTime, transitionTime, ...baseScoring, count('Flou maximum', ['maxBlurPx'], 5, 100, 'px')] },
+  { key: 'buyin', fields: [seconds('Temps pour miser', ['durationMs'], 5, 120), count('Pas de la mise', ['step'], 1, 10000, 'pts'), points('Mise maximale', ['maxBet'], 100000)] },
   { key: 'heist', fields: [answerTime, transitionTime, points('Points par mot', ['pointsPerWord']), count('Manches', ['turns'], 2, 20), count('Mots par manche', ['wordsPerTurn'], 1, 50)] },
   { key: 'safe', fields: [seconds('Temps par coffre', ['durationMs'], 10, 300), transitionTime, seconds('Blocage après un faux code', ['lockoutMs'], 0, 60), points('Première équipe', ['scoring', 'first']), points('Deuxième équipe', ['scoring', 'second'])] },
   { key: 'dye', fields: [seconds('Explosion au plus tôt', ['minDurationMs'], 5, 120), seconds('Explosion au plus tard', ['maxDurationMs'], 5, 180), transitionTime, points('Pénalité de l’équipe', ['penalty'])] },
@@ -82,6 +84,7 @@ const adminSections = [
   { id: 'bar', label: 'Bar ou pas Bar' },
   { id: 'wanted', label: 'Most Wanted' },
   { id: 'focus', label: 'Vice Focus' },
+  { id: 'buyin', label: 'The Buy-In' },
   { id: 'heist', label: 'The Heist' },
   { id: 'safe', label: 'Safe Cracker' },
   { id: 'dye', label: 'Dye Pack' },
@@ -1230,9 +1233,23 @@ export function AdminPage() {
         </div>
       </section>
 
+      <section className="admin-section" hidden={activeSection !== 'buyin'}>
+        <div className="admin-section-heading">
+          <div><span>11</span><h2>The Buy-In</h2></div>
+          <p>Un pari secret juste avant le jeu suivant dans l’ordre de la soirée.</p>
+        </div>
+        <div className="admin-switch-overview">
+          <article><b>01</b><strong>Le banquier</strong><span>Un joueur par équipe, tiré au hasard, mise sur son téléphone pendant {config.games.buyin.durationMs / 1000} secondes.</span></article>
+          <article><b>02</b><strong>La mise</strong><span>Par pas de {config.games.buyin.step} points, au maximum {config.games.buyin.maxBet} points et jamais plus que le score de l’équipe.</span></article>
+          <article><b>03</b><strong>Le secret</strong><span>Les montants restent cachés. Seul le fait d’avoir scellé est visible.</span></article>
+          <article><b>04</b><strong>Le résultat</strong><span>Après le jeu, l’équipe qui a marqué le plus empoche sa mise. L’autre perd la sienne. Égalité : mises rendues.</span></article>
+        </div>
+        <p className="admin-switch-note">Le temps, le pas et la mise maximale se règlent dans « Temps et points ».</p>
+      </section>
+
       <section className="admin-section" hidden={activeSection !== 'heist'}>
         <div className="admin-section-heading">
-          <div><span>11</span><h2>Mots The Heist</h2></div>
+          <div><span>12</span><h2>Mots The Heist</h2></div>
           <button className="primary-button admin-add-question" onClick={addHeistWord} type="button"><Plus size={17} /> Ajouter un mot</button>
         </div>
         <div className={`admin-word-count ${config.games.heist.words.length < heistRequiredWords ? 'is-short' : ''}`}>
@@ -1257,7 +1274,7 @@ export function AdminPage() {
 
       <section className="admin-section" hidden={activeSection !== 'safe'}>
         <div className="admin-section-heading">
-          <div><span>12</span><h2>Coffres Safe Cracker</h2></div>
+          <div><span>13</span><h2>Coffres Safe Cracker</h2></div>
           <button className="primary-button admin-add-question" onClick={addSafeRound} type="button"><Plus size={17} /> Ajouter un coffre</button>
         </div>
         <p className="admin-switch-note">Chaque équipe reçoit son coffre. Les indices (un par ligne) sont distribués aux téléphones de l’équipe. Ensemble, ils doivent désigner un seul code.</p>
@@ -1288,7 +1305,7 @@ export function AdminPage() {
 
       <section className="admin-section" hidden={activeSection !== 'dye'}>
         <div className="admin-section-heading">
-          <div><span>13</span><h2>Thèmes Dye Pack</h2></div>
+          <div><span>14</span><h2>Thèmes Dye Pack</h2></div>
           <button className="primary-button admin-add-question" onClick={addDyeTheme} type="button"><Plus size={17} /> Ajouter un thème</button>
         </div>
         <p className="admin-switch-note">Un thème par sac. Le moment de l’explosion est tiré au hasard entre le délai minimal et maximal.</p>
@@ -1310,7 +1327,7 @@ export function AdminPage() {
 
       <section className="admin-section" hidden={activeSection !== 'alibi'}>
         <div className="admin-section-heading">
-          <div><span>14</span><h2>Scénarios The Alibi</h2></div>
+          <div><span>15</span><h2>Scénarios The Alibi</h2></div>
           <button className="primary-button admin-add-question" onClick={addAlibiScenario} type="button"><Plus size={17} /> Ajouter un scénario</button>
         </div>
         <p className="admin-switch-note">Le tour n utilise le scénario n. Les questions (une par ligne, 8 au maximum) sont posées dans l’ordre.</p>
@@ -1337,7 +1354,7 @@ export function AdminPage() {
 
       <section className="admin-section" hidden={activeSection !== 'switch'}>
         <div className="admin-section-heading">
-          <div><span>15</span><h2>The Switch</h2></div>
+          <div><span>16</span><h2>The Switch</h2></div>
           <p>Le jeu crée automatiquement les duels entre les deux équipes.</p>
         </div>
         <div className="admin-switch-overview">
@@ -1351,7 +1368,7 @@ export function AdminPage() {
 
       <section className="admin-section" hidden={activeSection !== 'fm'}>
         <div className="admin-section-heading">
-          <div><span>16</span><h2>Pistes Vice FM</h2></div>
+          <div><span>17</span><h2>Pistes Vice FM</h2></div>
           <button className="primary-button admin-add-question" onClick={addFmRound} type="button"><Plus size={17} /> Ajouter une piste</button>
         </div>
         <div className="admin-fm-list">
@@ -1390,7 +1407,7 @@ export function AdminPage() {
 
       <section className="admin-section" hidden={activeSection !== 'media'}>
         <div className="admin-section-heading">
-          <div><span>17</span><h2>Bibliothèque locale</h2></div>
+          <div><span>18</span><h2>Bibliothèque locale</h2></div>
           <p>Les fichiers restent sur ce Mac.</p>
         </div>
         <div className="admin-media-uploaders">
@@ -1459,7 +1476,7 @@ export function AdminPage() {
 
       <section className="admin-section" hidden={activeSection !== 'history'}>
         <div className="admin-section-heading">
-          <div><span>18</span><h2>Versions sauvegardées</h2></div>
+          <div><span>19</span><h2>Versions sauvegardées</h2></div>
           <button className="secondary-button admin-history-refresh" onClick={refreshHistory} type="button"><History size={17} /> Actualiser</button>
         </div>
         {backups.length === 0 ? (
@@ -1478,7 +1495,7 @@ export function AdminPage() {
 
       <section className="admin-section admin-advanced-section" hidden={activeSection !== 'advanced'}>
         <div className="admin-section-heading">
-          <div><span>19</span><h2>Contenu avancé</h2></div>
+          <div><span>20</span><h2>Contenu avancé</h2></div>
           <p>Questions, réponses, manches, mots, images et pistes audio.</p>
         </div>
         <details>
@@ -1570,6 +1587,7 @@ function segmentDisplayName(config: AdminConfig, segment: string): string {
     safe: 'safe',
     dye: 'dye',
     alibi: 'alibi',
+    buyin: 'buyin',
     switch: 'switch',
     fm: 'fm',
   }

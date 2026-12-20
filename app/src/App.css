@@ -5520,3 +5520,28 @@ body {
 @media (max-width: 760px) {
   .alibi-suspects { grid-template-columns: 1fr; }
 }
+
+/* The Buy-In */
+.theme-buyin .screen-header { border-bottom-color: rgba(241, 182, 158, .28); }
+.buyin-screen { width: min(1380px, 100%); margin: 0 auto; align-content: center; gap: clamp(14px, 2vh, 26px); padding: 18px 0 8px; }
+.buyin-screen .quiz-topline { margin-bottom: 0; }
+.buyin-crew > strong { font-size: clamp(1.8rem, 3.4vw, 3.4rem); }
+.buyin-sealed-screen { display: grid; justify-items: center; align-content: center; gap: clamp(16px, 2.6vh, 32px); text-align: center; }
+.buyin-sealed-screen h1 { margin: 0; font-size: clamp(3rem, 7vw, 7.4rem); line-height: .95; }
+.buyin-sealed-screen .alibi-hint { max-width: 1000px; }
+.buyin-sealed-screen .team-scores-bar { justify-self: stretch; width: min(1380px, 100%); }
+.buyin-figures { display: grid; gap: 10px; width: 100%; margin: 0; }
+.buyin-figures div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 10px 16px; border-radius: 10px; background: rgba(255, 255, 255, .06); }
+.buyin-figures dt { color: rgba(255, 255, 255, .6); font-size: clamp(.8rem, 1.1vw, 1.1rem); font-weight: 900; letter-spacing: .08em; }
+.buyin-figures dd { margin: 0; font-size: clamp(1.4rem, 2.4vw, 2.4rem); font-weight: 1000; font-variant-numeric: tabular-nums; }
+.buyin-delta { font-size: clamp(3rem, 6vw, 6rem) !important; font-variant-numeric: tabular-nums; }
+.buyin-delta.is-gain { color: #f1b95d; }
+.buyin-delta.is-loss { color: #ed6d72; }
+.buyin-phone-card { display: flex; flex-direction: column; gap: 14px; min-height: min(78dvh, 640px); }
+.buyin-phone-card .eyebrow { margin: 0; text-align: center; }
+.buyin-amount { margin: 0; text-align: center; font-size: 4.2rem; font-variant-numeric: tabular-nums; }
+.buyin-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.buyin-chips button { min-width: 78px; min-height: 58px; border: 2px solid rgba(255, 255, 255, .25); border-radius: 999px; color: #fff; background: rgba(255, 255, 255, .07); font-size: 1.2rem; font-weight: 900; }
+.buyin-chips button.is-selected { color: #241a10; background: #f1b95d; border-color: #f1b95d; }
+.buyin-range { width: 100%; }
+.buyin-phone-card .primary-button { margin-top: auto; }

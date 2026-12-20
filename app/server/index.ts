@@ -10,6 +10,7 @@ import {
   type AnswerResult,
   type BarChoice,
   type BarVoteResult,
+  type BuyInBetResult,
   type BuzzerBuzzResult,
   type CrewId,
   type EmojiAnswerResult,
@@ -76,6 +77,9 @@ let barOuPasBarRounds = showConfig.games.bar.rounds
 let mostWantedRounds = showConfig.games.wanted.rounds
 let focusRounds = showConfig.games.focus.rounds
 let theHeistWords = showConfig.games.heist.words
+let buyInDurationMs = showConfig.games.buyin.durationMs
+let buyInStep = showConfig.games.buyin.step
+let buyInMaxBet = showConfig.games.buyin.maxBet
 let alibiScenariosList = showConfig.games.alibi.scenarios
 let alibiTransitionMs = showConfig.games.alibi.transitionMs
 let alibiPrepMs = showConfig.games.alibi.prepDurationMs
@@ -146,6 +150,7 @@ const state: RoomState = {
   safeCracker: createEmptySafeCrackerState(),
   dyePack: createEmptyDyePackState(),
   alibi: createEmptyAlibiState(),
+  buyIn: createEmptyBuyInState(),
   theSwitch: createEmptyTheSwitchState(),
   viceFm: createEmptyViceFmState(),
   updatedAt: Date.now(),
@@ -219,6 +224,11 @@ let theSwitchTimer: ReturnType<typeof setTimeout> | undefined
 let safeTimer: ReturnType<typeof setTimeout> | undefined
 let dyeTimer: ReturnType<typeof setTimeout> | undefined
 let alibiTimer: ReturnType<typeof setTimeout> | undefined
+let buyInTimer: ReturnType<typeof setTimeout> | undefined
+// Bets stay on the server until the payout.
+let buyInBets: Record<CrewId, number | null> = { pink: null, cyan: null }
+let buyInBaseline: Record<CrewId, number> | null = null
+let buyInTarget: SegmentId | null = null
 let alibiTeams: CrewId[] = []
 let alibiQuestions: string[] = []
 let alibiUsedSuspects = new Set<string>()
@@ -414,6 +424,7 @@ hostIo.on('connection', (socket) => {
       state.safeCracker.status !== 'idle' ||
       state.dyePack.status !== 'idle' ||
       state.alibi.status !== 'idle' ||
+      buyInBusy() ||
       state.theSwitch.status !== 'idle' ||
       state.viceFm.status !== 'idle'
     ) return
@@ -435,6 +446,7 @@ hostIo.on('connection', (socket) => {
       state.safeCracker.status !== 'idle' ||
       state.dyePack.status !== 'idle' ||
       state.alibi.status !== 'idle' ||
+      buyInBusy() ||
       state.theSwitch.status !== 'idle' ||
       state.viceFm.status !== 'idle'
     ) return
@@ -531,6 +543,10 @@ hostIo.on('connection', (socket) => {
   socket.on('host:alibi-mismatch', () => judgeAlibi(false))
   socket.on('host:alibi-next', nextAlibi)
   socket.on('host:alibi-finish', finishAlibi)
+  socket.on('host:buyin-start', startBuyIn)
+  socket.on('host:buyin-close', closeBuyInBetting)
+  socket.on('host:buyin-continue', continueBuyIn)
+  socket.on('host:buyin-dismiss', dismissBuyIn)
   socket.on('host:switch-start', startTheSwitch)
   socket.on('host:switch-start-bluff', startTheSwitchBluff)
   socket.on('host:switch-end-bluff', openTheSwitchDecision)
@@ -605,6 +621,7 @@ function registerPlayerSocket(io: Server) {
           currentHeistSecret: getCurrentHeistSecret(joinedPlayerId),
           currentSwitchBag: getCurrentSwitchBag(joinedPlayerId),
           currentSafeClues: getCurrentSafeClues(joinedPlayerId),
+          currentBuyInBet: getCurrentBuyInBet(joinedPlayerId),
           currentViceFmAnswer: getCurrentViceFmAnswer(joinedPlayerId),
           state: publicState(),
         })
@@ -672,6 +689,14 @@ function registerPlayerSocket(io: Server) {
       (acknowledge: (result: FocusBuzzResult) => void) => {
         if (typeof acknowledge !== 'function') return
         acknowledge(recordFocusBuzz(joinedPlayerId))
+      },
+    )
+
+    socket.on(
+      'player:buyin-bet',
+      (amount: unknown, acknowledge: (result: BuyInBetResult) => void) => {
+        if (typeof acknowledge !== 'function') return
+        acknowledge(placeBuyInBet(joinedPlayerId, amount))
       },
     )
 
@@ -745,6 +770,7 @@ function canOpenBuzzer(): boolean {
     state.safeCracker.status === 'idle' &&
     state.dyePack.status === 'idle' &&
     state.alibi.status === 'idle' &&
+    !buyInBusy() &&
     state.theSwitch.status === 'idle' &&
     state.viceFm.status === 'idle'
 }
@@ -999,6 +1025,7 @@ function formTeams() {
   state.safeCracker = createEmptySafeCrackerState()
   state.dyePack = createEmptyDyePackState()
   state.alibi = createEmptyAlibiState()
+  state.buyIn = createEmptyBuyInState()
   state.theSwitch = createEmptyTheSwitchState()
   state.viceFm = createEmptyViceFmState()
   updateState()
@@ -1033,6 +1060,10 @@ function resetShowState(segment: SegmentId) {
   clearAlibiTimer()
   alibiAnswers.clear()
   alibiUsedSuspects = new Set()
+  clearBuyInTimer()
+  buyInBets = { pink: null, cyan: null }
+  buyInBaseline = null
+  buyInTarget = null
   clearViceFmTimer()
   currentAnswers.clear()
   currentEmojiAnswers.clear()
@@ -1083,6 +1114,7 @@ function resetShowState(segment: SegmentId) {
   state.safeCracker = createEmptySafeCrackerState()
   state.dyePack = createEmptyDyePackState()
   state.alibi = createEmptyAlibiState()
+  state.buyIn = createEmptyBuyInState()
   state.theSwitch = createEmptyTheSwitchState()
   state.viceFm = createEmptyViceFmState()
   updateState()
@@ -1353,7 +1385,9 @@ function acceptedAnswerSet(answers: string[], ...canonicalAnswers: string[]): Se
 }
 
 function canStartSegment(segmentId: SegmentId): boolean {
-  return state.buzzer.status === 'idle' && state.showFlow.currentSegment === segmentId
+  return state.buzzer.status === 'idle' &&
+    state.buyIn.status !== 'payout' &&
+    state.showFlow.currentSegment === segmentId
 }
 
 function hasConnectedPlayers(): boolean {
@@ -1372,6 +1406,8 @@ function everyConnectedPlayer(check: (player: Player) => boolean): boolean {
 
 function advanceShowFlow(completedSegment: SegmentId) {
   if (state.showFlow.currentSegment !== completedSegment) return
+  // Bets on this game are settled before anything else reads the scores.
+  if (completedSegment === buyInTarget) settleBuyIn()
   const nextIndex = state.showFlow.currentIndex + 1
   const nextSegment = showConfig.sequence[nextIndex]
   if (!nextSegment) return
@@ -1420,6 +1456,7 @@ function segmentLabel(segmentId: SegmentId): string {
     case 'safe': return showConfig.games.safe.name
     case 'dye': return showConfig.games.dye.name
     case 'alibi': return showConfig.games.alibi.name
+    case 'buyin': return showConfig.games.buyin.name
     case 'switch': return showConfig.games.switch.name
     case 'fm': return showConfig.games.fm.name
   }
@@ -3262,6 +3299,19 @@ function clearDyeTimer() {
   dyeTimer = undefined
 }
 
+function toBuyInState(): RoomState['buyIn'] {
+  const game = state.buyIn
+  return {
+    ...game,
+    bankerIds: { ...game.bankerIds },
+    caps: { ...game.caps },
+    sealed: { ...game.sealed },
+    payout: game.payout
+      ? { pink: { ...game.payout.pink }, cyan: { ...game.payout.cyan }, winner: game.payout.winner }
+      : null,
+  }
+}
+
 function toAlibiState(): RoomState['alibi'] {
   const game = state.alibi
   return {
@@ -3505,6 +3555,176 @@ function clearAlibiTimer() {
   alibiTimer = undefined
 }
 
+function createEmptyBuyInState(completed = false): RoomState['buyIn'] {
+  return {
+    status: 'idle',
+    runId: null,
+    completed,
+    target: nextSegmentLabel('buyin'),
+    startedAt: null,
+    durationMs: buyInDurationMs,
+    step: buyInStep,
+    maxBet: buyInMaxBet,
+    bankerIds: { pink: null, cyan: null },
+    caps: { pink: 0, cyan: 0 },
+    sealed: { pink: false, cyan: false },
+    payout: null,
+  }
+}
+
+// Betting, sealed and payout take over the show. Pending only waits for the target game.
+function buyInBusy(): boolean {
+  return ['betting', 'sealed', 'payout'].includes(state.buyIn.status)
+}
+
+function buyInCap(team: CrewId): number {
+  const total = getTeamScoreById(team)
+  const rounded = Math.floor(total / buyInStep) * buyInStep
+  return Math.max(0, Math.min(rounded, buyInMaxBet))
+}
+
+function startBuyIn() {
+  if (
+    state.quiz.status !== 'teams' ||
+    !canStartSegment('buyin') ||
+    state.buyIn.status !== 'idle' ||
+    state.buyIn.completed ||
+    !connectedPlayersHaveTeams()
+  ) return
+  const targetSegment = showConfig.sequence[showConfig.sequence.indexOf('buyin') + 1]
+  if (!targetSegment) return
+  clearBuyInTimer()
+  buyInTarget = targetSegment
+  buyInBaseline = null
+  buyInBets = { pink: null, cyan: null }
+  const bankerIds: Record<CrewId, string | null> = { pink: null, cyan: null }
+  const sealed: Record<CrewId, boolean> = { pink: false, cyan: false }
+  for (const team of ['pink', 'cyan'] as const) {
+    const banker = shuffledTeamPlayers(team)[0]
+    bankerIds[team] = banker?.id ?? null
+    if (!banker) {
+      // A crew nobody is playing for bets nothing.
+      buyInBets[team] = 0
+      sealed[team] = true
+    }
+  }
+  state.showView = 'game'
+  state.buyIn = {
+    ...createEmptyBuyInState(),
+    status: 'betting',
+    runId: randomUUID(),
+    startedAt: Date.now(),
+    durationMs: buyInDurationMs,
+    bankerIds,
+    caps: { pink: buyInCap('pink'), cyan: buyInCap('cyan') },
+    sealed,
+  }
+  updateState()
+  emitBuyInBets()
+  buyInTimer = setTimeout(closeBuyInBetting, buyInDurationMs)
+}
+
+function placeBuyInBet(playerId: string | undefined, rawAmount: unknown): BuyInBetResult {
+  const player = playerId
+    ? state.players.find((candidate) => candidate.id === playerId)
+    : undefined
+  if (!player?.connected || !player.team) return { ok: false, error: 'Joueur inconnu.' }
+  if (state.buyIn.status !== 'betting') return { ok: false, error: 'Les mises sont fermées.' }
+  const team = player.team
+  if (state.buyIn.bankerIds[team] !== player.id) return { ok: false, error: 'Seul le banquier peut miser.' }
+  if (buyInBets[team] !== null) return { ok: false, error: 'Ta mise est déjà scellée.' }
+  if (typeof rawAmount !== 'number' || !Number.isInteger(rawAmount)) {
+    return { ok: false, error: 'Mise invalide.' }
+  }
+  if (rawAmount < 0 || rawAmount > state.buyIn.caps[team] || rawAmount % buyInStep !== 0) {
+    return { ok: false, error: 'Cette mise n’est pas autorisée.' }
+  }
+  buyInBets[team] = rawAmount
+  state.buyIn.sealed = { ...state.buyIn.sealed, [team]: true }
+  updateState()
+  emitBuyInBets()
+  if (state.buyIn.sealed.pink && state.buyIn.sealed.cyan) closeBuyInBetting()
+  return { ok: true, amount: rawAmount }
+}
+
+function closeBuyInBetting() {
+  if (state.buyIn.status !== 'betting') return
+  clearBuyInTimer()
+  // An unsealed bet is worth nothing when time runs out.
+  for (const team of ['pink', 'cyan'] as const) {
+    if (buyInBets[team] === null) buyInBets[team] = 0
+  }
+  state.buyIn.status = 'sealed'
+  state.buyIn.startedAt = null
+  state.buyIn.sealed = { pink: true, cyan: true }
+  updateState()
+  emitBuyInBets()
+}
+
+function continueBuyIn() {
+  if (state.buyIn.status !== 'sealed') return
+  buyInBaseline = { pink: getTeamScoreById('pink'), cyan: getTeamScoreById('cyan') }
+  advanceShowFlow('buyin')
+  state.buyIn.status = 'pending'
+  state.buyIn.completed = true
+  state.showView = 'teams'
+  updateState()
+}
+
+// Called from advanceShowFlow when the target game completes.
+function settleBuyIn() {
+  if (state.buyIn.status !== 'pending' || !buyInBaseline) return
+  const gains = {
+    pink: getTeamScoreById('pink') - buyInBaseline.pink,
+    cyan: getTeamScoreById('cyan') - buyInBaseline.cyan,
+  }
+  const winner: CrewId | 'tie' = gains.pink === gains.cyan ? 'tie' : gains.pink > gains.cyan ? 'pink' : 'cyan'
+  const result = (team: CrewId) => {
+    const bet = buyInBets[team] ?? 0
+    const delta = winner === 'tie' ? 0 : winner === team ? bet : (-bet || 0)
+    if (delta !== 0) addCrewPoints(team, delta)
+    return { gain: gains[team], bet, delta }
+  }
+  const payout = { pink: result('pink'), cyan: result('cyan'), winner }
+  buyInBets = { pink: null, cyan: null }
+  buyInBaseline = null
+  state.buyIn.status = 'payout'
+  state.buyIn.payout = payout
+  state.showView = 'teams'
+  emitBuyInBets()
+}
+
+function dismissBuyIn() {
+  if (state.buyIn.status !== 'payout') return
+  state.buyIn = createEmptyBuyInState(true)
+  updateState()
+}
+
+function getCurrentBuyInBet(playerId: string): number | null {
+  if (!['betting', 'sealed', 'pending'].includes(state.buyIn.status)) return null
+  for (const team of ['pink', 'cyan'] as const) {
+    if (state.buyIn.bankerIds[team] === playerId) return buyInBets[team]
+  }
+  return null
+}
+
+function emitBuyInBets() {
+  for (const io of playerIos) io.emit('player:buyin-bet', null)
+  for (const team of ['pink', 'cyan'] as const) {
+    const bankerId = state.buyIn.bankerIds[team]
+    const amount = bankerId ? getCurrentBuyInBet(bankerId) : null
+    if (!bankerId || amount === null) continue
+    for (const socketId of playerSocketIds.get(bankerId) ?? []) {
+      for (const io of playerIos) io.sockets.sockets.get(socketId)?.emit('player:buyin-bet', amount)
+    }
+  }
+}
+
+function clearBuyInTimer() {
+  if (buyInTimer) clearTimeout(buyInTimer)
+  buyInTimer = undefined
+}
+
 function createEmptyViceFmState(completed = false): RoomState['viceFm'] {
   return {
     status: 'idle',
@@ -3681,11 +3901,12 @@ function showViceFmScoreboard() {
 
 function showViceFmWinner() {
   if (state.viceFm.status !== 'scoreboard') return
+  // Completing the last game settles any Buy-In bet before the winner is computed.
+  advanceShowFlow('fm')
   const viceScore = getTeamScoreById('pink')
   const cityScore = getTeamScoreById('cyan')
   state.viceFm.status = 'winner'
   state.viceFm.completed = true
-  advanceShowFlow('fm')
   state.viceFm.winnerTeam = viceScore === cityScore
     ? 'tie'
     : viceScore > cityScore ? 'pink' : 'cyan'
@@ -3883,6 +4104,7 @@ function canEditShowConfiguration(): boolean {
     state.safeCracker.status === 'idle' &&
     state.dyePack.status === 'idle' &&
     state.alibi.status === 'idle' &&
+    !buyInBusy() &&
     state.theSwitch.status === 'idle' &&
     state.viceFm.status === 'idle'
 }
@@ -3916,6 +4138,9 @@ function applyShowConfig(nextConfig: ShowConfig) {
   theHeistTransitionMs = showConfig.games.heist.transitionMs
   theHeistTurns = showConfig.games.heist.turns
   theHeistWordsPerTurn = showConfig.games.heist.wordsPerTurn
+  buyInDurationMs = showConfig.games.buyin.durationMs
+  buyInStep = showConfig.games.buyin.step
+  buyInMaxBet = showConfig.games.buyin.maxBet
   alibiScenariosList = showConfig.games.alibi.scenarios
   alibiTransitionMs = showConfig.games.alibi.transitionMs
   alibiPrepMs = showConfig.games.alibi.prepDurationMs
@@ -3962,6 +4187,7 @@ function applyShowConfig(nextConfig: ShowConfig) {
   state.safeCracker = createEmptySafeCrackerState()
   state.dyePack = createEmptyDyePackState()
   state.alibi = createEmptyAlibiState()
+  state.buyIn = createEmptyBuyInState()
   state.theSwitch = createEmptyTheSwitchState()
   state.viceFm = createEmptyViceFmState()
 }
@@ -3997,6 +4223,7 @@ function hostState(includeHostSecrets: boolean): RoomState {
     safeCracker: toSafeCrackerState(includeHostSecrets),
     dyePack: { ...state.dyePack },
     alibi: toAlibiState(),
+    buyIn: toBuyInState(),
     theSwitch: {
       ...state.theSwitch,
       insiderBag: state.theSwitch.status === 'result' ? state.theSwitch.insiderBag : null,
@@ -4066,6 +4293,7 @@ function publicState(): RoomState {
     safeCracker: toSafeCrackerState(false),
     dyePack: { ...state.dyePack },
     alibi: toAlibiState(),
+    buyIn: toBuyInState(),
     theSwitch: {
       ...state.theSwitch,
       insiderBag: state.theSwitch.status === 'result' ? state.theSwitch.insiderBag : null,
