@@ -4627,7 +4627,9 @@ body {
   flex-direction: column;
   justify-content: center;
 }
-.quiz-look-up-page {
+/* Two classes on purpose: a later `.phone-page` rule (phones under 600px) gave the padding back,
+   which made the idle screen 28px taller than the phone, so it could be scrolled. */
+.phone-page.quiz-look-up-page {
   min-height: 100dvh;
   padding: 0;
   background: transparent;
