@@ -3921,14 +3921,16 @@ function createEmptyViceFmState(completed = false): RoomState['viceFm'] {
 function createFinaleState(status: 'idle' | FinaleStep, winnerTeam: RoomState['finale']['winnerTeam'] = null): RoomState['finale'] {
   let steps: FinaleStep[] = ['ready', 'winner']
   const withMoles = status !== 'idle' && state.moles.inPlay && moleRegistry.size > 0
+  // A crew whose mole left the room (removed by the host) has nobody to unmask: no step for it.
+  const hidesMole = (team: CrewId) => withMoles && [...moleRegistry.values()].some((record) => record.hidIn === team)
   if (status !== 'idle') {
     finaleTiles = showConfig.ending.nightInNumbers ? computeNightTiles() : []
     const hasDarkLedger = showConfig.ending.darkLedger && showConfig.sequence.includes(showConfig.ending.darkFrom)
     const included: Record<FinaleStep, boolean> = {
       ready: true,
       numbers: finaleTiles.length > 0,
-      molePink: withMoles,
-      moleCyan: withMoles,
+      molePink: hidesMole('pink'),
+      moleCyan: hidesMole('cyan'),
       bill: withMoles,
       take: hasDarkLedger,
       winner: true,

@@ -508,7 +508,8 @@
   font-style: italic;
   text-transform: uppercase;
 }
-.leaderboard-heading > p:last-child { margin: 16px 0 0; color: #ffe7f0; font-size: 1.05rem; }
+/* This line carries news (the next step, the moles, the sealed ledger): readable from the couch. */
+.leaderboard-heading > p:last-child { margin: 16px 0 0; color: #ffe7f0; font-size: clamp(1.05rem, 1.25vw, 1.6rem); }
 
 .ranking-grid {
   display: grid;
@@ -5833,19 +5834,27 @@ body {
   font-weight: 800;
 }
 .dossier-error { color: #ff8a8a; }
+.dossier-blackout .dossier-howto { color: rgba(255, 255, 255, 0.6); font-size: 0.8rem; }
 
-/* SIGNAL COMPROMISED on the TV. */
-.signal-overlay {
+/* SIGNAL COMPROMISED on the TV. The layer is fixed over the screen and centres the banner. Its
+   selector has to outrank `.screen-page > :not(.miami-backdrop)`, which makes every child of the
+   TV page `position: relative`: with a single class the banner landed below the screen. */
+.screen-page .signal-layer {
   position: fixed;
-  left: 50%;
-  top: 14%;
+  inset: 0;
   z-index: 60;
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  padding-top: 14vh;
+  pointer-events: none;
+}
+.signal-overlay {
   display: grid;
   gap: 6px;
   justify-items: center;
   width: min(86vw, 1500px);
   padding: 1.4vw 2vw;
-  transform: translateX(-50%);
   border: 0.25vw solid #ff4f6d;
   border-radius: 14px;
   background: rgba(14, 4, 10, 0.88);

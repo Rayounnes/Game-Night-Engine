@@ -91,13 +91,19 @@ export function DossierLayer({
                     ))}
                   </ul>
                   <p className="dossier-pay">
-                    Chaque contrat : {formatMoney(dossier.contractPoints)} pour eux. Les {dossier.jobs.length} : {formatMoney(dossier.bonusPoints)} de plus.
+                    Chaque contrat rempli : {formatMoney(dossier.contractPoints)} passent chez {crewName(dossier.realCrew)}.
+                    {/* The server pays the bonus only to a mole who was dealt three contracts and did them all. */}
+                    {dossier.jobs.length >= 3 && ` Les trois : ${formatMoney(dossier.bonusPoints)} de plus.`}
                   </p>
                   <div className="dossier-blackout">
                     {dossier.blackout === 'ready' && !confirming && (
-                      <button className="dossier-arm" onClick={() => setConfirming(true)} type="button">
-                        Blackout · {dossier.blackoutSeconds} s
-                      </button>
+                      <>
+                        <button className="dossier-arm" onClick={() => setConfirming(true)} type="button">
+                          Blackout · {dossier.blackoutSeconds} s
+                        </button>
+                        {/* The card hides again on release, so a button needs a second finger. Say so. */}
+                        <p className="dossier-howto">Garde un doigt posé, touche avec l’autre.</p>
+                      </>
                     )}
                     {dossier.blackout === 'ready' && confirming && (
                       <div className="dossier-confirm">

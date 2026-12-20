@@ -223,23 +223,27 @@ function SignalOverlay({ state }: { state: RoomState }) {
   }, [key, live])
 
   const visible = Boolean(hit) && live && hiddenKey !== key
+  // The layer places the banner; the banner only animates. The animation sets the banner's
+  // transform, so the banner cannot also be centred with one.
   return (
-    <AnimatePresence>
-      {visible && hit && (
-        <motion.div
-          animate={{ opacity: 1, scale: 1 }}
-          className={`signal-overlay signal-${hit.team}`}
-          exit={{ opacity: 0 }}
-          initial={{ opacity: 0, scale: 1.08 }}
-          key={key}
-          role="alert"
-          transition={{ duration: 0.18 }}
-        >
-          <strong>SIGNAL COMPROMISED</strong>
-          <span>{crewWord(state, true)} {state.settings.teams[hit.team].name} · −{String(hit.seconds).replace('.', ',')} s</span>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <div className="signal-layer">
+      <AnimatePresence>
+        {visible && hit && (
+          <motion.div
+            animate={{ opacity: 1, scale: 1 }}
+            className={`signal-overlay signal-${hit.team}`}
+            exit={{ opacity: 0 }}
+            initial={{ opacity: 0, scale: 1.08 }}
+            key={key}
+            role="alert"
+            transition={{ duration: 0.18 }}
+          >
+            <strong>SIGNAL COMPROMISED</strong>
+            <span>{crewWord(state, true)} {state.settings.teams[hit.team].name} · −{String(hit.seconds).replace('.', ',')} s</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   )
 }
 
