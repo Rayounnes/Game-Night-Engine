@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { VICE_PRICE_ICONS } from '../src/types.ts'
 import { barOuPasBarRounds } from './barOuPasBarRounds.ts'
 import { emojiGangTopics } from './emojiGangTopics.ts'
+import { alibiScenarios } from './alibiScenarios.ts'
 import { dyePackThemes } from './dyePackThemes.ts'
 import { focusRounds } from './focusRounds.ts'
 import { mostWantedRounds } from './mostWantedRounds.ts'
@@ -67,6 +68,7 @@ export const SEGMENT_IDS = [
   'heist',
   'safe',
   'dye',
+  'alibi',
   'switch',
   'fm',
 ] as const
@@ -148,6 +150,16 @@ export type ShowConfig = {
       pointsPerWord: number
       words: string[]
     }
+    alibi: {
+      name: string
+      prepDurationMs: number
+      answerDurationMs: number
+      transitionMs: number
+      turns: number
+      questionsPerTurn: number
+      matchPoints: number
+      scenarios: typeof alibiScenarios
+    }
     dye: {
       name: string
       minDurationMs: number
@@ -192,6 +204,7 @@ export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' |
     heist: string
     safe: string
     dye: string
+    alibi: string
     switch: string
     fm: string
   }
@@ -282,6 +295,16 @@ export const defaultShowConfig: ShowConfig = {
       pointsPerWord: 100,
       words: [...theHeistWords],
     },
+    alibi: {
+      name: 'The Alibi',
+      prepDurationMs: 45_000,
+      answerDurationMs: 25_000,
+      transitionMs: 4_000,
+      turns: 2,
+      questionsPerTurn: 3,
+      matchPoints: 150,
+      scenarios: structuredClone(alibiScenarios),
+    },
     dye: {
       name: 'Dye Pack',
       minDurationMs: 20_000,
@@ -338,6 +361,7 @@ export function getPublicShowSettings(): PublicShowSettings {
       heist: currentConfig.games.heist.name,
       safe: currentConfig.games.safe.name,
       dye: currentConfig.games.dye.name,
+      alibi: currentConfig.games.alibi.name,
       switch: currentConfig.games.switch.name,
       fm: currentConfig.games.fm.name,
     },
@@ -714,6 +738,7 @@ export function validateShowConfig(value: unknown): string[] {
 
   validateSafeCracker(games.safe, errors)
   validateDyePack(games.dye, errors)
+  validateAlibi(games.alibi, errors)
 
   const switchGame = isRecord(games.switch) ? games.switch : null
   if (!switchGame) {
@@ -762,6 +787,39 @@ export function validateShowConfig(value: unknown): string[] {
   validateUniquePublicIds(isRecord(games.fm) ? games.fm.rounds : null, 'games.fm.rounds', errors)
 
   return errors.slice(0, 100)
+}
+
+function validateAlibi(value: unknown, errors: string[]) {
+  const alibi = isRecord(value) ? value : null
+  if (!alibi) {
+    errors.push('games.alibi doit être un objet.')
+    return
+  }
+  validateText(alibi.name, 'games.alibi.name', 1, 40, errors)
+  validateInteger(alibi.prepDurationMs, 'games.alibi.prepDurationMs', 5_000, 180_000, errors)
+  validateInteger(alibi.answerDurationMs, 'games.alibi.answerDurationMs', 5_000, 120_000, errors)
+  validateInteger(alibi.transitionMs, 'games.alibi.transitionMs', 0, 15_000, errors)
+  validateInteger(alibi.turns, 'games.alibi.turns', 1, 8, errors)
+  validateInteger(alibi.questionsPerTurn, 'games.alibi.questionsPerTurn', 1, 6, errors)
+  validateInteger(alibi.matchPoints, 'games.alibi.matchPoints', 0, 10_000, errors)
+  if (!Array.isArray(alibi.scenarios) || alibi.scenarios.length < 1) {
+    errors.push('games.alibi.scenarios doit contenir au moins un scénario.')
+    return
+  }
+  alibi.scenarios.forEach((scenario, index) => {
+    const path = `games.alibi.scenarios[${index}]`
+    if (!isRecord(scenario)) return errors.push(`${path} doit être un objet.`)
+    validateText(scenario.id, `${path}.id`, 1, 80, errors)
+    validateText(scenario.prompt, `${path}.prompt`, 1, 300, errors)
+    if (!Array.isArray(scenario.questions) || scenario.questions.length < 1 || scenario.questions.length > 8) {
+      errors.push(`${path}.questions doit contenir entre 1 et 8 questions.`)
+    } else {
+      scenario.questions.forEach((question, questionIndex) => {
+        validateText(question, `${path}.questions[${questionIndex}]`, 1, 200, errors)
+      })
+    }
+  })
+  validateUniqueIds(alibi.scenarios, 'games.alibi.scenarios', errors)
 }
 
 function validateDyePack(value: unknown, errors: string[]) {
@@ -830,7 +888,7 @@ function validateSafeCracker(value: unknown, errors: string[]) {
 const SCHEMA_VERSION = 2
 // Segments introduced by schema version 2, in the order they are inserted.
 // buyin goes right before heist; the others go right after it.
-const SCHEMA_V2_SEGMENTS_AFTER_HEIST: SegmentId[] = ['safe', 'dye']
+const SCHEMA_V2_SEGMENTS_AFTER_HEIST: SegmentId[] = ['safe', 'dye', 'alibi']
 
 function upgradeSequenceToV2(sequence: string[]) {
   let cursor = sequence.indexOf('heist')
@@ -894,6 +952,7 @@ function migrateShowConfig(value: unknown): unknown {
   }
   if (!isRecord(migrated.games.safe)) migrated.games.safe = structuredClone(defaultShowConfig.games.safe)
   if (!isRecord(migrated.games.dye)) migrated.games.dye = structuredClone(defaultShowConfig.games.dye)
+  if (!isRecord(migrated.games.alibi)) migrated.games.alibi = structuredClone(defaultShowConfig.games.alibi)
   // Segments are only inserted while upgrading a version 1 file, once. A version 2 file keeps
   // exactly the sequence the owner saved, even when a segment was removed on purpose.
   const legacyVersion = !Number.isInteger(migrated.schemaVersion) || Number(migrated.schemaVersion) < 2

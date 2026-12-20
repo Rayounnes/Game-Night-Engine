@@ -17,6 +17,7 @@ export function HostPage() {
   const theSwitch = state.theSwitch
   const safeCracker = state.safeCracker
   const dyePack = state.dyePack
+  const alibi = state.alibi
   const viceFm = state.viceFm
   const remainingMs = useCountdown(
     quiz.startedAt,
@@ -97,6 +98,14 @@ export function HostPage() {
     state.serverNow,
   )
   const dyeSeconds = Math.ceil(dyeRemainingMs / 1000)
+  const alibiRemainingMs = useCountdown(
+    alibi.startedAt,
+    alibi.durationMs,
+    alibi.status === 'transition' || alibi.status === 'prep' || alibi.status === 'question',
+    state.serverNow,
+  )
+  const alibiSeconds = Math.ceil(alibiRemainingMs / 1000)
+  const alibiSuspects = alibi.suspectIds.map((id) => state.players.find((player) => player.id === id)?.nickname ?? '')
   const dyeHolder = state.players.find((player) => player.id === dyePack.holderId)
   const finalDyeRound = dyePack.roundIndex === dyePack.totalRounds - 1
   const fmRemainingMs = useCountdown(
@@ -131,9 +140,13 @@ export function HostPage() {
     theHeist.status === 'idle' &&
     safeCracker.status === 'idle' &&
     dyePack.status === 'idle' &&
+    alibi.status === 'idle' &&
     theSwitch.status === 'idle' &&
     viceFm.status === 'idle'
   const canStart = connectedPlayers > 0 && buzzer.status === 'idle'
+  const alibiCanStart = canStart && (['pink', 'cyan'] as const).some(
+    (team) => state.players.filter((player) => player.connected && player.team === team).length >= 2,
+  )
   const switchPinkPlayers = state.players.filter((player) => player.connected && player.team === 'pink').length
   const switchCyanPlayers = state.players.filter((player) => player.connected && player.team === 'cyan').length
   const switchCanStart = canStart && switchPinkPlayers > 0 && switchPinkPlayers === switchCyanPlayers
@@ -189,6 +202,7 @@ export function HostPage() {
                 theHeist.status !== 'idle' ||
                 safeCracker.status !== 'idle' ||
                 dyePack.status !== 'idle' ||
+                alibi.status !== 'idle' ||
                 theSwitch.status !== 'idle' ||
                 viceFm.status !== 'idle'
               }
@@ -237,6 +251,7 @@ export function HostPage() {
                   theHeist.status === 'idle' &&
                   safeCracker.status === 'idle' &&
                   dyePack.status === 'idle' &&
+                  alibi.status === 'idle' &&
                   theSwitch.status === 'idle' &&
                   viceFm.status === 'idle' && (
                   <button
@@ -990,6 +1005,92 @@ export function HostPage() {
 
           {dyePack.completed && <p className="host-note">{state.settings.gameNames.dye} terminé.</p>}
         </article>
+        <article className="host-panel alibi-control-panel">
+          <div className="panel-title-row">
+            <h2>{state.settings.gameNames.alibi}</h2>
+            <span>{alibi.status === 'transition' || alibi.status === 'prep' || alibi.status === 'question' ? `${alibiSeconds}s` : alibiLabel(alibi.status)}</span>
+          </div>
+
+          {quiz.status === 'teams' && state.showFlow.currentSegment === 'alibi' && alibi.status === 'idle' && !alibi.completed && (
+            <>
+              <p className="host-note">Deux suspects d’une même équipe répondent séparément aux mêmes questions. Chaque version qui colle rapporte des points.</p>
+              {!alibiCanStart && <p className="host-note">Impossible de démarrer : il faut au moins deux joueurs connectés dans une équipe.</p>}
+              <button className="primary-button host-main-action" disabled={!alibiCanStart} onClick={() => socket.emit('host:alibi-start')} type="button">Démarrer {state.settings.gameNames.alibi}</button>
+            </>
+          )}
+
+          {alibi.status === 'transition' && <p className="host-note">Convocation des suspects…</p>}
+
+          {alibi.status === 'setup' && (
+            <>
+              <div className="host-question-summary">
+                <span>TOUR {alibi.turnIndex + 1}/{alibi.totalTurns} · ÉQUIPE {alibi.team ? state.settings.teams[alibi.team].name : ''}</span>
+                <strong>{alibiSuspects.join(' et ')}</strong>
+                <small>{alibi.scenario}</small>
+              </div>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:alibi-start-prep')} type="button">Lancer la préparation</button>
+            </>
+          )}
+
+          {alibi.status === 'prep' && (
+            <>
+              <p className="host-note">Les suspects se mettent d’accord. Les questions restent cachées.</p>
+              <button className="danger-button host-main-action" onClick={() => socket.emit('host:alibi-end-prep')} type="button">Terminer la préparation</button>
+            </>
+          )}
+
+          {alibi.status === 'question' && (
+            <>
+              <div className="host-question-summary">
+                <span>QUESTION {alibi.questionIndex + 1}/{alibi.totalQuestions} · {alibi.answeredIds.length}/{alibi.suspectIds.length} RÉPONSES</span>
+                <strong>{alibi.question}</strong>
+              </div>
+              <button className="danger-button host-main-action" onClick={() => socket.emit('host:alibi-reveal')} type="button">Révéler les réponses</button>
+            </>
+          )}
+
+          {alibi.status === 'compare' && (
+            <>
+              <div className="host-question-summary">
+                <span>QUESTION {alibi.questionIndex + 1}/{alibi.totalQuestions}</span>
+                <strong>{alibi.answers?.map((answer) => `${state.players.find((player) => player.id === answer.playerId)?.nickname} : ${answer.text ?? '—'}`).join(' · ')}</strong>
+              </div>
+              <div className="heist-host-actions">
+                <button className="primary-button" onClick={() => socket.emit('host:alibi-match')} type="button">Ça colle</button>
+                <button className="danger-button" onClick={() => socket.emit('host:alibi-mismatch')} type="button">Ça ne colle pas</button>
+              </div>
+            </>
+          )}
+
+          {alibi.status === 'verdict' && (
+            <>
+              <div className="host-question-summary">
+                <span>{alibi.matched ? 'ÇA COLLE' : 'GRILLÉS'}</span>
+                <strong>{alibi.matched ? `+${alibi.matchPoints} points` : 'Aucun point'}</strong>
+              </div>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:alibi-next')} type="button">{alibi.questionIndex + 1 < alibi.totalQuestions ? 'Question suivante' : 'Bilan du tour'}</button>
+            </>
+          )}
+
+          {alibi.status === 'summary' && (
+            <>
+              <div className="host-question-summary">
+                <span>TOUR {alibi.turnIndex + 1} TERMINÉ</span>
+                <strong>+{alibi.turnPoints} points</strong>
+              </div>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:alibi-next')} type="button">{alibi.turnIndex + 1 < alibi.totalTurns ? 'Tour suivant' : 'Afficher les scores'}</button>
+            </>
+          )}
+
+          {alibi.status === 'scoreboard' && (
+            <>
+              <p className="host-note">{state.settings.gameNames.alibi} terminé. {alibi.nextGame} vient ensuite.</p>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:alibi-finish')} type="button">Continuer vers {alibi.nextGame}</button>
+            </>
+          )}
+
+          {alibi.completed && <p className="host-note">{state.settings.gameNames.alibi} terminé.</p>}
+        </article>
         <article className="host-panel switch-control-panel">
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.switch}</h2>
@@ -1145,10 +1246,11 @@ export function HostPage() {
 }
 
 function showLabel(state: RoomState): string {
-  const { quiz, emojiGang, streetScramble, vicePrice, barOuPasBar, mostWanted, focus, theHeist, safeCracker, dyePack, theSwitch, viceFm } = state
+  const { quiz, emojiGang, streetScramble, vicePrice, barOuPasBar, mostWanted, focus, theHeist, safeCracker, dyePack, alibi, theSwitch, viceFm } = state
   const names = state.settings.gameNames
   if (viceFm.status !== 'idle') return `${names.fm} · ${viceFmLabel(viceFm.status)}`
   if (theSwitch.status !== 'idle') return `${names.switch} · ${theSwitchLabel(theSwitch.status)}`
+  if (alibi.status !== 'idle') return `${names.alibi} · ${alibiLabel(alibi.status)}`
   if (dyePack.status !== 'idle') return `${names.dye} · ${dyePackLabel(dyePack.status)}`
   if (safeCracker.status !== 'idle') return `${names.safe} · ${safeCrackerLabel(safeCracker.status)}`
   if (theHeist.status !== 'idle') return `${names.heist} · ${theHeistLabel(theHeist.status)}`
@@ -1160,6 +1262,21 @@ function showLabel(state: RoomState): string {
   return emojiGang.status === 'idle'
     ? quiz.status === 'idle' ? 'Lobby' : `${names.quiz} · ${quizLabel(quiz.status)}`
     : `${names.emoji} · ${emojiGangLabel(emojiGang.status)}`
+}
+
+function alibiLabel(status: string): string {
+  switch (status) {
+    case 'idle': return 'Prêt'
+    case 'transition': return 'Préparation'
+    case 'setup': return 'Suspects désignés'
+    case 'prep': return 'Concertation'
+    case 'question': return 'Réponses en cours'
+    case 'compare': return 'Comparaison'
+    case 'verdict': return 'Verdict'
+    case 'summary': return 'Bilan'
+    case 'scoreboard': return 'Scores'
+    default: return status
+  }
 }
 
 function dyePackLabel(status: string): string {

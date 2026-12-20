@@ -25,6 +25,7 @@ import {
   type PublicFocusRound,
   type PublicQuizQuestion,
   type PublicVicePriceRound,
+  type AlibiAnswerResult,
   type RoomState,
   type SafeCodeResult,
   type StreetAnswerResult,
@@ -75,6 +76,10 @@ let barOuPasBarRounds = showConfig.games.bar.rounds
 let mostWantedRounds = showConfig.games.wanted.rounds
 let focusRounds = showConfig.games.focus.rounds
 let theHeistWords = showConfig.games.heist.words
+let alibiScenariosList = showConfig.games.alibi.scenarios
+let alibiTransitionMs = showConfig.games.alibi.transitionMs
+let alibiPrepMs = showConfig.games.alibi.prepDurationMs
+let alibiAnswerMs = showConfig.games.alibi.answerDurationMs
 let dyeThemes = showConfig.games.dye.themes
 let dyeTransitionMs = showConfig.games.dye.transitionMs
 let safeRounds = showConfig.games.safe.rounds
@@ -140,6 +145,7 @@ const state: RoomState = {
   theHeist: createEmptyTheHeistState(),
   safeCracker: createEmptySafeCrackerState(),
   dyePack: createEmptyDyePackState(),
+  alibi: createEmptyAlibiState(),
   theSwitch: createEmptyTheSwitchState(),
   viceFm: createEmptyViceFmState(),
   updatedAt: Date.now(),
@@ -212,6 +218,12 @@ let theHeistTimer: ReturnType<typeof setTimeout> | undefined
 let theSwitchTimer: ReturnType<typeof setTimeout> | undefined
 let safeTimer: ReturnType<typeof setTimeout> | undefined
 let dyeTimer: ReturnType<typeof setTimeout> | undefined
+let alibiTimer: ReturnType<typeof setTimeout> | undefined
+let alibiTeams: CrewId[] = []
+let alibiQuestions: string[] = []
+let alibiUsedSuspects = new Set<string>()
+// Suspect answers stay here until the host reveals the comparison.
+const alibiAnswers = new Map<string, string>()
 let dyeCursors: Record<CrewId, number> = { pink: 0, cyan: 0 }
 let viceFmTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -401,6 +413,7 @@ hostIo.on('connection', (socket) => {
       state.theHeist.status !== 'idle' ||
       state.safeCracker.status !== 'idle' ||
       state.dyePack.status !== 'idle' ||
+      state.alibi.status !== 'idle' ||
       state.theSwitch.status !== 'idle' ||
       state.viceFm.status !== 'idle'
     ) return
@@ -421,6 +434,7 @@ hostIo.on('connection', (socket) => {
       state.theHeist.status !== 'idle' ||
       state.safeCracker.status !== 'idle' ||
       state.dyePack.status !== 'idle' ||
+      state.alibi.status !== 'idle' ||
       state.theSwitch.status !== 'idle' ||
       state.viceFm.status !== 'idle'
     ) return
@@ -509,6 +523,14 @@ hostIo.on('connection', (socket) => {
   socket.on('host:dye-explode', explodeDyeBag)
   socket.on('host:dye-next', nextDyeRound)
   socket.on('host:dye-finish', finishDyePack)
+  socket.on('host:alibi-start', startAlibi)
+  socket.on('host:alibi-start-prep', startAlibiPrep)
+  socket.on('host:alibi-end-prep', endAlibiPrep)
+  socket.on('host:alibi-reveal', revealAlibiAnswers)
+  socket.on('host:alibi-match', () => judgeAlibi(true))
+  socket.on('host:alibi-mismatch', () => judgeAlibi(false))
+  socket.on('host:alibi-next', nextAlibi)
+  socket.on('host:alibi-finish', finishAlibi)
   socket.on('host:switch-start', startTheSwitch)
   socket.on('host:switch-start-bluff', startTheSwitchBluff)
   socket.on('host:switch-end-bluff', openTheSwitchDecision)
@@ -654,6 +676,14 @@ function registerPlayerSocket(io: Server) {
     )
 
     socket.on(
+      'player:alibi-answer',
+      (answer: unknown, acknowledge: (result: AlibiAnswerResult) => void) => {
+        if (typeof acknowledge !== 'function') return
+        acknowledge(recordAlibiAnswer(joinedPlayerId, answer))
+      },
+    )
+
+    socket.on(
       'player:safe-code',
       (code: unknown, acknowledge: (result: SafeCodeResult) => void) => {
         if (typeof acknowledge !== 'function') return
@@ -714,6 +744,7 @@ function canOpenBuzzer(): boolean {
     state.theHeist.status === 'idle' &&
     state.safeCracker.status === 'idle' &&
     state.dyePack.status === 'idle' &&
+    state.alibi.status === 'idle' &&
     state.theSwitch.status === 'idle' &&
     state.viceFm.status === 'idle'
 }
@@ -967,6 +998,7 @@ function formTeams() {
   state.theHeist = createEmptyTheHeistState()
   state.safeCracker = createEmptySafeCrackerState()
   state.dyePack = createEmptyDyePackState()
+  state.alibi = createEmptyAlibiState()
   state.theSwitch = createEmptyTheSwitchState()
   state.viceFm = createEmptyViceFmState()
   updateState()
@@ -998,6 +1030,9 @@ function resetShowState(segment: SegmentId) {
   safeDeals.clear()
   safeSecret = null
   clearDyeTimer()
+  clearAlibiTimer()
+  alibiAnswers.clear()
+  alibiUsedSuspects = new Set()
   clearViceFmTimer()
   currentAnswers.clear()
   currentEmojiAnswers.clear()
@@ -1047,6 +1082,7 @@ function resetShowState(segment: SegmentId) {
   state.theHeist = createEmptyTheHeistState()
   state.safeCracker = createEmptySafeCrackerState()
   state.dyePack = createEmptyDyePackState()
+  state.alibi = createEmptyAlibiState()
   state.theSwitch = createEmptyTheSwitchState()
   state.viceFm = createEmptyViceFmState()
   updateState()
@@ -1383,6 +1419,7 @@ function segmentLabel(segmentId: SegmentId): string {
     case 'heist': return showConfig.games.heist.name
     case 'safe': return showConfig.games.safe.name
     case 'dye': return showConfig.games.dye.name
+    case 'alibi': return showConfig.games.alibi.name
     case 'switch': return showConfig.games.switch.name
     case 'fm': return showConfig.games.fm.name
   }
@@ -3225,6 +3262,249 @@ function clearDyeTimer() {
   dyeTimer = undefined
 }
 
+function toAlibiState(): RoomState['alibi'] {
+  const game = state.alibi
+  return {
+    ...game,
+    suspectIds: [...game.suspectIds],
+    answeredIds: [...game.answeredIds],
+    answers: game.answers ? game.answers.map((answer) => ({ ...answer })) : null,
+    turnResults: game.turnResults.map((result) => ({ ...result })),
+  }
+}
+
+function createEmptyAlibiState(completed = false): RoomState['alibi'] {
+  return {
+    status: 'idle',
+    runId: null,
+    completed,
+    nextGame: nextSegmentLabel('alibi'),
+    turnIndex: 0,
+    totalTurns: showConfig.games.alibi.turns,
+    team: null,
+    suspectIds: [],
+    scenario: null,
+    questionIndex: 0,
+    totalQuestions: 0,
+    question: null,
+    startedAt: null,
+    durationMs: alibiTransitionMs,
+    answeredIds: [],
+    answers: null,
+    matched: null,
+    matchPoints: showConfig.games.alibi.matchPoints,
+    turnResults: [],
+    turnPoints: 0,
+  }
+}
+
+function connectedCrew(team: CrewId): Player[] {
+  return state.players.filter((player) => player.team === team && player.connected)
+}
+
+function startAlibi() {
+  if (
+    state.quiz.status !== 'teams' ||
+    !canStartSegment('alibi') ||
+    state.alibi.status !== 'idle' ||
+    state.alibi.completed ||
+    !connectedPlayersHaveTeams()
+  ) return
+  // A crew needs two connected players to take a turn.
+  alibiTeams = (['pink', 'cyan'] as const).filter((team) => connectedCrew(team).length >= 2)
+  if (alibiTeams.length === 0) return
+  clearAlibiTimer()
+  alibiUsedSuspects = new Set()
+  alibiAnswers.clear()
+  state.showView = 'game'
+  state.alibi = {
+    ...createEmptyAlibiState(),
+    status: 'transition',
+    runId: randomUUID(),
+    startedAt: Date.now(),
+    durationMs: alibiTransitionMs,
+  }
+  updateState()
+  alibiTimer = setTimeout(() => prepareAlibiTurn(0), alibiTransitionMs)
+}
+
+function prepareAlibiTurn(turnIndex: number) {
+  clearAlibiTimer()
+  alibiAnswers.clear()
+  const planned = alibiTeams[turnIndex % alibiTeams.length]!
+  const candidates = [planned, ...alibiTeams.filter((team) => team !== planned)]
+  const team = candidates.find((candidate) => connectedCrew(candidate).length >= 2)
+  const scenario = alibiScenariosList[turnIndex % alibiScenariosList.length]
+  if (!team || !scenario) {
+    state.alibi.status = 'scoreboard'
+    state.alibi.suspectIds = []
+    updateState()
+    return
+  }
+  // Prefer players who have not been suspects yet.
+  const crew = connectedCrew(team)
+  const shuffle = (list: Player[]) => {
+    for (let index = list.length - 1; index > 0; index -= 1) {
+      const swap = randomInt(index + 1)
+      ;[list[index], list[swap]] = [list[swap]!, list[index]!]
+    }
+    return list
+  }
+  const ordered = [
+    ...shuffle(crew.filter((player) => !alibiUsedSuspects.has(player.id))),
+    ...shuffle(crew.filter((player) => alibiUsedSuspects.has(player.id))),
+  ]
+  const suspects = ordered.slice(0, 2)
+  suspects.forEach((player) => alibiUsedSuspects.add(player.id))
+  alibiQuestions = scenario.questions.slice(0, Math.min(showConfig.games.alibi.questionsPerTurn, scenario.questions.length))
+  state.alibi = {
+    ...state.alibi,
+    status: 'setup',
+    turnIndex,
+    totalTurns: showConfig.games.alibi.turns,
+    team,
+    suspectIds: suspects.map((player) => player.id),
+    scenario: scenario.prompt,
+    questionIndex: 0,
+    totalQuestions: alibiQuestions.length,
+    question: null,
+    startedAt: null,
+    answeredIds: [],
+    answers: null,
+    matched: null,
+    turnResults: [],
+    turnPoints: 0,
+  }
+  updateState()
+}
+
+function startAlibiPrep() {
+  if (state.alibi.status !== 'setup') return
+  clearAlibiTimer()
+  state.alibi.status = 'prep'
+  state.alibi.startedAt = Date.now()
+  state.alibi.durationMs = alibiPrepMs
+  updateState()
+  alibiTimer = setTimeout(() => openAlibiQuestion(0), alibiPrepMs)
+}
+
+function endAlibiPrep() {
+  if (state.alibi.status !== 'prep') return
+  openAlibiQuestion(0)
+}
+
+function openAlibiQuestion(questionIndex: number) {
+  const question = alibiQuestions[questionIndex]
+  if (!question) return
+  clearAlibiTimer()
+  alibiAnswers.clear()
+  state.alibi = {
+    ...state.alibi,
+    status: 'question',
+    questionIndex,
+    question,
+    startedAt: Date.now(),
+    durationMs: alibiAnswerMs,
+    answeredIds: [],
+    answers: null,
+    matched: null,
+  }
+  updateState()
+  alibiTimer = setTimeout(revealAlibiAnswers, alibiAnswerMs)
+}
+
+function recordAlibiAnswer(playerId: string | undefined, rawAnswer: unknown): AlibiAnswerResult {
+  const player = playerId
+    ? state.players.find((candidate) => candidate.id === playerId)
+    : undefined
+  if (!player?.connected) return { ok: false, error: 'Joueur inconnu.' }
+  if (state.alibi.status !== 'question') return { ok: false, error: 'La question n’est pas ouverte.' }
+  if (!state.alibi.suspectIds.includes(player.id)) return { ok: false, error: 'Seuls les suspects répondent.' }
+  if (alibiAnswers.has(player.id)) return { ok: false, error: 'Tu as déjà répondu.' }
+  if (typeof rawAnswer !== 'string') return { ok: false, error: 'Réponse invalide.' }
+  const answer = rawAnswer.trim()
+  if (answer.length < 1 || answer.length > 60) {
+    return { ok: false, error: 'La réponse doit contenir entre 1 et 60 caractères.' }
+  }
+  alibiAnswers.set(player.id, answer)
+  state.alibi.answeredIds = [...state.alibi.answeredIds, player.id]
+  updateState()
+  const connectedSuspects = state.alibi.suspectIds.filter(
+    (id) => state.players.find((candidate) => candidate.id === id)?.connected,
+  )
+  if (connectedSuspects.length > 0 && connectedSuspects.every((id) => alibiAnswers.has(id))) {
+    revealAlibiAnswers()
+  }
+  return { ok: true, answer }
+}
+
+function revealAlibiAnswers() {
+  if (state.alibi.status !== 'question') return
+  clearAlibiTimer()
+  state.alibi.status = 'compare'
+  state.alibi.startedAt = null
+  state.alibi.answers = state.alibi.suspectIds.map((id) => ({
+    playerId: id,
+    text: alibiAnswers.get(id) ?? null,
+  }))
+  updateState()
+}
+
+function judgeAlibi(matched: boolean) {
+  if (state.alibi.status !== 'compare' || !state.alibi.team) return
+  const points = showConfig.games.alibi.matchPoints
+  if (matched && points > 0) {
+    addCrewPoints(state.alibi.team, points, state.alibi.suspectIds[0])
+    state.alibi.turnPoints += points
+  }
+  state.alibi.status = 'verdict'
+  state.alibi.matched = matched
+  state.alibi.turnResults = [
+    ...state.alibi.turnResults,
+    { question: state.alibi.question ?? '', matched },
+  ]
+  updateState()
+}
+
+function nextAlibi() {
+  if (state.alibi.status === 'verdict') {
+    const next = state.alibi.questionIndex + 1
+    if (next < state.alibi.totalQuestions) openAlibiQuestion(next)
+    else {
+      state.alibi.status = 'summary'
+      state.alibi.question = null
+      updateState()
+    }
+    return
+  }
+  if (state.alibi.status === 'summary') {
+    const next = state.alibi.turnIndex + 1
+    if (next >= state.alibi.totalTurns) {
+      state.alibi.status = 'scoreboard'
+      state.alibi.suspectIds = []
+      state.alibi.scenario = null
+      updateState()
+    } else {
+      prepareAlibiTurn(next)
+    }
+  }
+}
+
+function finishAlibi() {
+  if (state.alibi.status !== 'scoreboard') return
+  advanceShowFlow('alibi')
+  clearAlibiTimer()
+  alibiAnswers.clear()
+  state.alibi = createEmptyAlibiState(true)
+  state.showView = 'teams'
+  updateState()
+}
+
+function clearAlibiTimer() {
+  if (alibiTimer) clearTimeout(alibiTimer)
+  alibiTimer = undefined
+}
+
 function createEmptyViceFmState(completed = false): RoomState['viceFm'] {
   return {
     status: 'idle',
@@ -3602,6 +3882,7 @@ function canEditShowConfiguration(): boolean {
     state.theHeist.status === 'idle' &&
     state.safeCracker.status === 'idle' &&
     state.dyePack.status === 'idle' &&
+    state.alibi.status === 'idle' &&
     state.theSwitch.status === 'idle' &&
     state.viceFm.status === 'idle'
 }
@@ -3635,6 +3916,10 @@ function applyShowConfig(nextConfig: ShowConfig) {
   theHeistTransitionMs = showConfig.games.heist.transitionMs
   theHeistTurns = showConfig.games.heist.turns
   theHeistWordsPerTurn = showConfig.games.heist.wordsPerTurn
+  alibiScenariosList = showConfig.games.alibi.scenarios
+  alibiTransitionMs = showConfig.games.alibi.transitionMs
+  alibiPrepMs = showConfig.games.alibi.prepDurationMs
+  alibiAnswerMs = showConfig.games.alibi.answerDurationMs
   dyeThemes = showConfig.games.dye.themes
   dyeTransitionMs = showConfig.games.dye.transitionMs
   safeRounds = showConfig.games.safe.rounds
@@ -3676,6 +3961,7 @@ function applyShowConfig(nextConfig: ShowConfig) {
   state.theHeist = createEmptyTheHeistState()
   state.safeCracker = createEmptySafeCrackerState()
   state.dyePack = createEmptyDyePackState()
+  state.alibi = createEmptyAlibiState()
   state.theSwitch = createEmptyTheSwitchState()
   state.viceFm = createEmptyViceFmState()
 }
@@ -3710,6 +3996,7 @@ function hostState(includeHostSecrets: boolean): RoomState {
     },
     safeCracker: toSafeCrackerState(includeHostSecrets),
     dyePack: { ...state.dyePack },
+    alibi: toAlibiState(),
     theSwitch: {
       ...state.theSwitch,
       insiderBag: state.theSwitch.status === 'result' ? state.theSwitch.insiderBag : null,
@@ -3778,6 +4065,7 @@ function publicState(): RoomState {
     },
     safeCracker: toSafeCrackerState(false),
     dyePack: { ...state.dyePack },
+    alibi: toAlibiState(),
     theSwitch: {
       ...state.theSwitch,
       insiderBag: state.theSwitch.status === 'result' ? state.theSwitch.insiderBag : null,

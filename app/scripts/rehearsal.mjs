@@ -186,6 +186,7 @@ try {
   editedConfig.games.heist.words.push('Mot de répétition')
   editedConfig.games.safe.lockoutMs = 3_000
   editedConfig.games.dye.penalty = 300
+  editedConfig.games.alibi.matchPoints = 175
   editedConfig.games.switch.name = 'LE DERNIER ÉCHANGE'
   editedConfig.games.switch.bluffDurationMs = 23_000
   editedConfig.games.switch.points = 650
@@ -236,6 +237,7 @@ try {
       state.focus.totalRounds === 9 &&
       state.safeCracker.lockoutMs === 3_000 &&
       state.dyePack.penalty === 300 &&
+      state.alibi.matchPoints === 175 &&
       state.settings.gameNames.switch === 'LE DERNIER ÉCHANGE' &&
       state.theSwitch.durationMs === 23_000 &&
       state.viceFm.totalRounds === 11,
@@ -289,6 +291,7 @@ try {
       state.focus.totalRounds === 8 &&
       state.safeCracker.lockoutMs === 5_000 &&
       state.dyePack.penalty === 250 &&
+      state.alibi.matchPoints === 150 &&
       state.settings.gameNames.switch === 'The Switch' &&
       state.theSwitch.durationMs === 20_000 &&
       state.viceFm.totalRounds === 10,
@@ -927,8 +930,94 @@ try {
     throw new Error('Dye Pack total penalties are wrong')
   }
   host.emit('host:dye-finish')
-  await waitFor(() => state.dyePack.completed && state.showFlow.currentSegment === 'switch', 'dye finish')
+  await waitFor(() => state.dyePack.completed && state.showFlow.currentSegment === 'alibi', 'dye finish')
   passed('Dye Pack hidden fuse, passing, rotation, and penalty')
+
+  const alibiExpected = loadedConfig.config.games.alibi.scenarios
+  const scoreBeforeAlibi = { pink: crewScore('pink'), cyan: crewScore('cyan') }
+  const everyAlibiQuestion = alibiExpected.flatMap((scenario) => scenario.questions)
+  const alibiSuspectsSeen = []
+  host.emit('host:alibi-start')
+  for (let turnIndex = 0; turnIndex < 2; turnIndex += 1) {
+    await waitFor(
+      () => state.alibi.status === 'setup' && state.alibi.turnIndex === turnIndex,
+      `alibi setup ${turnIndex + 1}`,
+      12_000,
+    )
+    const expectedTeam = turnIndex === 0 ? 'pink' : 'cyan'
+    const suspectIds = [...state.alibi.suspectIds]
+    const suspectIndexes = suspectIds.map((id) => playerIds.indexOf(id))
+    const bystander = players.findIndex((_socket, index) => !suspectIndexes.includes(index))
+    const suspectTeams = suspectIds.map((id) => state.players.find((player) => player.id === id)?.team)
+    if (state.alibi.team !== expectedTeam || suspectIds.length !== 2 || !suspectTeams.every((team) => team === expectedTeam)) {
+      throw new Error('Alibi did not pick two suspects from the expected crew')
+    }
+    alibiSuspectsSeen.push(...suspectIds)
+    if (state.alibi.scenario !== alibiExpected[turnIndex].prompt) throw new Error('Alibi scenario mismatch')
+    host.emit('host:alibi-start-prep')
+    await waitFor(() => state.alibi.status === 'prep', `alibi prep ${turnIndex + 1}`)
+    for (const visible of [state, screenState, ...playerStates.values()]) {
+      if (everyAlibiQuestion.some((question) => JSON.stringify(visible.alibi).includes(question))) {
+        throw new Error('Alibi questions leaked before the question phase')
+      }
+    }
+    const earlyAnswer = await acknowledge(players[suspectIndexes[0]], 'player:alibi-answer', 'Trop tôt')
+    if (earlyAnswer.ok) throw new Error('Alibi accepted an answer during prep')
+    host.emit('host:alibi-end-prep')
+    for (let questionIndex = 0; questionIndex < 3; questionIndex += 1) {
+      await waitFor(
+        () => state.alibi.status === 'question' && state.alibi.questionIndex === questionIndex,
+        `alibi question ${questionIndex + 1}`,
+      )
+      if (state.alibi.question !== alibiExpected[turnIndex].questions[questionIndex]) throw new Error('Alibi question mismatch')
+      if (questionIndex === 0) {
+        const outsider = await acknowledge(players[bystander], 'player:alibi-answer', 'Intrus')
+        const tooLong = await acknowledge(players[suspectIndexes[0]], 'player:alibi-answer', 'x'.repeat(61))
+        const empty = await acknowledge(players[suspectIndexes[0]], 'player:alibi-answer', '   ')
+        const wrongType = await acknowledge(players[suspectIndexes[0]], 'player:alibi-answer', { text: 'a' })
+        if (outsider.ok || tooLong.ok || empty.ok || wrongType.ok) throw new Error('Alibi accepted an invalid answer')
+      }
+      const before = crewScore(expectedTeam)
+      if (questionIndex < 2) {
+        const first = await acknowledge(players[suspectIndexes[0]], 'player:alibi-answer', 'Pizza')
+        if (!first.ok) throw new Error('Alibi suspect answer refused')
+        await waitFor(() => state.alibi.answeredIds.length === 1, 'alibi first answer')
+        const again = await acknowledge(players[suspectIndexes[0]], 'player:alibi-answer', 'Autre')
+        if (again.ok) throw new Error('Alibi allowed a second answer')
+        for (const visible of [state, screenState, ...playerStates.values()]) {
+          if (JSON.stringify(visible.alibi).includes('Pizza') || visible.alibi.answers !== null) {
+            throw new Error('Alibi answer leaked before the comparison')
+          }
+        }
+        const second = await acknowledge(players[suspectIndexes[1]], 'player:alibi-answer', questionIndex === 0 ? 'Pizza' : 'Sushi')
+        if (!second.ok) throw new Error('Alibi second suspect answer refused')
+      } else {
+        host.emit('host:alibi-reveal')
+      }
+      await waitFor(() => state.alibi.status === 'compare', `alibi compare ${questionIndex + 1}`)
+      if (screenState.alibi.answers?.length !== 2) throw new Error('Alibi comparison did not reach the TV')
+      if (questionIndex === 2 && !state.alibi.answers.every((answer) => answer.text === null)) {
+        throw new Error('Alibi missing answers are not empty')
+      }
+      host.emit(questionIndex === 0 ? 'host:alibi-match' : 'host:alibi-mismatch')
+      await waitFor(() => state.alibi.status === 'verdict', `alibi verdict ${questionIndex + 1}`)
+      const gain = crewScore(expectedTeam) - before
+      if (gain !== (questionIndex === 0 ? 150 : 0) || state.alibi.matched !== (questionIndex === 0)) {
+        throw new Error('Alibi scoring failed')
+      }
+      host.emit('host:alibi-next')
+    }
+    await waitFor(() => state.alibi.status === 'summary', `alibi summary ${turnIndex + 1}`)
+    if (state.alibi.turnPoints !== 150 || state.alibi.turnResults.length !== 3) throw new Error('Alibi summary is wrong')
+    host.emit('host:alibi-next')
+  }
+  await waitFor(() => state.alibi.status === 'scoreboard', 'alibi scoreboard')
+  if (crewScore('pink') !== scoreBeforeAlibi.pink + 150 || crewScore('cyan') !== scoreBeforeAlibi.cyan + 150) {
+    throw new Error('Alibi totals are wrong or the second turn did not use the other crew')
+  }
+  host.emit('host:alibi-finish')
+  await waitFor(() => state.alibi.completed && state.showFlow.currentSegment === 'switch', 'alibi finish')
+  passed('The Alibi suspects, hidden answers, matching, and turn order')
 
   const switchParticipants = new Set()
   host.emit('host:switch-start')

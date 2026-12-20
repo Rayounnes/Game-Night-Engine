@@ -295,6 +295,25 @@ function getTestActions(state: RoomState): TestAction[] {
     return []
   }
 
+  if (segment === 'alibi') {
+    const game = state.alibi
+    const crewSizes = (['pink', 'cyan'] as const).map((team) => state.players.filter((player) => player.connected && player.team === team).length)
+    if (game.status === 'idle') return [{ event: 'host:alibi-start', label: 'Démarrer The Alibi', disabled: !canStart || Math.max(...crewSizes) < 2 }]
+    if (game.status === 'setup') return [{ event: 'host:alibi-start-prep', label: 'Lancer la préparation' }]
+    if (game.status === 'prep') return [{ event: 'host:alibi-end-prep', label: 'Terminer la préparation', tone: 'danger' }]
+    if (game.status === 'question') return [{ event: 'host:alibi-reveal', label: 'Révéler les réponses', tone: 'danger' }]
+    if (game.status === 'compare') {
+      return [
+        { event: 'host:alibi-match', label: 'Ça colle' },
+        { event: 'host:alibi-mismatch', label: 'Ça ne colle pas', tone: 'danger' },
+      ]
+    }
+    if (game.status === 'verdict') return [{ event: 'host:alibi-next', label: game.questionIndex + 1 < game.totalQuestions ? 'Question suivante' : 'Bilan du tour' }]
+    if (game.status === 'summary') return [{ event: 'host:alibi-next', label: game.turnIndex + 1 < game.totalTurns ? 'Tour suivant' : 'Afficher les scores' }]
+    if (game.status === 'scoreboard') return [{ event: 'host:alibi-finish', label: `Continuer vers ${game.nextGame}` }]
+    return []
+  }
+
   if (segment === 'switch') {
     const game = state.theSwitch
     const pinkPlayers = state.players.filter((player) => player.connected && player.team === 'pink').length
@@ -346,6 +365,7 @@ function segmentLabel(state: RoomState, segment: SegmentId): string {
     case 'heist': return state.settings.gameNames.heist
     case 'safe': return state.settings.gameNames.safe
     case 'dye': return state.settings.gameNames.dye
+    case 'alibi': return state.settings.gameNames.alibi
     case 'switch': return state.settings.gameNames.switch
     case 'fm': return state.settings.gameNames.fm
   }

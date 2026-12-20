@@ -17,6 +17,7 @@ const segmentLabels: Record<string, string> = {
   heist: 'The Heist',
   safe: 'Safe Cracker',
   dye: 'Dye Pack',
+  alibi: 'The Alibi',
   switch: 'The Switch',
   fm: 'Vice FM',
 }
@@ -54,6 +55,7 @@ const ruleCards: Array<{ key: string; fields: RuleField[] }> = [
   { key: 'heist', fields: [answerTime, transitionTime, points('Points par mot', ['pointsPerWord']), count('Manches', ['turns'], 2, 20), count('Mots par manche', ['wordsPerTurn'], 1, 50)] },
   { key: 'safe', fields: [seconds('Temps par coffre', ['durationMs'], 10, 300), transitionTime, seconds('Blocage après un faux code', ['lockoutMs'], 0, 60), points('Première équipe', ['scoring', 'first']), points('Deuxième équipe', ['scoring', 'second'])] },
   { key: 'dye', fields: [seconds('Explosion au plus tôt', ['minDurationMs'], 5, 120), seconds('Explosion au plus tard', ['maxDurationMs'], 5, 180), transitionTime, points('Pénalité de l’équipe', ['penalty'])] },
+  { key: 'alibi', fields: [seconds('Préparation', ['prepDurationMs'], 5, 180), seconds('Temps pour répondre', ['answerDurationMs'], 5, 120), transitionTime, count('Tours', ['turns'], 1, 8), count('Questions par tour', ['questionsPerTurn'], 1, 6), points('Points par version qui colle', ['matchPoints'])] },
   { key: 'switch', fields: [seconds('Temps de bluff', ['bluffDurationMs'], 5, 120), transitionTime, points('Points par sac gagné', ['points'])] },
   { key: 'fm', fields: [answerTime, transitionTime, ...baseScoring] },
 ]
@@ -83,6 +85,7 @@ const adminSections = [
   { id: 'heist', label: 'The Heist' },
   { id: 'safe', label: 'Safe Cracker' },
   { id: 'dye', label: 'Dye Pack' },
+  { id: 'alibi', label: 'The Alibi' },
   { id: 'switch', label: 'The Switch' },
   { id: 'fm', label: 'Vice FM' },
   { id: 'media', label: 'Médias' },
@@ -589,6 +592,40 @@ export function AdminPage() {
   function updateDyeTheme(index: number, value: string) {
     updateConfig((draft) => {
       draft.games.dye.themes[index].theme = value
+    })
+  }
+
+  function addAlibiScenario() {
+    updateConfig((draft) => {
+      draft.games.alibi.scenarios.push({
+        id: `alibi-${crypto.randomUUID()}`,
+        prompt: 'Nouvelle histoire commune.',
+        questions: ['Première question ?', 'Deuxième question ?'],
+      })
+    })
+  }
+
+  function duplicateAlibiScenario(index: number) {
+    updateConfig((draft) => {
+      const copy = structuredClone(draft.games.alibi.scenarios[index])
+      copy.id = `alibi-${crypto.randomUUID()}`
+      draft.games.alibi.scenarios.splice(index + 1, 0, copy)
+    })
+  }
+
+  function removeAlibiScenario(index: number) {
+    updateConfig((draft) => {
+      if (draft.games.alibi.scenarios.length > 1) draft.games.alibi.scenarios.splice(index, 1)
+    })
+  }
+
+  function moveAlibiScenario(index: number, offset: -1 | 1) {
+    updateConfig((draft) => moveItem(draft.games.alibi.scenarios, index, offset))
+  }
+
+  function updateAlibiScenario(index: number, field: 'prompt' | 'questions', value: unknown) {
+    updateConfig((draft) => {
+      draft.games.alibi.scenarios[index][field] = value
     })
   }
 
@@ -1271,9 +1308,36 @@ export function AdminPage() {
         </div>
       </section>
 
+      <section className="admin-section" hidden={activeSection !== 'alibi'}>
+        <div className="admin-section-heading">
+          <div><span>14</span><h2>Scénarios The Alibi</h2></div>
+          <button className="primary-button admin-add-question" onClick={addAlibiScenario} type="button"><Plus size={17} /> Ajouter un scénario</button>
+        </div>
+        <p className="admin-switch-note">Le tour n utilise le scénario n. Les questions (une par ligne, 8 au maximum) sont posées dans l’ordre.</p>
+        <div className="admin-safe-list">
+          {config.games.alibi.scenarios.map((scenario: AdminConfig, scenarioIndex: number) => (
+            <article className="admin-safe-card" key={scenario.id}>
+              <div className="admin-question-toolbar">
+                <strong>Scénario {scenarioIndex + 1}</strong>
+                <div>
+                  <button aria-label="Monter" disabled={scenarioIndex === 0} onClick={() => moveAlibiScenario(scenarioIndex, -1)} type="button"><ArrowUp /></button>
+                  <button aria-label="Descendre" disabled={scenarioIndex === config.games.alibi.scenarios.length - 1} onClick={() => moveAlibiScenario(scenarioIndex, 1)} type="button"><ArrowDown /></button>
+                  <button aria-label="Dupliquer" onClick={() => duplicateAlibiScenario(scenarioIndex)} type="button"><Copy /></button>
+                  <button aria-label="Supprimer" disabled={config.games.alibi.scenarios.length <= 1} onClick={() => removeAlibiScenario(scenarioIndex)} type="button"><Trash2 /></button>
+                </div>
+              </div>
+              <div className="admin-safe-crew">
+                <label><span>Histoire commune</span><input maxLength={300} value={scenario.prompt} onChange={(event) => updateAlibiScenario(scenarioIndex, 'prompt', event.target.value)} /></label>
+                <label><span>Questions ({scenario.questions.length}/8)</span><textarea value={scenario.questions.join('\n')} onBlur={(event) => updateAlibiScenario(scenarioIndex, 'questions', parseLines(event.target.value))} onChange={(event) => updateAlibiScenario(scenarioIndex, 'questions', event.target.value.split('\n'))} /></label>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
       <section className="admin-section" hidden={activeSection !== 'switch'}>
         <div className="admin-section-heading">
-          <div><span>14</span><h2>The Switch</h2></div>
+          <div><span>15</span><h2>The Switch</h2></div>
           <p>Le jeu crée automatiquement les duels entre les deux équipes.</p>
         </div>
         <div className="admin-switch-overview">
@@ -1287,7 +1351,7 @@ export function AdminPage() {
 
       <section className="admin-section" hidden={activeSection !== 'fm'}>
         <div className="admin-section-heading">
-          <div><span>15</span><h2>Pistes Vice FM</h2></div>
+          <div><span>16</span><h2>Pistes Vice FM</h2></div>
           <button className="primary-button admin-add-question" onClick={addFmRound} type="button"><Plus size={17} /> Ajouter une piste</button>
         </div>
         <div className="admin-fm-list">
@@ -1326,7 +1390,7 @@ export function AdminPage() {
 
       <section className="admin-section" hidden={activeSection !== 'media'}>
         <div className="admin-section-heading">
-          <div><span>16</span><h2>Bibliothèque locale</h2></div>
+          <div><span>17</span><h2>Bibliothèque locale</h2></div>
           <p>Les fichiers restent sur ce Mac.</p>
         </div>
         <div className="admin-media-uploaders">
@@ -1395,7 +1459,7 @@ export function AdminPage() {
 
       <section className="admin-section" hidden={activeSection !== 'history'}>
         <div className="admin-section-heading">
-          <div><span>17</span><h2>Versions sauvegardées</h2></div>
+          <div><span>18</span><h2>Versions sauvegardées</h2></div>
           <button className="secondary-button admin-history-refresh" onClick={refreshHistory} type="button"><History size={17} /> Actualiser</button>
         </div>
         {backups.length === 0 ? (
@@ -1414,7 +1478,7 @@ export function AdminPage() {
 
       <section className="admin-section admin-advanced-section" hidden={activeSection !== 'advanced'}>
         <div className="admin-section-heading">
-          <div><span>18</span><h2>Contenu avancé</h2></div>
+          <div><span>19</span><h2>Contenu avancé</h2></div>
           <p>Questions, réponses, manches, mots, images et pistes audio.</p>
         </div>
         <details>
@@ -1505,6 +1569,7 @@ function segmentDisplayName(config: AdminConfig, segment: string): string {
     heist: 'heist',
     safe: 'safe',
     dye: 'dye',
+    alibi: 'alibi',
     switch: 'switch',
     fm: 'fm',
   }

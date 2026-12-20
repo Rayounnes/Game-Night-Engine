@@ -63,6 +63,16 @@ export type DyePackStatus =
   | 'live'
   | 'boom'
   | 'scoreboard'
+export type AlibiStatus =
+  | 'idle'
+  | 'transition'
+  | 'setup'
+  | 'prep'
+  | 'question'
+  | 'compare'
+  | 'verdict'
+  | 'summary'
+  | 'scoreboard'
 export type SwitchChoice = 'keep' | 'switch'
 export type SwitchBagContent = 'money' | 'empty'
 export type ViceFmStatus =
@@ -335,6 +345,39 @@ export type DyePackState = {
   penalty: number
 }
 
+export type AlibiAnswer = {
+  playerId: string
+  text: string | null
+}
+
+export type AlibiTurnResult = {
+  question: string
+  matched: boolean
+}
+
+export type AlibiState = {
+  status: AlibiStatus
+  runId: string | null
+  completed: boolean
+  nextGame: string
+  turnIndex: number
+  totalTurns: number
+  team: CrewId | null
+  suspectIds: string[]
+  scenario: string | null
+  questionIndex: number
+  totalQuestions: number
+  question: string | null
+  startedAt: number | null
+  durationMs: number
+  answeredIds: string[]
+  answers: AlibiAnswer[] | null
+  matched: boolean | null
+  matchPoints: number
+  turnResults: AlibiTurnResult[]
+  turnPoints: number
+}
+
 export type PublicViceFmRound = {
   id: string
   modeLabel: string
@@ -436,6 +479,7 @@ export type SegmentId =
   | 'heist'
   | 'safe'
   | 'dye'
+  | 'alibi'
   | 'switch'
   | 'fm'
 
@@ -463,6 +507,7 @@ export type PublicShowSettings = {
     heist: string
     safe: string
     dye: string
+    alibi: string
     switch: string
     fm: string
   }
@@ -499,6 +544,7 @@ export type RoomState = {
   theHeist: TheHeistState
   safeCracker: SafeCrackerState
   dyePack: DyePackState
+  alibi: AlibiState
   theSwitch: TheSwitchState
   viceFm: ViceFmState
   updatedAt: number
@@ -609,4 +655,8 @@ export type SwitchChoiceResult =
 
 export type SafeCodeResult =
   | { ok: true; opened: boolean }
+  | { ok: false; error: string }
+
+export type AlibiAnswerResult =
+  | { ok: true; answer: string }
   | { ok: false; error: string }

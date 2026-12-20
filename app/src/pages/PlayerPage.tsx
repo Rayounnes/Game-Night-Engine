@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { motion } from 'motion/react'
-import { ArrowLeftRight, BellRing, Bomb, BriefcaseBusiness, CarFront, Check, Coins, Flame, Headphones, KeyRound, Lock, LockKeyhole, LockKeyholeOpen, Radio, ScanFace, ScanSearch, Shuffle, ThumbsDown, Trophy, Vault, X } from 'lucide-react'
+import { ArrowLeftRight, BellRing, Bomb, BriefcaseBusiness, CarFront, Check, Coins, Fingerprint, Flame, Headphones, KeyRound, Lock, LockKeyhole, LockKeyholeOpen, Radio, ScanFace, ScanSearch, Shuffle, ThumbsDown, Trophy, Vault, X } from 'lucide-react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
 import { LookAtTv } from '../components/LookAtTv'
 import { PhoneTimer } from '../components/PhoneTimer'
@@ -20,6 +20,7 @@ import {
   type JoinResult,
   type MostWantedAnswerResult,
   type Player,
+  type AlibiAnswerResult,
   type RoomState,
   type SafeCodeResult,
   type StreetAnswerResult,
@@ -426,6 +427,18 @@ export function PlayerPage() {
     )
   }
 
+  function sendAlibiAnswer(answer: string): Promise<AlibiAnswerResult | null> {
+    return new Promise((resolve) => {
+      socket.timeout(3_000).emit(
+        'player:alibi-answer',
+        answer,
+        (timeoutError: Error | null, result?: AlibiAnswerResult) => {
+          resolve(timeoutError || !result ? null : result)
+        },
+      )
+    })
+  }
+
   function sendSafeCode(code: string): Promise<SafeCodeResult | null> {
     return new Promise((resolve) => {
       socket.timeout(3_000).emit(
@@ -523,6 +536,7 @@ export function PlayerPage() {
         onPriceGuess={guessPrice}
         onStreetAnswer={answerStreet}
         onStreetDraftChange={updateStreetDraft}
+        onAlibiAnswer={sendAlibiAnswer}
         onSafeCode={sendSafeCode}
         onSwitchChoice={chooseSwitch}
         safeClues={safeClues}
@@ -638,6 +652,7 @@ function PlayerExperience({
   onPriceGuess,
   onStreetAnswer,
   onStreetDraftChange,
+  onAlibiAnswer,
   onSafeCode,
   onSwitchChoice,
   onWantedAnswer,
@@ -671,6 +686,7 @@ function PlayerExperience({
   onPriceGuess: (roundId: string, guess: string) => void
   onStreetAnswer: (roundId: string, answer: string) => void
   onStreetDraftChange: (key: string, draft: string) => void
+  onAlibiAnswer: (answer: string) => Promise<AlibiAnswerResult | null>
   onSafeCode: (code: string) => Promise<SafeCodeResult | null>
   onSwitchChoice: (choice: SwitchChoice) => void
   onWantedAnswer: (roundId: string, answer: string) => void
@@ -698,6 +714,7 @@ function PlayerExperience({
   const switchGame = state.theSwitch
   const safe = state.safeCracker
   const dye = state.dyePack
+  const alibi = state.alibi
   const fm = state.viceFm
 
   if (state.buzzer.status !== 'idle') {
@@ -711,6 +728,26 @@ function PlayerExperience({
         state={state}
       />
     )
+  }
+
+  if (alibi.status === 'transition') {
+    return <AlibiTransitionPhone connected={connected} player={player} state={state} />
+  }
+
+  if (['setup', 'prep', 'question', 'compare', 'verdict', 'summary'].includes(alibi.status)) {
+    return (
+      <AlibiPhone
+        connected={connected}
+        key={`alibi-${alibi.runId}-${alibi.turnIndex}-${alibi.questionIndex}-${alibi.status === 'question' ? 'q' : 'p'}`}
+        onSubmit={onAlibiAnswer}
+        player={player}
+        state={state}
+      />
+    )
+  }
+
+  if (alibi.status === 'scoreboard') {
+    return <AlibiScoreboardPhone connected={connected} player={player} state={state} />
   }
 
   if (dye.status === 'transition') {
@@ -1449,6 +1486,98 @@ function DyePackScoreboardPhone({ connected, player, state }: { connected: boole
         <h1>{teamScore}</h1>
         <strong className="result-score">POINTS</strong>
         <p className="waiting-message">Prochaine étape : {state.dyePack.nextGame}.</p>
+      </motion.section>
+    </main>
+  )
+}
+
+function AlibiTransitionPhone({ connected, player, state }: { connected: boolean; player: Player; state: RoomState }) {
+  const game = state.alibi
+  const remainingMs = useCountdown(game.startedAt, game.durationMs, game.status === 'transition', state.serverNow)
+  return (
+    <main className="phone-page phone-waiting alibi-transition-phone">
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label="PROCHAIN JEU" />
+      <motion.section className="waiting-card glass-panel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
+        <Fingerprint size={62} aria-hidden="true" />
+        <p className="eyebrow">{state.settings.gameNames.alibi.toUpperCase()}</p>
+        <h1>Une seule<br />version.</h1>
+        <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
+        <p className="waiting-message">Deux suspects par tour. Les autres regardent.</p>
+        <div className="pulse-line"><span /></div>
+        <small>ÉQUIPE {teamName(state, player.team)}</small>
+      </motion.section>
+    </main>
+  )
+}
+
+function AlibiPhone({ connected, onSubmit, player, state }: {
+  connected: boolean
+  onSubmit: (answer: string) => Promise<AlibiAnswerResult | null>
+  player: Player
+  state: RoomState
+}) {
+  const game = state.alibi
+  const [draft, setDraft] = useState('')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const timed = game.status === 'prep' || game.status === 'question'
+  const remainingMs = useCountdown(game.startedAt, game.durationMs, timed, state.serverNow)
+  const suspect = game.suspectIds.includes(player.id)
+  const answered = game.answeredIds.includes(player.id)
+  const showCard = suspect && (game.status === 'setup' || game.status === 'prep' || (game.status === 'question' && !answered))
+  if (!showCard) return <LookAtTv />
+  const partner = state.players.find((candidate) => candidate.id !== player.id && game.suspectIds.includes(candidate.id))
+  const asking = game.status === 'question'
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (pending || !draft.trim()) return
+    setPending(true)
+    setError('')
+    const result = await onSubmit(draft)
+    setPending(false)
+    if (!result) setError('Connexion perdue. Réessaie.')
+    else if (!result.ok) setError(result.error)
+  }
+
+  return (
+    <main className={`phone-page quiz-phone-page alibi-phone-page team-phone-${player.team ?? 'none'}`}>
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label={`TOUR ${game.turnIndex + 1}/${game.totalTurns}${asking ? ` · QUESTION ${game.questionIndex + 1}/${game.totalQuestions}` : ''}`} />
+      <motion.form className="phone-quiz-card alibi-phone-card glass-panel" onSubmit={submit} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }}>
+        {timed ? <PhoneTimer durationMs={game.durationMs} remainingMs={remainingMs} /> : <div className="alibi-phone-timer-spacer" />}
+        <p className="eyebrow">TU ES SUSPECT AVEC {partner?.nickname.toUpperCase() ?? ''}</p>
+        <h1>{asking ? game.question : game.scenario}</h1>
+        {asking ? (
+          <>
+            <label className="emoji-answer-field">
+              <span>TA RÉPONSE</span>
+              <input autoComplete="off" disabled={pending} maxLength={60} onChange={(event) => setDraft(event.target.value)} placeholder="Ta version" value={draft} />
+            </label>
+            <p className="safe-phone-status is-alarm" role="alert">{error}</p>
+            <button className="primary-button" disabled={pending || !draft.trim()} type="submit">{pending ? 'ENVOI…' : 'Envoyer'}</button>
+          </>
+        ) : (
+          <p className="waiting-message">{game.status === 'prep' ? 'Mettez-vous d’accord. Les questions arrivent.' : 'Attends le début de la préparation.'}</p>
+        )}
+      </motion.form>
+    </main>
+  )
+}
+
+function AlibiScoreboardPhone({ connected, player, state }: { connected: boolean; player: Player; state: RoomState }) {
+  const teamScore = getTeamScore(state.players, player)
+  return (
+    <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label={`${state.settings.gameNames.alibi.toUpperCase()} TERMINÉ`} />
+      <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
+        <Trophy size={58} aria-hidden="true" />
+        <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
+        <h1>{teamScore}</h1>
+        <strong className="result-score">POINTS</strong>
+        <p className="waiting-message">Prochaine étape : {state.alibi.nextGame}.</p>
       </motion.section>
     </main>
   )
@@ -2888,6 +3017,7 @@ function segmentName(state: RoomState, segment: RoomState['showFlow']['currentSe
     case 'heist': return state.settings.gameNames.heist
     case 'safe': return state.settings.gameNames.safe
     case 'dye': return state.settings.gameNames.dye
+    case 'alibi': return state.settings.gameNames.alibi
     case 'switch': return state.settings.gameNames.switch
     case 'fm': return state.settings.gameNames.fm
   }

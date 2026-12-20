@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeftRight, BellRing, Bomb, BriefcaseBusiness, Check, Disc3, Droplets, Flame, LockKeyhole, LockKeyholeOpen, Radio, ScanSearch, ThumbsDown, ThumbsUp, Trophy, Vault, Volume2, X } from 'lucide-react'
+import { ArrowLeftRight, BellRing, Bomb, BriefcaseBusiness, Check, Disc3, Droplets, Fingerprint, Flame, LockKeyhole, LockKeyholeOpen, Radio, ScanSearch, ThumbsDown, ThumbsUp, Trophy, Vault, Volume2, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import type { CSSProperties } from 'react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
@@ -20,6 +20,7 @@ function activeScreenTheme(state: RoomState) {
   if (state.theSwitch.status !== 'idle') return 'switch'
   if (state.safeCracker.status !== 'idle') return 'safe'
   if (state.dyePack.status !== 'idle') return 'dye'
+  if (state.alibi.status !== 'idle') return 'alibi'
   if (state.focus.status !== 'idle') return 'focus'
   if (state.theHeist.status !== 'idle') return 'heist'
   if (state.barOuPasBar.status !== 'idle') return 'bar'
@@ -39,7 +40,15 @@ export function ScreenPage() {
       <MiamiBackdrop />
       <ScreenHeader connected={connected} title={state.settings.event.title} />
       <AnimatePresence mode="wait">
-        {state.dyePack.status === 'transition' ? (
+        {state.alibi.status === 'transition' ? (
+          <AlibiTransitionScreen key="alibi-transition" state={state} />
+        ) : ['setup', 'prep', 'question', 'compare', 'verdict'].includes(state.alibi.status) ? (
+          <AlibiScreen key={`alibi-${state.alibi.turnIndex}`} state={state} />
+        ) : state.alibi.status === 'summary' ? (
+          <AlibiSummaryScreen key={`alibi-summary-${state.alibi.turnIndex}`} state={state} />
+        ) : state.alibi.status === 'scoreboard' ? (
+          <AlibiScoreboard key="alibi-scoreboard" state={state} />
+        ) : state.dyePack.status === 'transition' ? (
           <DyePackTransitionScreen key="dye-transition" state={state} />
         ) : ['ready', 'live', 'boom'].includes(state.dyePack.status) ? (
           <DyePackScreen key={`dye-${state.dyePack.roundIndex}`} state={state} />
@@ -693,6 +702,151 @@ function DyePackScoreboard({ state }: { state: RoomState }) {
         <p className="eyebrow">{state.settings.gameNames.dye.toUpperCase()} TERMINÉ</p>
         <h1>Le sac est vide</h1>
         <p>Prochaine étape : {state.dyePack.nextGame}.</p>
+      </div>
+      <div className="teams-grid">
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <div className="versus-mark">VS</div>
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+      </div>
+    </motion.section>
+  )
+}
+
+function AlibiTransitionScreen({ state }: { state: RoomState }) {
+  const game = state.alibi
+  const remainingMs = useCountdown(game.startedAt, game.durationMs, game.status === 'transition', state.serverNow)
+  return (
+    <motion.section
+      className="screen-content city-transition-screen alibi-transition-screen"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0, scale: 1.05 }}
+    >
+      <div className="dye-bag-mark" aria-hidden="true"><Fingerprint /></div>
+      <p className="eyebrow">PROCHAIN JEU</p>
+      <h1>{state.settings.gameNames.alibi}</h1>
+      <div className="transition-topic">UNE SEULE VERSION</div>
+      <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
+      <p>Deux suspects. Des réponses séparées. Elles doivent coller.</p>
+    </motion.section>
+  )
+}
+
+function AlibiSuspectCard({ state, playerId, answered, answer, showAnswer }: {
+  state: RoomState
+  playerId: string
+  answered: boolean
+  answer: string | null
+  showAnswer: boolean
+}) {
+  const player = state.players.find((candidate) => candidate.id === playerId)
+  return (
+    <article className={`alibi-suspect team-${player?.team ?? 'none'} ${answered ? 'is-answered' : ''}`}>
+      {player && <PlayerAvatar avatar={player.avatar} size="large" />}
+      <strong>{player?.nickname ?? ''}</strong>
+      {showAnswer
+        ? <p className={`alibi-answer ${answer ? '' : 'is-empty'}`}>{answer ?? '—'}</p>
+        : state.alibi.status === 'question' && <span className="alibi-answered-mark">{answered ? <Check aria-hidden="true" /> : '…'}</span>}
+    </article>
+  )
+}
+
+function AlibiScreen({ state }: { state: RoomState }) {
+  const game = state.alibi
+  const timed = game.status === 'prep' || game.status === 'question'
+  const remainingMs = useCountdown(game.startedAt, game.durationMs, timed, state.serverNow)
+  const progress = game.durationMs ? remainingMs / game.durationMs : 0
+  const reveal = game.status === 'compare' || game.status === 'verdict'
+  const teamLabel = game.team ? state.settings.teams[game.team].name : ''
+  const answerFor = (id: string) => game.answers?.find((answer) => answer.playerId === id)?.text ?? null
+  return (
+    <motion.section
+      className={`screen-content alibi-screen alibi-${game.status} alibi-team-${game.team ?? 'none'}`}
+      initial={{ opacity: 0, y: 24 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -18 }}
+    >
+      <div className="quiz-topline">
+        <div>
+          <p className="eyebrow">{state.settings.gameNames.alibi.toUpperCase()} · ÉQUIPE {teamLabel}</p>
+          <strong>TOUR {game.turnIndex + 1}/{game.totalTurns}{game.question ? ` · QUESTION ${game.questionIndex + 1}/${game.totalQuestions}` : ''}</strong>
+        </div>
+        {timed && (
+          <div className="tv-timer" style={{ '--timer-progress': progress } as CSSProperties}>{Math.ceil(remainingMs / 1000)}</div>
+        )}
+        {reveal && <div className="tv-timer timer-reveal"><Check aria-hidden="true" /></div>}
+      </div>
+
+      {game.question ? (
+        <h1 className="alibi-headline">{game.question}</h1>
+      ) : (
+        <h1 className="alibi-headline">{game.scenario}</h1>
+      )}
+
+      <div className="alibi-suspects">
+        {game.suspectIds.map((id, index) => (
+          <div className="alibi-suspect-slot" key={id}>
+            <AlibiSuspectCard
+              answer={answerFor(id)}
+              answered={game.answeredIds.includes(id)}
+              playerId={id}
+              showAnswer={reveal}
+              state={state}
+            />
+            {index === 0 && <span className="alibi-versus" aria-hidden="true">≠</span>}
+          </div>
+        ))}
+      </div>
+
+      {game.status === 'setup' && <p className="alibi-hint">Les suspects sont convoqués.</p>}
+      {game.status === 'prep' && <p className="alibi-hint">Mettez-vous d’accord.</p>}
+      {game.status === 'question' && <p className="alibi-hint">{game.answeredIds.length}/{game.suspectIds.length} ont répondu</p>}
+      {game.status === 'compare' && <p className="alibi-hint">Les versions collent-elles ?</p>}
+      {game.status === 'verdict' && (
+        <p className={`alibi-stamp ${game.matched ? 'is-match' : 'is-miss'}`}>
+          {game.matched ? `ÇA COLLE +${game.matchPoints}` : 'GRILLÉS'}
+        </p>
+      )}
+      <TeamScoresBar state={state} />
+    </motion.section>
+  )
+}
+
+function AlibiSummaryScreen({ state }: { state: RoomState }) {
+  const game = state.alibi
+  const matches = game.turnResults.filter((result) => result.matched).length
+  const teamLabel = game.team ? state.settings.teams[game.team].name : ''
+  return (
+    <motion.section className={`screen-content alibi-summary-screen alibi-team-${game.team ?? 'none'}`} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
+      <p className="eyebrow">TOUR {game.turnIndex + 1} TERMINÉ</p>
+      <h1>ÉQUIPE {teamLabel}</h1>
+      <ul className="alibi-results">
+        {game.turnResults.map((result) => (
+          <li className={result.matched ? 'is-match' : 'is-miss'} key={result.question}>
+            {result.matched ? <Check aria-hidden="true" /> : <X aria-hidden="true" />}
+            <span>{result.question}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="heist-summary-score">
+        <span>{matches} VERSION{matches > 1 ? 'S' : ''} QUI COLLENT</span>
+        <strong>+{game.turnPoints}</strong>
+        <em>POINTS</em>
+      </div>
+      <TeamScoresBar state={state} />
+    </motion.section>
+  )
+}
+
+function AlibiScoreboard({ state }: { state: RoomState }) {
+  const pink = state.players.filter((player) => player.team === 'pink')
+  const cyan = state.players.filter((player) => player.team === 'cyan')
+  return (
+    <motion.section className="screen-content teams-screen" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
+      <div className="leaderboard-heading">
+        <p className="eyebrow">{state.settings.gameNames.alibi.toUpperCase()} TERMINÉ</p>
+        <h1>L’enquête est close</h1>
+        <p>Prochaine étape : {state.alibi.nextGame}.</p>
       </div>
       <div className="teams-grid">
         <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
@@ -1897,6 +2051,7 @@ function segmentName(state: RoomState, segment: RoomState['showFlow']['currentSe
     case 'heist': return state.settings.gameNames.heist
     case 'safe': return state.settings.gameNames.safe
     case 'dye': return state.settings.gameNames.dye
+    case 'alibi': return state.settings.gameNames.alibi
     case 'switch': return state.settings.gameNames.switch
     case 'fm': return state.settings.gameNames.fm
   }
