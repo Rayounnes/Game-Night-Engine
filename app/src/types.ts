@@ -560,6 +560,13 @@ export type CrowdBetsSettings = {
   stakePoints: number
 }
 
+export type RaidsSettings = {
+  enabled: boolean
+  count: number
+  finePoints: number
+  tapSeconds: number
+}
+
 export type LoadingSettings = {
   enabled: boolean
   tips: string[]
@@ -582,6 +589,7 @@ export type PublicShowSettings = {
   moles: MolesSettings
   crowdBets: CrowdBetsSettings
   loading: LoadingSettings
+  raids: RaidsSettings
   beats: Record<
     'quiz' | 'emoji' | 'street' | 'price' | 'bar' | 'wanted' | 'focus' | 'heist' | 'safe' | 'dye' | 'alibi' | 'buyin' | 'switch' | 'fm',
     string
@@ -712,9 +720,20 @@ export type DossierCover = 'burned' | 'holds' | 'wrongly-accused' | 'clear'
 
 // Which kind of between-games step is due or on, and where it stands.
 export type StepKind = 'vote' | 'accusation'
-export type StepPhase = 'due' | 'evidence' | 'vote' | 'sealed'
+export type StepPhase = 'due' | 'evidence' | 'vote' | 'sealed' | 'on' | 'result'
+// A raid is a step too: due (host only), on, result. Its public fields are the same as a vote's.
+export type RaidResultView = {
+  caughtId: string
+  fastestId: string | null
+  fine: number
+  // False when the caught player never touched.
+  touched: boolean
+}
+
 export type StepState = {
-  kind: StepKind
+  kind: StepKind | 'raid'
+  // Only in the result phase of a raid.
+  raid?: RaidResultView
   phase: StepPhase
   // True evidence sentences per crew. Null until the step shows them.
   evidence: Record<CrewId, string[]> | null
@@ -816,6 +835,10 @@ export type CrowdBetPlaceResult =
 // The loading screen of a gap between two games. The tip is picked by the server when the gap starts.
 export type LoadingState = { active: boolean; tip: string | null }
 
+// What one phone knows about its own touch during a raid.
+export type RaidCard = { touched: boolean }
+export type RaidTapResult = { ok: true } | { ok: false; error: string }
+
 export type TestSegmentId = SegmentId | 'finale'
 
 export type RoomState = {
@@ -909,6 +932,7 @@ export type JoinResult =
       currentDossier: Dossier | null
       currentBallot: BallotState | null
       currentCrowdBet: CrowdBetCard | null
+      currentRaid: RaidCard | null
       state: RoomState
     }
   | { ok: false; error: string }

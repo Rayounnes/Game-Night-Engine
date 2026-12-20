@@ -19,6 +19,8 @@ import {
   type BallotResult,
   type BallotState,
   type CrowdBetCard,
+  type RaidCard,
+  type RaidTapResult,
   type CrowdBetChoice,
   type CrowdBetPlaceResult,
   type BarChoice,
@@ -85,6 +87,7 @@ export function PlayerPage() {
   const [dossier, setDossier] = useState<Dossier | null>(null)
   const [ballot, setBallot] = useState<BallotState | null>(null)
   const [crowdBetCard, setCrowdBetCard] = useState<CrowdBetCard | null>(null)
+  const [raidCard, setRaidCard] = useState<RaidCard | null>(null)
   const resuming = useRef(false)
 
   useEffect(() => {
@@ -116,7 +119,12 @@ export function PlayerPage() {
       setCrowdBetCard(value && typeof value === 'object' && 'kind' in value ? value as CrowdBetCard : null)
     }
     socket.on('player:crowd-bet', onCrowdBet)
+    const onRaid = (value: unknown) => {
+      setRaidCard(value && typeof value === 'object' && 'touched' in value ? value as RaidCard : null)
+    }
+    socket.on('player:raid', onRaid)
     return () => {
+      socket.off('player:raid', onRaid)
       socket.off('player:crowd-bet', onCrowdBet)
       socket.off('player:ballot', onBallot)
       socket.off('player:dossier', onDossier)
@@ -248,6 +256,7 @@ export function PlayerPage() {
     setDossier(result.currentDossier)
     setBallot(result.currentBallot)
     setCrowdBetCard(result.currentCrowdBet)
+    setRaidCard(result.currentRaid)
     if (result.currentViceFmAnswer) {
       const key = fmAnswerKey(
         result.state.viceFm.runId,
@@ -562,6 +571,14 @@ export function PlayerPage() {
         onAlibiAnswer={sendAlibiAnswer}
         onBuyInBet={sendBuyInBet}
         ballot={ballot}
+        raidCard={raidCard}
+        onRaidTap={() => new Promise<RaidTapResult>((resolve) => {
+          socket.timeout(3_000).emit('player:raid-tap', (timeoutError: Error | null, result?: RaidTapResult) => {
+            const outcome: RaidTapResult = timeoutError || !result ? { ok: false, error: 'Connexion perdue. Réessaie.' } : result
+            if (outcome.ok) setRaidCard({ touched: true })
+            resolve(outcome)
+          })
+        })}
         crowdBetCard={crowdBetCard}
         onCrowdBet={(choice: CrowdBetChoice) => new Promise<CrowdBetPlaceResult>((resolve) => {
           socket.timeout(3_000).emit('player:crowd-bet', choice, (timeoutError: Error | null, result?: CrowdBetPlaceResult) => {
@@ -693,6 +710,8 @@ function PlayerExperience({
   ballot,
   crowdBetCard,
   onCrowdBet,
+  raidCard,
+  onRaidTap,
   onAlibiAnswer,
   onBallot,
   onBuyInBet,
@@ -711,6 +730,8 @@ function PlayerExperience({
   wantedDrafts,
 }: {
   ballot: BallotState | null
+  raidCard: RaidCard | null
+  onRaidTap: () => Promise<RaidTapResult>
   crowdBetCard: CrowdBetCard | null
   onCrowdBet: (choice: CrowdBetChoice) => Promise<CrowdBetPlaceResult>
   onBallot: (target: string) => Promise<BallotResult>
@@ -763,6 +784,12 @@ function PlayerExperience({
   const fm = state.viceFm
 
   if (buyIn.status === 'payout' || buyIn.status === 'sealed') return <LookAtTv />
+
+  // A police raid: one big button, then the TV prompt.
+  if (state.step?.kind === 'raid' && state.step.phase === 'on' && raidCard && !raidCard.touched && player.team) {
+    return <RaidPhone key={`raid-${state.step.startedAt}`} onTap={onRaidTap} />
+  }
+  if (state.step?.kind === 'raid') return <LookAtTv />
 
   // Between games: a ballot (one screen for everybody), the TV prompt, then the dossier invitation.
   if (state.step && state.step.phase === 'vote' && ballot && !ballot.sealed && player.team) {
@@ -3113,6 +3140,24 @@ function BallotPhone({ connected, onBallot, player, state }: {
         <p className="ballot-message">{message}</p>
         <button className="primary-button ballot-seal" disabled={!picked || pending} onClick={seal} type="button">SCELLER</button>
       </section>
+    </main>
+  )
+}
+
+// The whole screen is the button. One size, no header, no footer.
+function RaidPhone({ onTap }: { onTap: () => Promise<RaidTapResult> }) {
+  const [pending, setPending] = useState(false)
+  async function tap() {
+    if (pending) return
+    setPending(true)
+    await onTap()
+    setPending(false)
+  }
+  return (
+    <main className="phone-page raid-phone">
+      <button className="raid-button" onClick={tap} type="button">
+        <span>TOUCHE</span>
+      </button>
     </main>
   )
 }

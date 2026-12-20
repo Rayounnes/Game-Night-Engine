@@ -5986,3 +5986,17 @@ body {
 @media (prefers-reduced-motion: reduce) { .loading-bar i { animation: none; width: 100%; opacity: .5; } }
 .admin-wide-field { grid-column: 1 / -1; }
 .admin-wide-field textarea { width: 100%; border: 1px solid rgba(255,255,255,.15); border-radius: 12px; padding: 12px; resize: vertical; color: #fff; background: rgba(255,255,255,.06); font: inherit; }
+
+/* Police raid. Loud, short, no strobe: the two colours cross-fade over two seconds. */
+.raid-screen { display: grid; align-content: center; justify-items: center; gap: clamp(16px, 3vh, 36px); text-align: center; border-radius: 24px; animation: raid-glow 2s ease-in-out infinite alternate; }
+.raid-word { margin: 0; font-size: clamp(5rem, 11vw, 13rem); line-height: .9; letter-spacing: .02em; text-shadow: 0 0 40px rgba(255, 60, 80, .6); }
+.raid-order { margin: 0; font-size: clamp(1.6rem, 2.6vw, 3rem); font-weight: 900; }
+.raid-count { margin: 0; color: rgba(255, 255, 255, .85); font-size: clamp(1.25rem, 1.8vw, 2rem); font-weight: 800; }
+.raid-caught { margin: 0; font-size: clamp(3rem, 5.6vw, 7rem); line-height: 1; }
+.raid-fine { margin: 0; color: #f1b95d; font-size: clamp(2rem, 3.2vw, 4rem); font-weight: 1000; }
+@keyframes raid-glow { from { box-shadow: inset 0 0 160px 20px rgba(255, 40, 70, .55); } to { box-shadow: inset 0 0 160px 20px rgba(50, 90, 255, .55); } }
+@media (prefers-reduced-motion: reduce) { .raid-screen { animation: none; box-shadow: inset 0 0 160px 20px rgba(255, 40, 70, .45); } }
+.raid-phone { display: grid; padding: 0; }
+.raid-button { width: 100%; height: 100dvh; border: 0; color: #fff; font: inherit; font-size: 3.4rem; font-weight: 1000; letter-spacing: .06em; background: linear-gradient(180deg, #c8203a, #2a4ad0); }
+.raid-button:active { filter: brightness(1.25); }
+.raid-launcher .host-main-action { width: 100%; }

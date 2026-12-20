@@ -207,6 +207,7 @@ export function HostPage() {
       <section className="host-grid">
         {/* A new phase starts with the skip question closed. */}
         <StepPanel key={state.step ? `${state.step.kind}-${state.step.phase}` : 'none'} socket={socket} state={state} />
+        <RaidLauncher socket={socket} state={state} />
         <article className="host-panel room-panel">
           <div className="panel-heading">
             <div>
@@ -1364,11 +1365,41 @@ function formatTileText(tile: NightTile): string {
   }
 }
 
+// The host's own raid button: only in a gap where nothing else is going on.
+function RaidLauncher({ socket, state }: { socket: Socket; state: RoomState }) {
+  const { raids } = state.settings
+  if (!raids.enabled) return null
+  const gap = state.quiz.status === 'teams' && !state.showFlow.finished && state.step === null &&
+    state.buyIn.status === 'idle' && state.buzzer.status === 'idle' &&
+    [state.emojiGang, state.streetScramble, state.vicePrice, state.barOuPasBar, state.mostWanted, state.focus, state.theHeist,
+      state.safeCracker, state.dyePack, state.alibi, state.theSwitch, state.viceFm].every((game) => game.status === 'idle')
+  const crewPlayers = state.players.filter((player) => player.connected && player.team).length
+  const ready = gap && crewPlayers >= 2
+  return (
+    <article className="host-panel raid-launcher">
+      <div className="panel-title-row">
+        <h2>DESCENTE DE POLICE</h2>
+        <span>{ready ? 'possible' : 'indisponible'}</span>
+      </div>
+      <p className="host-note">
+        {ready
+          ? 'Lance une descente maintenant : elle ne remplace pas celles que la soirée a déjà prévues.'
+          : crewPlayers < 2 && gap
+            ? 'Il faut au moins deux joueurs connectés dans un crew.'
+            : 'Possible seulement entre deux jeux, quand rien d’autre n’est en cours.'}
+      </p>
+      <button className="danger-button host-main-action" disabled={!ready} onClick={() => socket.emit('host:raid-start')} type="button">Lancer une descente</button>
+    </article>
+  )
+}
+
 const stepPhaseLabels = {
   due: 'à lancer',
   evidence: 'les preuves sont à l’écran',
   vote: 'le vote est ouvert',
   sealed: 'scellé',
+  on: 'en cours',
+  result: 'résultat à l’écran',
 } as const
 
 // The step between two games: impossible to miss, hard to skip by mistake (skipping asks twice).
@@ -1376,6 +1407,27 @@ function StepPanel({ socket, state }: { socket: Socket; state: RoomState }) {
   const step = state.step
   const [confirmSkip, setConfirmSkip] = useState(false)
   if (!step) return null
+  if (step.kind === 'raid') {
+    return (
+      <article className="host-panel step-panel raid-step-panel">
+        <div className="panel-title-row">
+          <h2>DESCENTE DE POLICE</h2>
+          <span>{step.phase === 'due' ? 'prévue' : stepPhaseLabels[step.phase]}</span>
+        </div>
+        <p className="host-note">
+          {step.phase === 'due' && 'Une descente commence toute seule dans quelques secondes. Rien n’est annoncé aux joueurs.'}
+          {step.phase === 'on' && `Les joueurs touchent leur téléphone : ${step.voted.pink.count + step.voted.cyan.count} / ${step.voted.pink.of + step.voted.cyan.of}.`}
+          {step.phase === 'result' && 'Le résultat s’affiche, puis la soirée reprend toute seule.'}
+        </p>
+        <p className="host-note">Aucun jeu ne peut démarrer tant que la descente n’est pas terminée.</p>
+        {step.phase !== 'result' && (
+          <div className="step-buttons">
+            <button className="danger-button" onClick={() => socket.emit('host:step-skip')} type="button">Annuler la descente : personne ne paie</button>
+          </div>
+        )}
+      </article>
+    )
+  }
   const title = step.kind === 'accusation' ? 'ACCUSATION FINALE' : 'VOTE DE SUSPICION'
   const payoutOpen = state.buyIn.status === 'payout'
   const crewName = (crew: 'pink' | 'cyan') => state.settings.teams[crew].name

@@ -43,6 +43,8 @@ import {
   type PublicVicePriceRound,
   type AlibiAnswerResult,
   type CrowdBetCard,
+  type RaidCard,
+  type RaidTapResult,
   type CrowdBetChoice,
   type CrowdBetKind,
   type CrowdBetPlaceResult,
@@ -71,6 +73,7 @@ import {
   type SecretJob,
 } from './moles.ts'
 import { pickLoadingTip } from './loadingTips.ts'
+import { drawRaidGaps, pickCaught, pickFastest, qualifyingGaps } from './raids.ts'
 import { formatMoney } from '../src/money.ts'
 import type { BarOuPasBarRoundDefinition } from './barOuPasBarRounds.ts'
 import type { EmojiGangClue } from './emojiGangTopics.ts'
@@ -616,6 +619,7 @@ hostIo.on('connection', (socket) => {
   socket.on('host:step-close', sealStep)
   socket.on('host:step-continue', finishStep)
   socket.on('host:step-skip', skipStep)
+  socket.on('host:raid-start', startRaidByHost)
   socket.on('host:test-loading', () => {
     if (!isTrustedTestSocket(socket) || state.quiz.status !== 'teams' || state.showFlow.finished) return
     beginLoading()
@@ -678,6 +682,7 @@ function registerPlayerSocket(io: Server) {
         socket.emit('player:dossier', dossierFor(joinedPlayerId))
         socket.emit('player:ballot', ballotStateFor(joinedPlayerId))
         socket.emit('player:crowd-bet', crowdBetCardFor(joinedPlayerId))
+        socket.emit('player:raid', raidCardFor(joinedPlayerId))
         acknowledge({
           ok: true,
           playerId: joinedPlayerId,
@@ -695,6 +700,7 @@ function registerPlayerSocket(io: Server) {
           currentDossier: dossierFor(joinedPlayerId),
           currentBallot: ballotStateFor(joinedPlayerId),
           currentCrowdBet: crowdBetCardFor(joinedPlayerId),
+          currentRaid: raidCardFor(joinedPlayerId),
           state: publicState(),
         })
       },
@@ -809,6 +815,14 @@ function registerPlayerSocket(io: Server) {
       (choice: unknown, acknowledge: (result: CrowdBetPlaceResult) => void) => {
         if (typeof acknowledge !== 'function') return
         acknowledge(placeCrowdBet(joinedPlayerId, choice))
+      },
+    )
+
+    socket.on(
+      'player:raid-tap',
+      (acknowledge: (result: RaidTapResult) => void) => {
+        if (typeof acknowledge !== 'function') return
+        acknowledge(recordRaidTouch(joinedPlayerId))
       },
     )
 
@@ -1134,6 +1148,9 @@ function formTeams() {
   state.theSwitch = createEmptyTheSwitchState()
   resetCrowdBet()
   clearLoading()
+  clearRaidPlan()
+  // The crews are formed: which gaps of the night get a raid.
+  drawRaids()
   state.viceFm = createEmptyViceFmState()
   state.finale = createEmptyFinaleState()
   updateState()
@@ -1234,6 +1251,7 @@ function resetShowState(target: TestSegmentId) {
   state.theSwitch = createEmptyTheSwitchState()
   resetCrowdBet()
   clearLoading()
+  clearRaidPlan()
   state.viceFm = createEmptyViceFmState()
   state.finale = toFinale ? createFinaleState('ready') : createEmptyFinaleState()
   if (toFinale) state.showView = 'teams'
@@ -1570,6 +1588,7 @@ function advanceShowFlow(completedSegment: SegmentId) {
     voteAfter: showConfig.moles.voteAfter,
   }, state.moles.inPlay)
   state.step = dueKind ? dossierStepFor(dueKind) : null
+  if (!dueKind && nextSegment && raidGapsDrawn.has(completedSegment)) beginRaid()
   // The gap after any game but the quiz shows the loading screen with one tip. The gap after the quiz keeps the crews.
   if (nextSegment && completedSegment !== 'quiz') beginLoading()
   else clearLoading()
@@ -4561,6 +4580,7 @@ const BALLOT_REFUSAL = 'Vote impossible pour le moment.'
 function resetSteps() {
   if (stepTimer) clearTimeout(stepTimer)
   stepTimer = undefined
+  stopRaid()
   stepBallots.clear()
   stepRounds = []
   accusationOutcomes = null
@@ -4605,7 +4625,7 @@ function dossierStepFor(kind: StepKind): NonNullable<RoomState['step']> {
 function ballotStateFor(playerId: string): BallotState | null {
   const step = state.step
   const player = state.players.find((candidate) => candidate.id === playerId)
-  if (!step || step.phase !== 'vote' || !player?.team) return null
+  if (!step || step.kind === 'raid' || step.phase !== 'vote' || !player?.team) return null
   return { kind: step.kind, sealed: stepBallots.has(playerId) }
 }
 
@@ -4622,7 +4642,7 @@ function emitBallots() {
 
 function startStep() {
   const step = state.step
-  if (!step || step.phase !== 'due' || state.buyIn.status === 'payout') return
+  if (!step || step.kind === 'raid' || step.phase !== 'due' || state.buyIn.status === 'payout') return
   step.phase = 'evidence'
   step.evidence = currentEvidence()
   stepBallots.clear()
@@ -4632,7 +4652,7 @@ function startStep() {
 
 function openStepVote() {
   const step = state.step
-  if (!step || step.phase !== 'evidence') return
+  if (!step || step.kind === 'raid' || step.phase !== 'evidence') return
   step.phase = 'vote'
   step.startedAt = Date.now()
   step.durationMs = showConfig.moles.voteSeconds * 1000
@@ -4664,7 +4684,7 @@ function castBallot(playerId: string | undefined, rawTarget: unknown): BallotRes
 
 function sealStep() {
   const step = state.step
-  if (!step || step.phase !== 'vote') return
+  if (!step || step.kind === 'raid' || step.phase !== 'vote') return
   if (stepTimer) clearTimeout(stepTimer)
   stepTimer = undefined
   const ballots = [...stepBallots].map(([from, to]) => ({ from, to }))
@@ -4744,7 +4764,7 @@ function sealAccusation(ballots: Array<{ from: string; to: string }>) {
 
 function finishStep() {
   const step = state.step
-  if (!step || step.phase === 'due' || step.phase === 'vote') return
+  if (!step || step.kind === 'raid' || step.phase === 'due' || step.phase === 'vote') return
   state.step = null
   updateState()
 }
@@ -4753,6 +4773,15 @@ function finishStep() {
 function skipStep() {
   const step = state.step
   if (!step) return
+  // Cancelling a raid: nobody pays. Once the result is out the fine is paid, and the step ends by itself.
+  if (step.kind === 'raid') {
+    if (step.phase === 'result') return
+    stopRaid()
+    state.step = null
+    updateState()
+    emitRaidCards()
+    return
+  }
   if (step.phase !== 'sealed') {
     if (stepTimer) clearTimeout(stepTimer)
     stepTimer = undefined
@@ -4810,7 +4839,7 @@ function startTestStep(kind: StepKind) {
 
 type GameKey = keyof RoomState['settings']['beats']
 // `crowdBet` is the source of the money the crowd bets move.
-type PointSource = GameKey | 'crowdBet'
+type PointSource = GameKey | 'crowdBet' | 'raid'
 
 type NightStats = {
   fastestBuzz: { playerId: string; ms: number } | null
@@ -4942,7 +4971,7 @@ const MAX_NIGHT_TILES = 8
 function computeNightTiles(): NightTile[] {
   const nickname = (id: string) => state.players.find((player) => player.id === id)?.nickname ?? '?'
   const crewName = (team: CrewId) => `${showConfig.labels.crew} ${showConfig.teams[team].name}`
-  const gameName = (key: PointSource) => key === 'crowdBet' ? 'Paris du public' : showConfig.games[key].name
+  const gameName = (key: PointSource) => key === 'crowdBet' ? 'Paris du public' : key === 'raid' ? 'Descente de police' : showConfig.games[key].name
   const tiles: NightTile[] = []
   const add = (tile: NightTile) => tiles.push(tile)
 
@@ -5115,6 +5144,187 @@ function settleCrowdBet(truth: CrowdBetChoice) {
     ? { ...createEmptyCrowdBet(), kind: bet.kind, phase: 'closed' }
     : { ...bet, phase: 'result', startedAt: null, placed: picks.length, result: { truth, picks, delta } }
   emitCrowdBets()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Police raids. A raid is a between-games step on the same mechanism as the votes. While it is due only the
+// host role sees it: the public state carries no step. Which gaps will get one stays on the server.
+// ---------------------------------------------------------------------------------------------
+
+let raidGapsDrawn = new Set<SegmentId>()
+const raidTouches = new Map<string, number>()
+let raidTimer: ReturnType<typeof setTimeout> | undefined
+const RAID_REFUSAL = 'Action impossible pour le moment.'
+const RAID_RESULT_MS = 6_000
+
+// The step as a view may see it: a due raid exists for the host role only.
+function stepFor(hostRole: boolean): RoomState['step'] {
+  const step = state.step
+  if (!step) return null
+  if (!hostRole && step.kind === 'raid' && step.phase === 'due') return null
+  return { ...step, voted: { pink: { ...step.voted.pink }, cyan: { ...step.voted.cyan } }, ...(step.raid ? { raid: { ...step.raid } } : {}) }
+}
+
+function raidPlayers(): Player[] {
+  // A player who touched and then lost their connection still counts, so the count never exceeds the total.
+  return state.players.filter((player) => player.team && (player.connected || raidTouches.has(player.id)))
+}
+
+function connectedCrewPlayers(): Player[] {
+  return state.players.filter((player) => player.connected && player.team)
+}
+
+function raidCounts(): NonNullable<RoomState['step']>['voted'] {
+  const count = (team: CrewId) => {
+    const members = raidPlayers().filter((player) => player.team === team)
+    return { count: members.filter((player) => raidTouches.has(player.id)).length, of: members.length }
+  }
+  return { pink: count('pink'), cyan: count('cyan') }
+}
+
+function raidStep(phase: 'due' | 'on' | 'result'): NonNullable<RoomState['step']> {
+  return { kind: 'raid', phase, evidence: null, startedAt: null, durationMs: showConfig.raids.tapSeconds * 1000, voted: raidCounts() }
+}
+
+function stopRaid() {
+  if (raidTimer) clearTimeout(raidTimer)
+  raidTimer = undefined
+  raidTouches.clear()
+}
+
+function clearRaidPlan() {
+  raidGapsDrawn = new Set()
+  stopRaid()
+}
+
+// When the crews are formed: which gaps of the night get a raid.
+function drawRaids() {
+  raidGapsDrawn = new Set()
+  if (!showConfig.raids.enabled) return
+  const gaps = qualifyingGaps(
+    { sequence: showConfig.sequence, accusationBefore: showConfig.moles.accusationBefore, voteAfter: showConfig.moles.voteAfter },
+    state.moles.inPlay,
+  )
+  raidGapsDrawn = drawRaidGaps(gaps, showConfig.raids.count)
+}
+
+// Due: the game has finished and the loading screen is up. It starts by itself after 2 to 5 seconds.
+function beginRaid() {
+  if (!showConfig.raids.enabled || connectedCrewPlayers().length < 2) return
+  stopRaid()
+  state.step = raidStep('due')
+  raidTimer = setTimeout(startRaid, 2_000 + randomInt(3_001))
+}
+
+function startRaid() {
+  const step = state.step
+  raidTimer = undefined
+  if (!step || step.kind !== 'raid' || step.phase !== 'due') return
+  if (connectedCrewPlayers().length < 2) {
+    state.step = null
+    updateState()
+    return
+  }
+  raidTouches.clear()
+  state.step = { ...raidStep('on'), startedAt: Date.now() }
+  raidTimer = setTimeout(resolveRaid, showConfig.raids.tapSeconds * 1000)
+  updateState()
+  emitRaidCards()
+}
+
+function raidCardFor(playerId: string): RaidCard | null {
+  const step = state.step
+  const player = state.players.find((candidate) => candidate.id === playerId)
+  if (!step || step.kind !== 'raid' || step.phase !== 'on' || !player?.team) return null
+  return { touched: raidTouches.has(playerId) }
+}
+
+function emitRaidCardTo(playerId: string) {
+  const card = raidCardFor(playerId)
+  for (const socketId of playerSocketIds.get(playerId) ?? []) {
+    for (const io of playerIos) io.sockets.sockets.get(socketId)?.emit('player:raid', card)
+  }
+}
+
+function emitRaidCards() {
+  for (const player of state.players) emitRaidCardTo(player.id)
+}
+
+// One touch, no payload. Before the raid is on, after it, twice, or without a crew: refused.
+function recordRaidTouch(playerId: string | undefined): RaidTapResult {
+  const step = state.step
+  const player = playerId ? state.players.find((candidate) => candidate.id === playerId) : undefined
+  if (!step || step.kind !== 'raid' || step.phase !== 'on' || !player?.connected || !player.team) return { ok: false, error: RAID_REFUSAL }
+  if (raidTouches.has(player.id)) return { ok: false, error: 'Déjà fait.' }
+  raidTouches.set(player.id, Date.now())
+  step.voted = raidCounts()
+  emitRaidCardTo(player.id)
+  updateState()
+  if (connectedCrewPlayers().every((candidate) => raidTouches.has(candidate.id))) resolveRaid()
+  return { ok: true }
+}
+
+// The slowest pays: one fine per raid, taken from the caught player so that their crew pays.
+function resolveRaid() {
+  const step = state.step
+  if (!step || step.kind !== 'raid' || step.phase !== 'on') return
+  if (raidTimer) clearTimeout(raidTimer)
+  const touches = raidPlayers().map((player) => ({ id: player.id, at: raidTouches.get(player.id) ?? null }))
+  const caughtId = pickCaught(touches)
+  const caught = state.players.find((player) => player.id === caughtId)
+  if (!caught || !caughtId) {
+    stopRaid()
+    state.step = null
+    updateState()
+    emitRaidCards()
+    return
+  }
+  const fine = showConfig.raids.finePoints
+  creditPlayer(caught, -fine, 'raid')
+  step.voted = raidCounts()
+  step.phase = 'result'
+  step.startedAt = null
+  step.raid = { caughtId, fastestId: pickFastest(touches), fine, touched: raidTouches.has(caughtId) }
+  raidTouches.clear()
+  raidTimer = setTimeout(finishRaid, RAID_RESULT_MS)
+  updateState()
+  emitRaidCards()
+}
+
+function finishRaid() {
+  raidTimer = undefined
+  if (state.step?.kind !== 'raid') return
+  state.step = null
+  updateState()
+}
+
+// The host button: only in a gap where nothing else is going on. It does not use up a drawn raid.
+function raidMayStartNow(): boolean {
+  return showConfig.raids.enabled &&
+    state.quiz.status === 'teams' &&
+    !state.showFlow.finished &&
+    state.step === null &&
+    state.buzzer.status === 'idle' &&
+    state.emojiGang.status === 'idle' &&
+    state.streetScramble.status === 'idle' &&
+    state.vicePrice.status === 'idle' &&
+    state.barOuPasBar.status === 'idle' &&
+    state.mostWanted.status === 'idle' &&
+    state.focus.status === 'idle' &&
+    state.theHeist.status === 'idle' &&
+    state.safeCracker.status === 'idle' &&
+    state.dyePack.status === 'idle' &&
+    state.alibi.status === 'idle' &&
+    !buyInBusy() &&
+    state.theSwitch.status === 'idle' &&
+    state.viceFm.status === 'idle' &&
+    connectedCrewPlayers().length >= 2
+}
+
+function startRaidByHost() {
+  if (!raidMayStartNow()) return
+  beginRaid()
+  updateState()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -5399,6 +5609,7 @@ function applyShowConfig(nextConfig: ShowConfig) {
   state.theSwitch = createEmptyTheSwitchState()
   resetCrowdBet()
   clearLoading()
+  clearRaidPlan()
   state.viceFm = createEmptyViceFmState()
   state.finale = createEmptyFinaleState()
 }
@@ -5447,6 +5658,7 @@ function hostState(includeHostSecrets: boolean): RoomState {
     },
     safeCracker: toSafeCrackerState(includeHostSecrets),
     dyePack: { ...state.dyePack },
+    step: stepFor(includeHostSecrets),
     crowdBet: toCrowdBetState(),
     alibi: toAlibiState(),
     buyIn: toBuyInState(),
@@ -5521,6 +5733,7 @@ function publicState(): RoomState {
     },
     safeCracker: toSafeCrackerState(false),
     dyePack: { ...state.dyePack },
+    step: stepFor(false),
     crowdBet: toCrowdBetState(),
     alibi: toAlibiState(),
     buyIn: toBuyInState(),

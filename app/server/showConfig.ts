@@ -90,6 +90,15 @@ export type LoadingConfig = {
   tips: string[]
 }
 
+export type RaidsConfig = {
+  enabled: boolean
+  // How many gaps of the night get a raid, drawn when the crews are formed.
+  count: number
+  // Taken from the caught player, so their crew pays.
+  finePoints: number
+  tapSeconds: number
+}
+
 export type CrowdBetsConfig = {
   enabled: boolean
   // What a bettor wins or loses for their crew, the same for everybody.
@@ -162,6 +171,8 @@ export type ShowConfig = {
   crowdBets: CrowdBetsConfig
   // The loading screen between two games.
   loading: LoadingConfig
+  // Police raids between two games.
+  raids: RaidsConfig
   // TV sound. enabled/volume are the starting values of the live mute and volume.
   sound: SoundConfig
   sequence: SegmentId[]
@@ -318,7 +329,7 @@ export type ShowConfig = {
   }
 }
 
-export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' | 'sound' | 'labels' | 'ending' | 'moles' | 'crowdBets' | 'loading' | 'sequence' | 'revision'> & {
+export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' | 'sound' | 'labels' | 'ending' | 'moles' | 'crowdBets' | 'loading' | 'raids' | 'sequence' | 'revision'> & {
   gameNames: {
     quiz: string
     emoji: string
@@ -406,6 +417,12 @@ export const defaultShowConfig: ShowConfig = {
   loading: {
     enabled: true,
     tips: [...defaultLoadingTips],
+  },
+  raids: {
+    enabled: true,
+    count: 3,
+    finePoints: 100,
+    tapSeconds: 8,
   },
   sound: {
     enabled: true,
@@ -594,6 +611,7 @@ export function getPublicShowSettings(): PublicShowSettings {
     moles: structuredClone(currentConfig.moles),
     crowdBets: structuredClone(currentConfig.crowdBets),
     loading: structuredClone(currentConfig.loading),
+    raids: structuredClone(currentConfig.raids),
     sequence: [...currentConfig.sequence],
     gameNames: {
       quiz: currentConfig.games.quiz.name,
@@ -926,6 +944,16 @@ export function validateShowConfig(value: unknown): string[] {
         errors.push('The Buy-In ne peut pas être joué quand les comptes sont déjà scellés : sa mise dépend du total du crew.')
       }
     }
+  }
+
+  const raids = isRecord(value.raids) ? value.raids : null
+  if (!raids) {
+    errors.push('raids est obligatoire.')
+  } else {
+    if (typeof raids.enabled !== 'boolean') errors.push('raids.enabled doit être vrai ou faux.')
+    validateInteger(raids.count, 'raids.count', 0, 10, errors)
+    validateInteger(raids.finePoints, 'raids.finePoints', 0, 1000, errors)
+    validateInteger(raids.tapSeconds, 'raids.tapSeconds', 3, 20, errors)
   }
 
   const loading = isRecord(value.loading) ? value.loading : null
@@ -1361,6 +1389,14 @@ function migrateShowConfig(value: unknown): unknown {
     missionPoints: typeof savedMoles.missionPoints === 'number' ? savedMoles.missionPoints : moleDefaults.missionPoints,
     missionGoal: typeof savedMoles.missionGoal === 'number' ? savedMoles.missionGoal : moleDefaults.missionGoal,
     accusationBefore,
+  }
+  const savedRaids = isRecord(migrated.raids) ? migrated.raids : {}
+  const raidDefaults = defaultShowConfig.raids
+  migrated.raids = {
+    enabled: typeof savedRaids.enabled === 'boolean' ? savedRaids.enabled : raidDefaults.enabled,
+    count: typeof savedRaids.count === 'number' ? savedRaids.count : raidDefaults.count,
+    finePoints: typeof savedRaids.finePoints === 'number' ? savedRaids.finePoints : raidDefaults.finePoints,
+    tapSeconds: typeof savedRaids.tapSeconds === 'number' ? savedRaids.tapSeconds : raidDefaults.tapSeconds,
   }
   const savedLoading = isRecord(migrated.loading) ? migrated.loading : {}
   migrated.loading = {

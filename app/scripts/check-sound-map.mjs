@@ -293,4 +293,16 @@ check('crowd bets: the payout has the cash cue, the open window and an empty bet
   assert.deepEqual(cuesForChange(closed, empty), [])
 })
 
+check('a raid: the siren when it is on, one thud at the result, nothing while it is due', () => {
+  const step = (phase) => ({ kind: 'raid', phase, evidence: null, startedAt: 5, durationMs: 8000, voted: { pink: { count: 0, of: 4 }, cyan: { count: 0, of: 4 } } })
+  const idle = next(base(), () => {})
+  const on = next(idle, (s) => { s.step = step('on') })
+  assert.deepEqual(cuesForChange(idle, on), ['siren'])
+  const touched = next(on, (s) => { s.step.voted.pink.count = 2 })
+  assert.deepEqual(cuesForChange(on, touched), [], 'a touch is silent')
+  const result = next(touched, (s) => { s.step = step('result') })
+  assert.deepEqual(cuesForChange(touched, result), ['thud'])
+  assert.deepEqual(cuesForChange(result, next(result, (s) => { s.step = null })), [])
+})
+
 console.log(`PASS: sound mapping (${passed} checks)`)

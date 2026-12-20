@@ -14,8 +14,9 @@
     "check-migration": "node --import tsx scripts/check-migration.mjs",
     "check-moles": "node --import tsx scripts/check-moles.mjs",
     "check-loading": "node --import tsx scripts/check-loading.mjs",
+    "check-raids": "node --import tsx scripts/check-raids.mjs",
     "check-server-types": "tsc -p tsconfig.servercheck.json",
-    "rehearsal": "tsc -b && npm run check-server-types && vite build --outDir /tmp/vice-city-rehearsal-dist --emptyOutDir && npm run verify-safes && npm run check-migration && npm run check-money && npm run check-moles && npm run check-loading && npm run check-sound-map && npm run check-sound-render && node --import tsx scripts/rehearsal.mjs",
+    "rehearsal": "tsc -b && npm run check-server-types && vite build --outDir /tmp/vice-city-rehearsal-dist --emptyOutDir && npm run verify-safes && npm run check-migration && npm run check-money && npm run check-moles && npm run check-loading && npm run check-raids && npm run check-sound-map && npm run check-sound-render && node --import tsx scripts/rehearsal.mjs",
     "start": "tsx server/index.ts",
     "serve": "npm run build && npm start"
   },

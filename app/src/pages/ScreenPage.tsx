@@ -1495,12 +1495,55 @@ function FinaleBillScreen({ state }: { state: RoomState }) {
   )
 }
 
+// A police raid: loud and short. Everybody touches their phone, the slowest pays.
+function RaidScreen({ state }: { state: RoomState }) {
+  const step = state.step!
+  const running = step.phase === 'on'
+  const remainingMs = useCountdown(step.startedAt, step.durationMs, running, state.serverNow)
+  if (step.phase === 'result' && step.raid) return <RaidResult state={state} />
+  const touched = step.voted.pink.count + step.voted.cyan.count
+  const total = step.voted.pink.of + step.voted.cyan.of
+  return (
+    <motion.section className="screen-content raid-screen" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <h1 className="raid-word">DESCENTE DE POLICE</h1>
+      <p className="raid-order">Tout le monde touche son téléphone. Maintenant.</p>
+      <p className="raid-count">{touched} / {total} ont touché · {Math.ceil(remainingMs / 1000)}</p>
+    </motion.section>
+  )
+}
+
+function RaidResult({ state }: { state: RoomState }) {
+  const raid = state.step!.raid!
+  const caught = state.players.find((player) => player.id === raid.caughtId)
+  const fastest = state.players.find((player) => player.id === raid.fastestId)
+  const team = caught?.team ?? null
+  return (
+    <motion.section className="screen-content raid-screen raid-result" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <p className="eyebrow">DESCENTE DE POLICE</p>
+      <h1 className="raid-caught">{caught?.nickname ?? 'Quelqu’un'} se fait attraper</h1>
+      {caught && team && (
+        <PlayerIdCard
+          avatar={caught.avatar}
+          crew={{ word: crewWord(state, true), name: state.settings.teams[team].name, team }}
+          date={state.settings.event.date}
+          nickname={caught.nickname}
+          playerId={caught.id}
+        />
+      )}
+      <p className="raid-order">{raid.touched ? 'Le plus lent à toucher son téléphone.' : 'N’a pas touché son téléphone.'}</p>
+      {raid.fine > 0 && team && <p className="raid-fine">{crewWord(state, true)} {state.settings.teams[team].name} {formatMoneyDelta(-raid.fine)}</p>}
+      {fastest && <p className="raid-count">Le plus rapide : {fastest.nickname}</p>}
+    </motion.section>
+  )
+}
+
 // A suspicion vote or the final accusation: evidence, then the vote, then sealed. Counts only.
 function StepScreen({ state }: { state: RoomState }) {
   const step = state.step
   const running = step?.phase === 'vote'
   const remainingMs = useCountdown(step?.startedAt ?? null, step?.durationMs ?? 0, running, state.serverNow)
   if (!step || step.phase === 'due') return null
+  if (step.kind === 'raid') return <RaidScreen state={state} />
   const accusation = step.kind === 'accusation'
   const { accusationPoints } = state.settings.moles
   const seconds = Math.ceil(remainingMs / 1000)

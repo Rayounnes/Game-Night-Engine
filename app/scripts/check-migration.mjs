@@ -219,6 +219,15 @@ emptyLoading.loading = { tips: [] }
 assert(probe('load', emptyLoading).loading.tips.length === 0, 'a saved empty tip list was replaced by the defaults')
 console.log('✓ saved files without loading settings load with the defaults')
 
+// (b10) Saved files without the raids settings get the defaults, field by field.
+const withoutRaids = structuredClone(defaultShowConfig)
+delete withoutRaids.raids
+assert(JSON.stringify(probe('load', withoutRaids).raids) === JSON.stringify({ enabled: true, count: 3, finePoints: 100, tapSeconds: 8 }), 'raids were not defaulted')
+const halfRaids = structuredClone(defaultShowConfig)
+halfRaids.raids = { enabled: false, count: 5 }
+assert(JSON.stringify(probe('load', halfRaids).raids) === JSON.stringify({ enabled: false, count: 5, finePoints: 100, tapSeconds: 8 }), 'partial raids were not filled field by field')
+console.log('✓ saved files without raids settings load with the defaults')
+
 // (c) Backup restore still works, for version 2 and version 1 backups.
 const restored = probe('restore', structuredClone(defaultShowConfig), { LEGACY_CONFIG: JSON.stringify(version1Config()) })
 assert(restored.title === defaultShowConfig.event.title, 'restoring a version 2 backup did not bring back the saved version')

@@ -307,6 +307,10 @@ export function cuesForChange(prev: RoomState | null, next: RoomState): CueName[
   // The Buy-In bets are sealed.
   if (prev.buyIn.status !== 'sealed' && next.buyIn.status === 'sealed') found.add('vault')
 
+  // A police raid: the siren when it starts, one thud at the result.
+  if (!(prev.step?.kind === 'raid' && prev.step.phase === 'on') && next.step?.kind === 'raid' && next.step.phase === 'on') found.add('siren')
+  if (!(prev.step?.kind === 'raid' && prev.step.phase === 'result') && next.step?.kind === 'raid' && next.step.phase === 'result') found.add('thud')
+
   // The crowd bets pay (only when somebody bet: an empty bet never reaches the result phase).
   if (prev.crowdBet.phase !== 'result' && next.crowdBet.phase === 'result') found.add('cash')
 

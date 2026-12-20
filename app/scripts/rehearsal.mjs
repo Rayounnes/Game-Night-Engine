@@ -174,6 +174,8 @@ try {
     throw new Error('Imported media serving failed')
   }
   const editedConfig = structuredClone(loadedConfig.config)
+  // The older blocks play whole shows; a raid is rehearsed in its own blocks.
+  editedConfig.raids.enabled = false
   const miniGameKeys = ['emoji', 'street', 'price', 'bar', 'wanted', 'focus', 'safe', 'dye', 'fm']
   // The full flows below are rehearsed as full games; minis are rehearsed at the end.
   for (const key of miniGameKeys) editedConfig.games[key].mini = false
@@ -507,6 +509,7 @@ try {
 
   // Rehearse the full flows: every game plays as a full game, not as a mini event.
   const fullRunConfig = structuredClone(restoredConfig.config)
+  fullRunConfig.raids.enabled = false
   for (const key of miniGameKeys) fullRunConfig.games[key].mini = false
   fullRunConfig.sequence = [...fullOrder]
   // Dark from The Switch, so The Switch, Vice FM and the first finale steps are all dark.
@@ -3267,6 +3270,254 @@ try {
     if (!savedLoading.ok) throw new Error(`A valid loading setting was refused: ${savedLoading.errors?.join(' ')}`)
     await waitFor(() => state.settings.loading.tips.length === 2 && screenState.settings.loading.tips.length === 2 && playerStates.get(0).settings.loading.enabled === true, 'loading settings reached every view')
     passed('loading screens: settings are validated and reach the host, the TV and the phones')
+
+    // ===============================================================================================
+    // Police raids. Every block saves the show it needs.
+    // ===============================================================================================
+    const raidCards = new Map()
+    players.forEach((socket, index) => socket.on('player:raid', (payload) => { raidCards.set(index, payload) }))
+    const raidTap = (index) => acknowledgeOnly(players[index], 'player:raid-tap')
+    const raidShow = (label, raids, extra = () => {}) => saveMoleConfig(label, (config) => {
+      config.sequence = ['quiz', 'street', 'focus', 'wanted', 'price']
+      for (const key of miniGameKeys) { config.games[key].mini = false }
+      for (const key of ['street', 'focus', 'wanted', 'price']) { config.games[key].mini = true; config.games[key].miniRounds = 1 }
+      config.games.quiz.questions = config.games.quiz.questions.slice(0, 1)
+      config.moles = { ...config.moles, enabled: false }
+      config.ending = { darkLedger: false, darkFrom: 'fm', nightInNumbers: false }
+      config.loading = { enabled: true, tips: ['Chargement des excuses de {joueur}…'] }
+      config.raids = { enabled: true, count: 10, finePoints: 100, tapSeconds: 3, ...raids }
+      extra(config)
+    })
+    const gameStates = () => [state.streetScramble, state.focus, state.mostWanted, state.vicePrice]
+    const scoresNow = () => new Map(state.players.map((player) => [player.id, player.teamScore]))
+    function assertScoresUnchanged(label, before) {
+      for (const player of state.players) {
+        if (player.teamScore !== before.get(player.id)) throw new Error(`${label}: ${player.nickname} changed from ${before.get(player.id)} to ${player.teamScore}`)
+      }
+    }
+    // Nothing the TV or a phone receives tells that a raid is due.
+    function assertRaidHidden(label) {
+      for (const [name, view] of [['TV', screenState], ...players.map((_socket, index) => [`phone ${index + 1}`, playerStates.get(index)])]) {
+        if (view.step !== null) throw new Error(`${label}: the ${name} got a step while a raid was due: ${JSON.stringify(view.step)}`)
+        if (JSON.stringify(view).includes('"kind":"raid"')) throw new Error(`${label}: the ${name} state mentions a raid`)
+      }
+      if (everyIndex().some((index) => raidCards.get(index))) throw new Error(`${label}: a phone got a raid card while it was due`)
+    }
+    const everyIndex = () => [...Array(players.length).keys()]
+    const raidDue = () => state.step?.kind === 'raid' && state.step.phase === 'due'
+
+    // Runs the raid that has just become due. `mode`: 'all' (everybody touches, in order), 'partial' (the first
+    // five touch, the clock ends it), 'cancel-due', 'cancel-on'.
+    async function playRaid(label, mode) {
+      const before = scoresNow()
+      assertRaidHidden(`${label} (due)`)
+      // Nothing can start while it is due, and a touch is refused before it is on.
+      const nextStart = { focus: 'host:focus-start', wanted: 'host:wanted-start', price: 'host:price-start' }[state.showFlow.currentSegment]
+      if (nextStart) {
+        host.emit(nextStart)
+        await sleep(150)
+        if (gameStates().some((game) => game.status !== 'idle')) throw new Error(`${label}: a game started while a raid was due`)
+      }
+      const early = await raidTap(0)
+      if (early.ok) throw new Error(`${label}: a touch was accepted before the raid was on`)
+      if (/descente|police|raid/i.test(early.error)) throw new Error(`${label}: the refusal tells a raid exists: ${early.error}`)
+      if (mode === 'cancel-due') {
+        host.emit('host:step-skip')
+        await waitFor(() => state.step === null, `${label}: cancelled while due`)
+        await sleep(5_500)
+        if (state.step !== null) throw new Error(`${label}: a cancelled raid started anyway`)
+        assertScoresUnchanged(`${label} cancelled`, before)
+        return
+      }
+      await waitFor(() => state.step?.kind === 'raid' && state.step.phase === 'on' && screenState.step?.phase === 'on', `${label}: it started by itself`, 9_000)
+      await waitFor(() => players.every((_socket, index) => playerStates.get(index).step?.phase === 'on' && raidCards.get(index)?.touched === false), `${label}: every phone has the button`)
+      if (state.step.durationMs !== 3_000) throw new Error(`${label}: the clock is not the setting`)
+      if (mode === 'cancel-on') {
+        host.emit('host:step-skip')
+        await waitFor(() => state.step === null && screenState.step === null, `${label}: cancelled while on`)
+        await sleep(300)
+        if (everyIndex().some((index) => raidCards.get(index))) throw new Error(`${label}: a phone kept the button after the cancel`)
+        assertScoresUnchanged(`${label} cancelled`, before)
+        return
+      }
+      const touchers = mode === 'all' ? everyIndex() : [0, 1, 2, 3, 4]
+      for (const index of touchers) {
+        const result = await raidTap(index)
+        if (!result.ok) throw new Error(`${label}: a touch was refused: ${result.error}`)
+        await sleep(15)
+        if (mode === 'all' && index === 0) {
+          const again = await raidTap(0)
+          if (again.ok) throw new Error(`${label}: a second touch was accepted`)
+          await waitFor(() => raidCards.get(0)?.touched === true && screenState.step.voted.pink.count + screenState.step.voted.cyan.count === 1, `${label}: first touch counted`)
+        }
+      }
+      await waitFor(() => state.step?.phase === 'result' && screenState.step?.phase === 'result', `${label}: the result`, 8_000)
+      const raid = state.step.raid
+      const never = everyIndex().filter((index) => !touchers.includes(index)).map((index) => playerIds[index])
+      if (mode === 'all') {
+        if (raid.caughtId !== playerIds[7] || !raid.touched || raid.fastestId !== playerIds[0]) throw new Error(`${label}: wrong player caught: ${JSON.stringify(raid)}`)
+      } else if (!never.includes(raid.caughtId) || raid.touched || raid.fastestId !== playerIds[0]) {
+        throw new Error(`${label}: a player who never touched should be caught first: ${JSON.stringify(raid)}`)
+      }
+      if (raid.fine !== 100) throw new Error(`${label}: wrong fine`)
+      // One fine, exactly, on the caught player.
+      for (const player of state.players) {
+        const expected = before.get(player.id) - (player.id === raid.caughtId ? 100 : 0)
+        if (player.teamScore !== expected) throw new Error(`${label}: ${player.nickname} has ${player.teamScore}, expected ${expected}`)
+      }
+      for (const view of [screenState, playerStates.get(3)]) {
+        if (JSON.stringify(view.step.raid) !== JSON.stringify(raid)) throw new Error(`${label}: the result differs on a public view`)
+      }
+      const after = await raidTap(2)
+      if (after.ok) throw new Error(`${label}: a touch was accepted after the raid`)
+      await waitFor(() => everyIndex().every((index) => !raidCards.get(index)), `${label}: the buttons went away`)
+      // The result ends by itself.
+      await waitFor(() => state.step === null && screenState.step === null, `${label}: the result ended by itself`, 9_000)
+      if (!state.loading.active) throw new Error(`${label}: the loading screen did not come back`)
+      return raid
+    }
+
+    // ---- A show with raids everywhere, the ledger dark from the third game. ----
+    await raidShow('raids main', { count: 10 }, (config) => {
+      config.ending = { darkLedger: true, darkFrom: 'wanted', nightInNumbers: false }
+    })
+    await quizToTeams('raids main')
+    if (state.step !== null) throw new Error('A raid struck after the quiz')
+    await award('pink', 4)
+    await award('cyan', 4)
+    assertRaidHidden('after the quiz')
+    let raidsPlayed = 0
+    for (const [segment, mode] of [['street', 'all'], ['focus', 'partial'], ['wanted', 'cancel-due']]) {
+      host.emit(`host:${segment === 'wanted' ? 'wanted' : segment}-start`)
+      await waitFor(() => (segment === 'street' ? state.streetScramble : segment === 'focus' ? state.focus : state.mostWanted).status === 'round', `${segment} round`, 12_000)
+      host.emit(`host:${segment}-reveal`)
+      await waitFor(() => (segment === 'street' ? state.streetScramble : segment === 'focus' ? state.focus : state.mostWanted).status === 'reveal', `${segment} reveal`)
+      host.emit(`host:${segment}-finish`)
+      await waitFor(() => raidDue(), `a raid is due after ${segment}`)
+      await playRaid(`raid after ${segment}`, mode)
+      raidsPlayed += 1
+      if (state.ledger.dark) assertDark(`dark ledger after the raid that follows ${segment}`)
+    }
+    if (raidsPlayed !== 3) throw new Error('Not every qualifying gap got a raid')
+    passed('raids: the draw takes every qualifying gap when count is higher; none after the quiz; nothing public while it is due; it starts by itself and blocks the games')
+    passed('raids: touches refused before and after and twice; the slowest pays one exact fine; a player who never touched is caught first; the result ends by itself')
+    passed('raids: the host can cancel while due (and it never starts later) and nobody pays; the dark ledger still shows no total after a fine')
+
+    // ---- count 1: exactly one of the three qualifying gaps; cancelled while on. ----
+    await raidShow('raids count one', { count: 1 })
+    await quizToTeams('raids count one')
+    let struck = 0
+    for (const segment of ['street', 'focus', 'wanted']) {
+      await finishMini(segment)
+      if (raidDue()) { await playRaid(`count one after ${segment}`, 'cancel-on'); struck += 1 }
+      else if (state.step !== null) throw new Error('Another kind of step appeared')
+    }
+    if (struck !== 1) throw new Error(`count 1 gave ${struck} raids`)
+    passed('raids: count is respected, and a raid cancelled while on costs nobody anything')
+
+    // ---- Votes and the accusation take their gaps; the test picker draws none. ----
+    await raidShow('raids and moles', { count: 10 }, (config) => {
+      config.moles = { enabled: true, contractPoints: 500, bonusPoints: 500, blackoutSeconds: 4, accusationBefore: 'price', voteAfter: ['street', 'focus'], voteSeconds: 10, accusationPoints: 1000, missionPoints: 500, missionGoal: 2 }
+    })
+    await quizToTeams('raids and moles')
+    for (const [segment, kind] of [['street', 'vote'], ['focus', 'vote'], ['wanted', 'accusation']]) {
+      const game = { street: () => state.streetScramble, focus: () => state.focus, wanted: () => state.mostWanted }[segment]
+      host.emit(`host:${segment}-start`)
+      await waitFor(() => game().status === 'round', `${segment} round`, 12_000)
+      host.emit(`host:${segment}-reveal`)
+      await waitFor(() => game().status === 'reveal', `${segment} reveal`)
+      host.emit(`host:${segment}-finish`)
+      await waitFor(() => state.step?.kind === kind && state.step.phase === 'due', `a ${kind} is due after ${segment}`)
+      host.emit('host:step-skip')
+      await waitFor(() => state.step === null, `${kind} skipped`)
+      await sleep(200)
+      if (state.step !== null) throw new Error(`A raid struck in a gap where a ${kind} was due`)
+    }
+    await raidShow('raids picker', { count: 10 })
+    host.emit('host:test-select-segment', 'street')
+    await waitFor(() => state.showFlow.currentSegment === 'street' && state.quiz.status === 'teams', 'raids picker')
+    for (const segment of ['street', 'focus', 'wanted']) {
+      await finishMini(segment)
+      await sleep(1_000)
+      if (state.step !== null) throw new Error('The test picker drew a raid')
+    }
+    passed('raids: not in a gap with a vote or the accusation; the test picker draws none')
+
+    // ---- The host button. ----
+    await raidShow('raids host button', { count: 0 })
+    host.emit('host:raid-start')
+    await sleep(150)
+    if (state.step !== null) throw new Error('A raid started before the crews were formed')
+    await quizToTeams('raids host button')
+    host.emit('host:street-start')
+    await waitFor(() => state.streetScramble.status === 'round', 'host button street', 12_000)
+    host.emit('host:raid-start')
+    await sleep(150)
+    if (state.step !== null) throw new Error('The host button worked during a game')
+    host.emit('host:street-reveal')
+    await waitFor(() => state.streetScramble.status === 'reveal', 'host button street reveal')
+    host.emit('host:street-finish')
+    await waitFor(() => state.streetScramble.completed && state.showFlow.currentSegment === 'focus', 'host button street done')
+    if (state.step !== null) throw new Error('count 0 still drew a raid')
+    host.emit('host:raid-start')
+    await waitFor(() => raidDue(), 'the host button started a raid')
+    host.emit('host:raid-start')
+    await sleep(150)
+    if (state.step?.phase !== 'due') throw new Error('The host button worked while a raid was due')
+    await playRaid('host raid', 'all')
+    host.emit('host:test-select-segment', 'finale')
+    await waitFor(() => state.showFlow.finished, 'host button finale')
+    host.emit('host:raid-start')
+    await sleep(150)
+    if (state.step !== null) throw new Error('The host button worked in the finale')
+    await raidShow('raids host buyin', { count: 0 }, (config) => {
+      config.sequence = ['quiz', 'buyin', 'wanted']
+    })
+    host.emit('host:test-select-segment', 'buyin')
+    await waitFor(() => state.showFlow.currentSegment === 'buyin' && state.quiz.status === 'teams', 'host button buyin')
+    await award('pink', 1)
+    host.emit('host:buyin-start')
+    await waitFor(() => state.buyIn.status === 'betting', 'the Buy-In is betting', 12_000)
+    host.emit('host:raid-start')
+    await sleep(150)
+    if (state.step !== null) throw new Error('The host button worked during the Buy-In')
+    passed('raids: the host button starts one outside the draw, and is refused before the crews, during a game, a raid, the Buy-In and the finale')
+
+    // ---- Off, and settings. ----
+    await raidShow('raids off', { enabled: false, count: 10 })
+    await quizToTeams('raids off')
+    for (const segment of ['street', 'focus', 'wanted']) {
+      await finishMini(segment)
+      await sleep(300)
+      if (state.step !== null) throw new Error('A raid struck with the feature off')
+    }
+    host.emit('host:raid-start')
+    await sleep(150)
+    if (state.step !== null) throw new Error('The host button worked with the feature off')
+    passed('raids: feature off, no draw, no raid, the button is refused')
+
+    await resetToLobby('raid settings')
+    const raidSettings = await acknowledgeOnly(admin, 'admin:get-config')
+    for (const [what, raids] of [
+      ['a count of 11', { enabled: true, count: 11, finePoints: 100, tapSeconds: 8 }],
+      ['a negative count', { enabled: true, count: -1, finePoints: 100, tapSeconds: 8 }],
+      ['a fine above 1000', { enabled: true, count: 3, finePoints: 1001, tapSeconds: 8 }],
+      ['2 seconds to touch', { enabled: true, count: 3, finePoints: 100, tapSeconds: 2 }],
+      ['21 seconds to touch', { enabled: true, count: 3, finePoints: 100, tapSeconds: 21 }],
+      ['a fractional fine', { enabled: true, count: 3, finePoints: 2.5, tapSeconds: 8 }],
+      ['a flag that is text', { enabled: 'oui', count: 3, finePoints: 100, tapSeconds: 8 }],
+    ]) {
+      const bad = structuredClone(raidSettings.config)
+      bad.raids = raids
+      const refused = await acknowledge(admin, 'admin:save-config', { config: bad, expectedRevision: raidSettings.config.revision })
+      if (refused.ok || !refused.errors.some((error) => error.includes('raids'))) throw new Error(`The settings accepted ${what}`)
+    }
+    const goodRaids = structuredClone(raidSettings.config)
+    goodRaids.raids = { enabled: true, count: 0, finePoints: 1000, tapSeconds: 20 }
+    const savedRaids = await acknowledge(admin, 'admin:save-config', { config: goodRaids, expectedRevision: raidSettings.config.revision })
+    if (!savedRaids.ok) throw new Error(`A valid raid setting was refused: ${savedRaids.errors?.join(' ')}`)
+    await waitFor(() => state.settings.raids.tapSeconds === 20 && screenState.settings.raids.finePoints === 1000 && playerStates.get(0).settings.raids.count === 0, 'raid settings reached every view')
+    passed('raids: settings are validated and reach the host, the TV and the phones')
   }
 
   // ---- Not enough players: no moles, and the host console says why. ----
@@ -3316,6 +3567,30 @@ try {
   host.emit('host:remove-player', crewlessJoin.playerId)
   await waitFor(() => !state.players.some((player) => player.id === crewlessJoin.playerId), 'crewless player removed')
   passed('crowd bets: a player without a crew is refused and not counted')
+
+  // ---- A raid: a player without a crew cannot touch, and is not counted. ----
+  await crowdConfig('raid crewless', (config) => {
+    config.sequence = ['quiz', 'alibi']
+    config.raids = { enabled: true, count: 0, finePoints: 100, tapSeconds: 5 }
+  })
+  await pickGame('alibi', 'raid crewless')
+  const raidStray = io(playerUrl)
+  sockets.push(raidStray)
+  await waitFor(() => raidStray.connected, 'raid crewless connect')
+  const strayJoin = await acknowledge(raidStray, 'player:join', { roomCode: 'VICE27', nickname: 'Invité', avatar: 'sunset' })
+  if (!strayJoin.ok) throw new Error(`The crewless player could not join: ${strayJoin.error}`)
+  await waitFor(() => state.players.some((player) => player.id === strayJoin.playerId && player.team === null), 'raid crewless in the room')
+  host.emit('host:raid-start')
+  await waitFor(() => state.step?.kind === 'raid' && state.step.phase === 'on', 'the raid is on', 9_000)
+  const strayTap = await acknowledgeOnly(raidStray, 'player:raid-tap')
+  if (strayTap.ok) throw new Error('A player without a crew touched during a raid')
+  if (state.step.voted.pink.of + state.step.voted.cyan.of !== 5) throw new Error('The player without a crew is counted in a raid')
+  host.emit('host:step-skip')
+  await waitFor(() => state.step === null, 'the raid is cancelled')
+  await resetToLobby('raid crewless')
+  host.emit('host:remove-player', strayJoin.playerId)
+  await waitFor(() => !state.players.some((player) => player.id === strayJoin.playerId), 'raid crewless removed')
+  passed('raids: a player without a crew cannot touch and is not counted')
 
   console.log('\nPASS: complete show rehearsal')
 } finally {

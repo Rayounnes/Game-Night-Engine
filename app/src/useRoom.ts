@@ -24,6 +24,7 @@ export const emptyState: RoomState = {
     moles: { enabled: true, contractPoints: 500, bonusPoints: 500, blackoutSeconds: 5, accusationBefore: 'fm', voteAfter: ['street', 'focus'], voteSeconds: 30, accusationPoints: 1000, missionPoints: 500, missionGoal: 2 },
     crowdBets: { enabled: true, stakePoints: 50 },
     loading: { enabled: true, tips: [] },
+    raids: { enabled: true, count: 3, finePoints: 100, tapSeconds: 8 },
     beats: {
       quiz: 'Recruitment', emoji: 'Intel Drop', street: 'Crack the Cipher', price: 'The Fence', bar: 'Go or No-Go',
       wanted: 'The Mark', focus: 'Surveillance', heist: 'Vault Breach', safe: 'Vault Door', dye: 'Rigged Bag',

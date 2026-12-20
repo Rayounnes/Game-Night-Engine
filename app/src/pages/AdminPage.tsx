@@ -1028,6 +1028,20 @@ export function AdminPage() {
             )}
           </>
         )}
+        {config.raids && (
+          <>
+            <div className="admin-section-heading admin-subheading">
+              <div><h2>Descentes de police</h2></div>
+              <p>Entre deux jeux, sans prévenir : tout le monde touche son téléphone, le plus lent est attrapé et son crew paie l’amende.</p>
+            </div>
+            <div className="admin-fields-grid">
+              <label className="admin-switch-field"><span>Descentes de police</span><input checked={Boolean(config.raids.enabled)} onChange={(event) => updateConfig((draft) => setAtPath(draft, ['raids', 'enabled'], event.target.checked))} type="checkbox" /></label>
+              <label><span>Nombre de descentes dans la soirée (0 à 10)</span><input min="0" max="10" type="number" value={config.raids.count} onChange={(event) => updateNumber(['raids', 'count'], event.target.value)} /></label>
+              <label><span>Amende (K$)</span><input min="0" max="100" step="0.5" type="number" value={config.raids.finePoints / 10} onChange={(event) => updateNumber(['raids', 'finePoints'], event.target.value, 10)} /></label>
+              <label><span>Secondes pour toucher le téléphone (3 à 20)</span><input min="3" max="20" type="number" value={config.raids.tapSeconds} onChange={(event) => updateNumber(['raids', 'tapSeconds'], event.target.value)} /></label>
+            </div>
+          </>
+        )}
         {config.loading && (
           <>
             <div className="admin-section-heading admin-subheading">

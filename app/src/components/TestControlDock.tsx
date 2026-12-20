@@ -82,6 +82,7 @@ export function TestControlDock({ socket, state }: TestControlDockProps) {
         <button onClick={() => socket.emit('host:test-step', 'vote')} type="button">Vote de suspicion</button>
         <button onClick={() => socket.emit('host:test-step', 'accusation')} type="button">Accusation</button>
         <button onClick={() => socket.emit('host:test-loading')} type="button">Écran de chargement</button>
+        <button onClick={() => socket.emit('host:raid-start')} type="button">Descente de police</button>
       </div>
 
       <div className="test-dock-meta">
