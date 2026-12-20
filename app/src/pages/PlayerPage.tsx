@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { motion } from 'motion/react'
 import { ArrowLeftRight, BellRing, Bomb, BriefcaseBusiness, CarFront, Check, Coins, Fingerprint, Flame, Headphones, KeyRound, Lock, LockKeyhole, LockKeyholeOpen, Radio, ScanFace, ScanSearch, Shuffle, ThumbsDown, Trophy, Vault, X } from 'lucide-react'
+import { DossierLayer } from '../components/DossierLayer'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
 import { LookAtTv } from '../components/LookAtTv'
 import { PhoneTimer } from '../components/PhoneTimer'
@@ -9,6 +10,7 @@ import { PlayerAvatar } from '../components/PlayerAvatar'
 import { PlayerIdCard } from '../components/PlayerIdCard'
 import { VicePriceIcon } from '../components/VicePriceIcon'
 import { formatPrice } from '../formatPrice'
+import { phoneClockState } from '../blackout'
 import { crewTotalLabel, crewTotalText, crewWord, formatMoney, formatMoneyDelta } from '../money'
 import {
   AVATARS,
@@ -17,6 +19,7 @@ import {
   type BarChoice,
   type BarVoteResult,
   type BuzzerBuzzResult,
+  type Dossier,
   type FocusBuzzResult,
   type JoinResult,
   type MostWantedAnswerResult,
@@ -74,6 +77,7 @@ export function PlayerPage() {
   const [switchBag, setSwitchBag] = useState<SwitchBagContent | null>(null)
   const [safeClues, setSafeClues] = useState<string[] | null>(null)
   const [buyInBet, setBuyInBet] = useState<number | null>(null)
+  const [dossier, setDossier] = useState<Dossier | null>(null)
   const resuming = useRef(false)
 
   useEffect(() => {
@@ -93,7 +97,12 @@ export function PlayerPage() {
     }
     socket.on('player:safe-clues', onSafeClues)
     socket.on('player:buyin-bet', onBuyInBet)
+    const onDossier = (value: unknown) => {
+      setDossier(value && typeof value === 'object' && 'role' in value ? value as Dossier : null)
+    }
+    socket.on('player:dossier', onDossier)
     return () => {
+      socket.off('player:dossier', onDossier)
       socket.off('player:heist-secret', onHeistSecret)
       socket.off('player:switch-bag', onSwitchBag)
       socket.off('player:safe-clues', onSafeClues)
@@ -219,6 +228,7 @@ export function PlayerPage() {
     setSwitchBag(result.currentSwitchBag)
     setSafeClues(result.currentSafeClues)
     setBuyInBet(result.currentBuyInBet)
+    setDossier(result.currentDossier)
     if (result.currentViceFmAnswer) {
       const key = fmAnswerKey(
         result.state.viceFm.runId,
@@ -511,6 +521,7 @@ export function PlayerPage() {
 
   if (player && resumeToken && connected && sessionSocketId === socket.id) {
     return (
+      <>
       <PlayerExperience
         answerPending={answerPendingKey === currentAnswerKey}
         barVotes={barVotes}
@@ -540,11 +551,13 @@ export function PlayerPage() {
         priceDrafts={priceDrafts}
         priceGuesses={priceGuesses}
         selectedAnswers={selectedAnswers}
-        state={state}
+        state={phoneClockState(state, player.team)}
         switchBag={switchBag}
         wantedAnswers={wantedAnswers}
         wantedDrafts={wantedDrafts}
       />
+      <DossierLayer dossier={dossier} onOpened={() => undefined} socket={socket} state={state} />
+      </>
     )
   }
 
@@ -837,7 +850,7 @@ function PlayerExperience({
     return <ViceFmScoreboardPhone connected={connected} player={player} state={state} />
   }
 
-  if (['ready', 'numbers', 'take'].includes(state.finale.status)) return <LookAtTv />
+  if (['ready', 'numbers', 'molePink', 'moleCyan', 'bill', 'take'].includes(state.finale.status)) return <LookAtTv />
   if (state.finale.status === 'winner') {
     return <FinaleWinnerPhone connected={connected} player={player} state={state} />
   }
@@ -1844,15 +1857,17 @@ function FinaleWinnerPhone({
   state: RoomState
 }) {
   const finale = state.finale
-  const teamScore = crewTotalText(state, player.team)
-  const winner = finale.winnerTeam === 'tie' || finale.winnerTeam === player.team
+  // A mole counts with the crew they really worked for from the reveal on.
+  const team = finale.moleReveals.find((reveal) => reveal.playerId === player.id)?.realCrew ?? player.team
+  const teamScore = crewTotalText(state, team)
+  const winner = finale.winnerTeam === 'tie' || finale.winnerTeam === team
   return (
-    <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
+    <main className={`phone-page phone-waiting team-phone team-phone-${team ?? 'none'}`}>
       <MiamiBackdrop />
       <PhoneTopbar connected={connected} label="FIN DE LA SOIRÉE" />
       <motion.section className="waiting-card result-phone-card fm-winner-phone glass-panel" initial={{ opacity: 0, scale: 0.82 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={64} aria-hidden="true" />
-        <p className="eyebrow">{crewWord(state, true)} {teamName(state, player.team)}</p>
+        <p className="eyebrow">{crewWord(state, true)} {teamName(state, team)}</p>
         <h1>{winner ? 'VICTOIRE' : 'BIEN JOUÉ'}</h1>
         <strong className="result-score">{teamScore}</strong>
         <p className="waiting-message">
@@ -2990,7 +3005,7 @@ function TeamPhone({
         <p className="waiting-message">
           {afterIntermission
             ? 'Regarde le grand écran.'
-            : 'Tout le butin ira à ton crew.'}
+            : state.moles.inPlay ? 'Ton dossier t’attend. Ouvre-le, seul.' : 'Tout le butin ira à ton crew.'}
         </p>
       </motion.section>
     </main>

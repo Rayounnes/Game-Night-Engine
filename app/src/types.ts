@@ -542,6 +542,14 @@ export type LiveSoundState = {
   volume: number
 }
 
+export type MolesSettings = {
+  enabled: boolean
+  contractPoints: number
+  bonusPoints: number
+  blackoutSeconds: number
+  accusationBefore: SegmentId
+}
+
 export type PublicShowSettings = {
   revision: number
   event: {
@@ -556,6 +564,7 @@ export type PublicShowSettings = {
   buzzer: { points: number }
   labels: LabelSettings
   ending: EndingSettings
+  moles: MolesSettings
   beats: Record<
     'quiz' | 'emoji' | 'street' | 'price' | 'bar' | 'wanted' | 'focus' | 'heist' | 'safe' | 'dye' | 'alibi' | 'buyin' | 'switch' | 'fm',
     string
@@ -600,7 +609,7 @@ export type ShowFlowState = {
 // Every step the final verdict can have, in order. A finale runs the ones that are switched on
 // (see `steps` in the state). Adding a step: add its id here, a handler in the server, a screen on
 // the TV and a label on the host console.
-export const FINALE_STEPS = ['ready', 'numbers', 'take', 'winner'] as const
+export const FINALE_STEPS = ['ready', 'numbers', 'molePink', 'moleCyan', 'bill', 'take', 'winner'] as const
 export type FinaleStep = (typeof FINALE_STEPS)[number]
 
 // How the take count-up runs: both crews climb at the same speed and the smaller one stops first.
@@ -619,9 +628,29 @@ export type NightTile = {
   detail: string | null
 }
 
+// What a mole reveal shows. Built by the server at the step that shows it, never before.
+export type MoleReveal = {
+  playerId: string
+  nickname: string
+  avatar: AvatarId
+  // The crew the mole hid in, and the crew they really worked for.
+  hidIn: CrewId
+  realCrew: CrewId
+  contracts: Array<{ title: string; done: boolean }>
+  blackoutUsed: boolean
+  // Points the mole moved from the crew they hid in to their real crew (bonus included).
+  moved: number
+  bonus: boolean
+}
+
+// For each crew: what its mole cost it and what its own agent brought back from the rival crew.
+export type MoleBill = Record<CrewId, { cost: number; brought: number }>
+
 export type FinaleState = {
   status: 'idle' | FinaleStep
   steps: FinaleStep[]
+  moleReveals: MoleReveal[]
+  bill: MoleBill | null
   winnerTeam: CrewId | 'tie' | null
   // Tiles shown so far. The host console gets every tile as soon as the finale starts.
   numbers: NightTile[]
@@ -634,6 +663,60 @@ export type FinaleState = {
 export type LedgerState = {
   dark: boolean
 }
+
+export type MoleJobView = {
+  id: string
+  title: string
+  text: string
+  goal: number
+  progress: number
+  done: boolean
+}
+
+export type BlackoutCard = 'ready' | 'armed' | 'used'
+
+// What one player's phone gets about their own role. Loyal players and moles get the same event.
+export type Dossier =
+  | { role: 'loyal'; crew: CrewId }
+  | {
+      role: 'mole'
+      crew: CrewId
+      realCrew: CrewId
+      jobs: MoleJobView[]
+      blackout: BlackoutCard
+      contractPoints: number
+      bonusPoints: number
+      blackoutSeconds: number
+    }
+
+export type MoleHostEntry = {
+  playerId: string
+  nickname: string
+  hidIn: CrewId
+  realCrew: CrewId
+  jobs: Array<MoleJobView & { evidence: string | null }>
+  blackout: BlackoutCard
+  blackoutEvidence: string | null
+}
+
+// `inPlay` and `reason` are public. `detail` exists only in the host role's state.
+export type MolesState = {
+  inPlay: boolean
+  reason: string | null
+  detail: MoleHostEntry[] | null
+}
+
+// The one mole fact the TV learns early: a crew lost seconds on this round.
+export type BlackoutHit = {
+  team: CrewId
+  seconds: number
+  segment: SegmentId
+  roundIndex: number
+}
+
+export type ArmBlackoutResult =
+  | { ok: true }
+  | { ok: false; error: string }
 
 export type TestSegmentId = SegmentId | 'finale'
 
@@ -661,6 +744,8 @@ export type RoomState = {
   theSwitch: TheSwitchState
   viceFm: ViceFmState
   finale: FinaleState
+  moles: MolesState
+  blackout: BlackoutHit | null
   ledger: LedgerState
   sound: LiveSoundState
   updatedAt: number
@@ -720,6 +805,7 @@ export type JoinResult =
       currentSafeClues: string[] | null
       currentBuyInBet: number | null
       currentViceFmAnswer: CurrentViceFmAnswer | null
+      currentDossier: Dossier | null
       state: RoomState
     }
   | { ok: false; error: string }

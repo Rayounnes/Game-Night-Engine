@@ -1,5 +1,6 @@
 // Which sound plays when. Pure: no audio, no timers, no DOM. Two room states in, cue names out.
 // The engine (engine.ts) knows how each cue sounds; this file only knows when it plays.
+import { blackoutIsLive } from '../blackout'
 import type { CrewId, RoomState } from '../types'
 
 export const CUE_NAMES = [
@@ -26,6 +27,8 @@ export const CUE_NAMES = [
   'jingle',
   'tile',
   'count',
+  'signal',
+  'unmask',
 ] as const
 
 export type CueName = (typeof CUE_NAMES)[number]
@@ -38,6 +41,8 @@ export type LoopName = (typeof LOOP_NAMES)[number]
 // When several cues fall on one change, the first ones in this list are kept.
 const PRIORITY: CueName[] = [
   'jingle',
+  'unmask',
+  'signal',
   'count',
   'tile',
   'boom',
@@ -308,6 +313,13 @@ export function cuesForChange(prev: RoomState | null, next: RoomState): CueName[
   // Night in numbers: one soft cue per tile. The take: the count-up cue.
   if (next.finale.status === 'numbers' && next.finale.numbers.length > prev.finale.numbers.length) found.add('tile')
   if (prev.finale.status !== 'take' && next.finale.status === 'take') found.add('count')
+
+  // A Blackout cuts a crew's clock. A mole is unmasked in the finale.
+  if (!blackoutIsLive(prev) && blackoutIsLive(next)) found.add('signal')
+  if (
+    !['molePink', 'moleCyan'].includes(prev.finale.status) &&
+    ['molePink', 'moleCyan'].includes(next.finale.status)
+  ) found.add('unmask')
 
   // Final verdict: the drum roll is a loop; the winner gets the jingle.
   if (prev.finale.status !== 'winner' && next.finale.status === 'winner') found.add('jingle')

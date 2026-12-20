@@ -21,6 +21,7 @@ export const emptyState: RoomState = {
     buzzer: { points: 100 },
     labels: { dark: 'Dark ledger', crew: 'Crew', ledger: 'Crew ledger', fund: 'Heist Fund', take: 'Final Take', topCrew: 'Top crew' },
     ending: { darkLedger: true, darkFrom: 'fm', nightInNumbers: true },
+    moles: { enabled: true, contractPoints: 500, bonusPoints: 500, blackoutSeconds: 5, accusationBefore: 'fm' },
     beats: {
       quiz: 'Recruitment', emoji: 'Intel Drop', street: 'Crack the Cipher', price: 'The Fence', bar: 'Go or No-Go',
       wanted: 'The Mark', focus: 'Surveillance', heist: 'Vault Breach', safe: 'Vault Door', dye: 'Rigged Bag',
@@ -333,10 +334,14 @@ export const emptyState: RoomState = {
   finale: {
     status: 'idle',
     steps: ['ready', 'winner'],
+    moleReveals: [],
+    bill: null,
     winnerTeam: null,
     numbers: [],
     takeStartedAt: null,
   },
+  moles: { inPlay: false, reason: null, detail: null },
+  blackout: null,
   ledger: { dark: false },
   sound: { muted: false, volume: 0.7 },
   updatedAt: 0,

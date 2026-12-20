@@ -83,6 +83,18 @@ export type EndingConfig = {
   nightInNumbers: boolean
 }
 
+export type MolesConfig = {
+  enabled: boolean
+  // Points moved to the mole's real crew for each completed contract.
+  contractPoints: number
+  // Extra points when all three contracts are done.
+  bonusPoints: number
+  // Seconds the Blackout card removes from a crew's next round.
+  blackoutSeconds: number
+  // The final accusation (a later build) happens before this game. Contracts are drawn from the games before it.
+  accusationBefore: SegmentId
+}
+
 export type LabelsConfig = {
   dark: string
   crew: string
@@ -122,6 +134,8 @@ export type ShowConfig = {
   labels: LabelsConfig
   // The end of the night: dark ledger and night in numbers.
   ending: EndingConfig
+  // The traitor in each crew.
+  moles: MolesConfig
   // TV sound. enabled/volume are the starting values of the live mute and volume.
   sound: SoundConfig
   sequence: SegmentId[]
@@ -278,7 +292,7 @@ export type ShowConfig = {
   }
 }
 
-export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' | 'sound' | 'labels' | 'ending' | 'sequence' | 'revision'> & {
+export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' | 'sound' | 'labels' | 'ending' | 'moles' | 'sequence' | 'revision'> & {
   gameNames: {
     quiz: string
     emoji: string
@@ -346,6 +360,13 @@ export const defaultShowConfig: ShowConfig = {
     darkLedger: true,
     darkFrom: 'fm',
     nightInNumbers: true,
+  },
+  moles: {
+    enabled: true,
+    contractPoints: 500,
+    bonusPoints: 500,
+    blackoutSeconds: 5,
+    accusationBefore: 'fm',
   },
   sound: {
     enabled: true,
@@ -531,6 +552,7 @@ export function getPublicShowSettings(): PublicShowSettings {
     sound: structuredClone(currentConfig.sound),
     labels: structuredClone(currentConfig.labels),
     ending: structuredClone(currentConfig.ending),
+    moles: structuredClone(currentConfig.moles),
     sequence: [...currentConfig.sequence],
     gameNames: {
       quiz: currentConfig.games.quiz.name,
@@ -862,6 +884,30 @@ export function validateShowConfig(value: unknown): string[] {
       if (darkIndex >= 0 && buyInIndex >= 0 && buyInIndex >= darkIndex) {
         errors.push('The Buy-In ne peut pas être joué quand les comptes sont déjà scellés : sa mise dépend du total du crew.')
       }
+    }
+  }
+
+  const moles = isRecord(value.moles) ? value.moles : null
+  if (!moles) {
+    errors.push('moles est obligatoire.')
+  } else {
+    if (typeof moles.enabled !== 'boolean') errors.push('moles.enabled doit être vrai ou faux.')
+    for (const key of ['contractPoints', 'bonusPoints'] as const) {
+      const amount = moles[key]
+      if (typeof amount !== 'number' || !Number.isInteger(amount) || amount < 0 || amount > 5000) {
+        errors.push(`moles.${key} doit être un entier entre 0 et 5000.`)
+      }
+    }
+    const seconds = moles.blackoutSeconds
+    if (typeof seconds !== 'number' || !Number.isInteger(seconds) || seconds < 1 || seconds > 30) {
+      errors.push('moles.blackoutSeconds doit être un entier entre 1 et 30.')
+    }
+    if (typeof moles.accusationBefore !== 'string' || !SEGMENT_IDS.includes(moles.accusationBefore as SegmentId)) {
+      errors.push('moles.accusationBefore doit être un jeu de la soirée.')
+    } else if (moles.accusationBefore === 'quiz') {
+      errors.push('L’accusation ne peut pas avoir lieu avant Vice Quiz.')
+    } else if (moles.enabled === true && Array.isArray(value.sequence) && !value.sequence.includes(moles.accusationBefore)) {
+      errors.push('moles.accusationBefore doit être un jeu de l’ordre de la soirée quand les taupes sont actives.')
     }
   }
 
@@ -1202,6 +1248,20 @@ function migrateShowConfig(value: unknown): unknown {
     darkLedger: typeof savedEnding.darkLedger === 'boolean' ? savedEnding.darkLedger : endingDefaults.darkLedger,
     darkFrom: typeof savedEnding.darkFrom === 'string' ? savedEnding.darkFrom : endingDefaults.darkFrom,
     nightInNumbers: typeof savedEnding.nightInNumbers === 'boolean' ? savedEnding.nightInNumbers : endingDefaults.nightInNumbers,
+  }
+  const savedMoles = isRecord(migrated.moles) ? migrated.moles : {}
+  const moleDefaults = defaultShowConfig.moles
+  migrated.moles = {
+    enabled: typeof savedMoles.enabled === 'boolean' ? savedMoles.enabled : moleDefaults.enabled,
+    contractPoints: typeof savedMoles.contractPoints === 'number' ? savedMoles.contractPoints : moleDefaults.contractPoints,
+    bonusPoints: typeof savedMoles.bonusPoints === 'number' ? savedMoles.bonusPoints : moleDefaults.bonusPoints,
+    blackoutSeconds: typeof savedMoles.blackoutSeconds === 'number' ? savedMoles.blackoutSeconds : moleDefaults.blackoutSeconds,
+    // An old show without Vice FM gets its last game, so the saved order stays valid.
+    accusationBefore: typeof savedMoles.accusationBefore === 'string'
+      ? savedMoles.accusationBefore
+      : Array.isArray(migrated.sequence) && !migrated.sequence.includes(moleDefaults.accusationBefore)
+        ? (migrated.sequence.at(-1) as SegmentId)
+        : moleDefaults.accusationBefore,
   }
   // Field-level fill: saved shows from before the heist theme have no labels or beats.
   const savedLabels = isRecord(migrated.labels) ? migrated.labels : {}

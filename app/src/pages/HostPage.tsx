@@ -1,5 +1,6 @@
 import type { Socket } from 'socket.io-client'
 import { PlayerAvatar } from '../components/PlayerAvatar'
+import { HoldToReveal } from '../components/HoldToReveal'
 import { SoundControl } from '../components/SoundControl'
 import { crewWord, formatMoney, formatMoneyDelta } from '../money'
 import type { FinaleStep, NightTile, RoomState } from '../types'
@@ -1320,6 +1321,7 @@ export function HostPage() {
 
           {viceFm.completed && viceFm.status === 'idle' && <p className="host-note">{state.settings.gameNames.fm} terminé.</p>}
         </article>
+        <MolesPanel state={state} />
         <FinalePanel socket={socket} state={state} />
       </section>
     </main>
@@ -1330,6 +1332,9 @@ export function HostPage() {
 const finaleStepLabels: Record<FinaleStep, string> = {
   ready: 'Verdict prêt',
   numbers: 'Montrer la soirée en chiffres',
+  molePink: 'Démasquer la taupe du premier crew',
+  moleCyan: 'Démasquer la taupe du second crew',
+  bill: 'Régler la note des taupes',
   take: 'Révéler les comptes',
   winner: 'Révéler le crew gagnant',
 }
@@ -1349,6 +1354,50 @@ function formatTileText(tile: NightTile): string {
     case 'duel': return `duel ${tile.value}`
     default: return String(tile.value)
   }
+}
+
+const cardLabels = { ready: 'prête', armed: 'armée', used: 'utilisée' } as const
+
+// Whether moles play tonight, or why not. The names and the progress stay hidden until the host
+// presses and holds, so the host can run the show without knowing and a neighbour cannot read it.
+function MolesPanel({ state }: { state: RoomState }) {
+  const moles = state.moles
+  const crewName = (crew: 'pink' | 'cyan') => `${state.settings.labels.crew} ${state.settings.teams[crew].name}`
+  return (
+    <article className="host-panel moles-panel">
+      <div className="panel-title-row">
+        <h2>Taupes</h2>
+        <span>{moles.inPlay ? 'En jeu' : 'Pas ce soir'}</span>
+      </div>
+      {!moles.inPlay && (
+        <p className="host-note">{moles.reason ?? 'Les taupes sont distribuées quand les crews sont formés.'}</p>
+      )}
+      {moles.inPlay && (
+        <>
+          <p className="host-note">Une taupe par crew. Les joueurs ne voient rien avant le verdict.</p>
+          <HoldToReveal className="moles-hold" hint="Maintiens pour lire">
+            {(moles.detail ?? []).map((entry) => (
+              <div className="moles-entry" key={entry.playerId}>
+                <strong>{entry.nickname} · cachée chez {crewName(entry.hidIn)}, travaille pour {crewName(entry.realCrew)}</strong>
+                <ul>
+                  {entry.jobs.map((job) => (
+                    <li key={job.id}>
+                      {job.title} {job.done ? 'rempli' : `${job.progress}/${job.goal}`}
+                      {job.evidence ? ` · preuve : ${job.evidence}` : ''}
+                    </li>
+                  ))}
+                  <li>
+                    Blackout {cardLabels[entry.blackout]}
+                    {entry.blackoutEvidence ? ` · preuve : ${entry.blackoutEvidence}` : ''}
+                  </li>
+                </ul>
+              </div>
+            ))}
+          </HoldToReveal>
+        </>
+      )}
+    </article>
+  )
 }
 
 function FinalePanel({ socket, state }: { socket: Socket; state: RoomState }) {

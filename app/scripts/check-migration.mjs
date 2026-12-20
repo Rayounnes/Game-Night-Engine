@@ -161,8 +161,26 @@ assert(JSON.stringify(halfLoaded.ending) === JSON.stringify({ ...expectedEnding,
 const noFm = structuredClone(defaultShowConfig)
 noFm.sequence = noFm.sequence.filter((segment) => segment !== 'fm')
 delete noFm.ending
+delete noFm.moles
 assert(probe('load', noFm).title === defaultShowConfig.event.title, 'a saved show without Vice FM was rejected by the ending defaults')
 console.log('✓ saved files without ending settings load with the defaults')
+
+// (b7) Saved files without the moles settings get the defaults, field by field.
+const expectedMoles = { enabled: true, contractPoints: 500, bonusPoints: 500, blackoutSeconds: 5, accusationBefore: 'fm' }
+const withoutMoles = structuredClone(defaultShowConfig)
+delete withoutMoles.moles
+const molesLoaded = probe('load', withoutMoles)
+assert(JSON.stringify(molesLoaded.moles) === JSON.stringify(expectedMoles), `moles were not defaulted: ${JSON.stringify(molesLoaded.moles)}`)
+const halfMoles = structuredClone(defaultShowConfig)
+halfMoles.moles = { enabled: false, blackoutSeconds: 8 }
+const halfMolesLoaded = probe('load', halfMoles)
+assert(JSON.stringify(halfMolesLoaded.moles) === JSON.stringify({ ...expectedMoles, enabled: false, blackoutSeconds: 8 }), `partial moles were not filled field by field: ${JSON.stringify(halfMolesLoaded.moles)}`)
+const noFmMoles = structuredClone(defaultShowConfig)
+noFmMoles.sequence = noFmMoles.sequence.filter((segment) => segment !== 'fm')
+noFmMoles.ending.darkLedger = false
+delete noFmMoles.moles
+assert(probe('load', noFmMoles).moles.accusationBefore === noFmMoles.sequence.at(-1), 'a saved show without Vice FM did not get a valid accusation game')
+console.log('✓ saved files without moles settings load with the defaults')
 
 // (c) Backup restore still works, for version 2 and version 1 backups.
 const restored = probe('restore', structuredClone(defaultShowConfig), { LEGACY_CONFIG: JSON.stringify(version1Config()) })

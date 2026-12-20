@@ -980,6 +980,21 @@ export function AdminPage() {
                 </div>
               </>
             )}
+            {config.moles && (
+              <>
+                <div className="admin-section-heading admin-subheading">
+                  <div><h2>Les taupes</h2></div>
+                  <p>Une taupe par crew, démasquée au verdict final. Il faut trois joueurs par crew.</p>
+                </div>
+                <div className="admin-fields-grid">
+                  <label className="admin-switch-field"><span>Taupes en jeu</span><input checked={Boolean(config.moles.enabled)} onChange={(event) => updateConfig((draft) => setAtPath(draft, ['moles', 'enabled'], event.target.checked))} type="checkbox" /></label>
+                  <label><span>Gain par contrat (K$)</span><input min="0" max="500" step="0.5" type="number" value={config.moles.contractPoints / 10} onChange={(event) => updateNumber(['moles', 'contractPoints'], event.target.value, 10)} /></label>
+                  <label><span>Bonus des trois contrats (K$)</span><input min="0" max="500" step="0.5" type="number" value={config.moles.bonusPoints / 10} onChange={(event) => updateNumber(['moles', 'bonusPoints'], event.target.value, 10)} /></label>
+                  <label><span>Secondes perdues par le Blackout</span><input min="1" max="30" type="number" value={config.moles.blackoutSeconds} onChange={(event) => updateNumber(['moles', 'blackoutSeconds'], event.target.value)} /></label>
+                  <label><span>Accusation avant</span><select value={config.moles.accusationBefore} onChange={(event) => updateText(['moles', 'accusationBefore'], event.target.value)}>{config.sequence.filter((segment: string) => segment !== 'quiz').map((segment: string) => <option key={segment} value={segment}>{segmentDisplayName(config, segment)}</option>)}</select></label>
+                </div>
+              </>
+            )}
           </>
         )}
         {config.sound && (

@@ -326,6 +326,26 @@ try {
       throw new Error('The Buy-In refusal has no French explanation')
     }
   }
+  // The moles: the settings reach the public settings and are validated at the server.
+  const molesSettings = state.settings.moles
+  if (molesSettings.enabled !== true || molesSettings.contractPoints !== 500 || molesSettings.bonusPoints !== 500 ||
+    molesSettings.blackoutSeconds !== 5 || molesSettings.accusationBefore !== 'fm') {
+    throw new Error(`Moles settings are not the defaults: ${JSON.stringify(molesSettings)}`)
+  }
+  for (const [label, change] of [
+    ['an unknown accusation game', (config) => { config.moles.accusationBefore = 'nope' }],
+    ['the quiz as accusation game', (config) => { config.moles.accusationBefore = 'quiz' }],
+    ['an accusation game that is not in the show order', (config) => { config.sequence = config.sequence.filter((segment) => segment !== 'switch'); config.moles.accusationBefore = 'switch' }],
+    ['a negative contract amount', (config) => { config.moles.contractPoints = -5 }],
+    ['a fractional bonus', (config) => { config.moles.bonusPoints = 12.5 }],
+    ['a Blackout of zero seconds', (config) => { config.moles.blackoutSeconds = 0 }],
+    ['a non boolean moles switch', (config) => { config.moles.enabled = 'oui' }],
+  ]) {
+    const bad = structuredClone(savedConfig.config)
+    change(bad)
+    const refused = await acknowledge(admin, 'admin:save-config', { config: bad, expectedRevision: savedConfig.config.revision })
+    if (refused.ok) throw new Error(`The admin accepted ${label}`)
+  }
   passed('end of the night: settings in the public settings, validated')
   passed('heist theme: labels and beats in the public settings, validated')
 
@@ -437,6 +457,8 @@ try {
   fullRunConfig.sequence = [...fullOrder]
   // Dark from The Switch, so The Switch, Vice FM and the first finale steps are all dark.
   fullRunConfig.ending.darkFrom = 'switch'
+  // The long scripted show is deterministic: no mole moves money in it. The moles have their own show at the end.
+  fullRunConfig.moles.enabled = false
   const savedFullRun = await acknowledge(admin, 'admin:save-config', {
     config: fullRunConfig,
     expectedRevision: restoredConfig.config.revision,
@@ -578,6 +600,10 @@ try {
   await waitFor(() => state.quiz.status === 'leaderboard', 'quiz leaderboard')
   host.emit('host:quiz-form-teams')
   await waitFor(() => state.quiz.status === 'teams', 'teams')
+  // With the moles switched off nobody gets a role, and the host console says why.
+  if (state.moles.inPlay || !state.moles.reason?.includes('désactivées') || screenState.moles.inPlay || playerStates.get(0).moles.inPlay) {
+    throw new Error('Moles were dealt while the feature was off')
+  }
   passed('Vice Quiz and team split')
 
   host.emit('host:buzzer-open')
@@ -1694,6 +1720,629 @@ try {
     if (state.finale.winnerTeam !== 'tie') throw new Error(`Finale winner with ${label}`)
   }
   passed('finale steps follow the settings: dark ledger off, night in numbers off, both off')
+
+  // ===============================================================================================
+  // The moles. Roles, dossiers, contracts, Blackout, reveal and bill.
+  // ===============================================================================================
+  const MOLE_TITLES = ['Faux départ', 'Mauvaise piste', 'Trop cher', 'Fausse combinaison', 'Sac piégé', 'Mauvais pari']
+  // Words only a mole's own phone and the host role may carry before the reveal.
+  const PRIVATE_STRINGS = [...MOLE_TITLES, 'TAUPE', 'La taupe', '"realCrew"', '"hidIn"', 'Le signal du crew']
+  const dossiers = new Map()
+  const dossierLog = players.map(() => [])
+  players.forEach((socket, index) => socket.on('player:dossier', (payload) => {
+    dossiers.set(index, payload)
+    dossierLog[index].push(payload)
+  }))
+  const moleEntries = () => state.moles.detail ?? []
+  const indexOfPlayer = (id) => playerIds.indexOf(id)
+  const teamOfIndex = (index) => state.players.find((player) => player.id === playerIds[index])?.team
+  const moleIndexes = () => moleEntries().map((entry) => indexOfPlayer(entry.playerId))
+  const loyalIndexes = () => players.map((_socket, index) => index).filter((index) => !moleIndexes().includes(index))
+  const entryOf = (hidIn) => moleEntries().find((entry) => entry.hidIn === hidIn)
+  const jobOf = (entry, title) => entry.jobs.find((job) => job.title === title)
+  const crewMembers = (team) => players.map((_socket, index) => index).filter((index) => teamOfIndex(index) === team)
+
+  // Before the reveal nothing about a mole reaches the TV or a loyal phone.
+  function assertMolesHidden(label, { revealed = false } = {}) {
+    const moleIds = moleEntries().map((entry) => entry.playerId)
+    const views = [['TV', screenState], ...loyalIndexes().map((index) => [`phone ${index + 1}`, playerStates.get(index)])]
+    for (const [name, view] of views) {
+      if (!view) continue
+      if (view.moles.detail !== null) throw new Error(`${label}: the ${name} got the mole detail`)
+      if (revealed) continue
+      const serialized = JSON.stringify(view)
+      for (const text of PRIVATE_STRINGS) {
+        if (serialized.includes(text)) throw new Error(`${label}: "${text}" reached the ${name}`)
+      }
+      const moleFields = JSON.stringify([view.moles, view.blackout, view.finale.moleReveals, view.finale.bill])
+      for (const id of moleIds) {
+        if (moleFields.includes(id)) throw new Error(`${label}: a mole id reached the ${name}`)
+      }
+    }
+    // A loyal phone only ever gets a loyal dossier: a role and a crew, nothing else.
+    for (const index of loyalIndexes()) {
+      for (const payload of dossierLog[index]) {
+        if (payload !== null && (payload.role !== 'loyal' || Object.keys(payload).sort().join() !== 'crew,role')) {
+          throw new Error(`${label}: phone ${index + 1} got a private message that is not a loyal dossier: ${JSON.stringify(payload)}`)
+        }
+      }
+    }
+  }
+
+  async function resetToLobby(label) {
+    host.emit('host:quiz-reset')
+    await waitFor(() => state.showFlow.currentIndex === 0 && state.quiz.status === 'idle', `reset: ${label}`)
+  }
+
+  async function saveMoleConfig(label, edit) {
+    await resetToLobby(label)
+    const current = await acknowledgeOnly(admin, 'admin:get-config')
+    const next = structuredClone(current.config)
+    edit(next)
+    const saved = await acknowledge(admin, 'admin:save-config', { config: next, expectedRevision: current.config.revision })
+    if (!saved.ok) throw new Error(`Moles config save failed (${label}): ${saved.errors.join(' ')}`)
+    await waitFor(() => state.settings.revision === saved.config.revision, `moles config applied: ${label}`)
+    return saved.config
+  }
+
+  // Deals the roles again (the test picker) until `wanted(entries)` holds.
+  async function dealUntil(segment, wanted, label) {
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      const before = state.updatedAt
+      dossiers.clear()
+      dossierLog.forEach((log) => { log.length = 0 })
+      host.emit('host:test-select-segment', segment)
+      await waitFor(() => state.updatedAt !== before && state.showFlow.currentSegment === segment && state.quiz.status === 'teams', `picker ${segment}: ${label}`)
+      if (state.moles.inPlay && wanted(moleEntries())) {
+        await waitFor(
+          () => players.every((_socket, index) => dossiers.get(index)?.crew === teamOfIndex(index)),
+          `dossiers after the deal: ${label}`,
+        )
+        return
+      }
+    }
+    throw new Error(`Could not deal the roles asked for: ${label}`)
+  }
+
+  // ---- Drivers of the games a contract is played in. `bad` lists who does the wrong thing. ----
+  async function freeBuzzerWrong(index, times) {
+    for (let count = 0; count < times; count += 1) {
+      host.emit('host:buzzer-open')
+      await waitFor(() => state.buzzer.status === 'open', 'moles buzzer open')
+      const buzz = await acknowledgeOnly(players[index], 'player:buzzer-buzz')
+      if (!buzz.ok) throw new Error('Mole buzzer press failed')
+      await waitFor(() => state.buzzer.status === 'buzzed', 'moles buzzer buzzed')
+      host.emit('host:buzzer-wrong')
+      await waitFor(() => state.buzzer.status === 'open' && state.buzzer.lockedPlayerIds.includes(playerIds[index]), 'moles buzzer wrong')
+      host.emit('host:buzzer-close')
+      await waitFor(() => state.buzzer.status === 'idle', 'moles buzzer close')
+    }
+  }
+
+  const roundGames = {
+    wanted: {
+      start: 'host:wanted-start',
+      next: 'host:wanted-next',
+      status: () => state.mostWanted.status,
+      index: () => state.mostWanted.roundIndex,
+      answer: (config, socket, bad) => {
+        const round = config.games.wanted.rounds.find((candidate) => candidate.publicId === state.mostWanted.round.id)
+        return acknowledge(socket, 'player:wanted-answer', bad ? 'zzz' : round.answer)
+      },
+    },
+    price: {
+      start: 'host:price-start',
+      next: 'host:price-next',
+      status: () => state.vicePrice.status,
+      index: () => state.vicePrice.roundIndex,
+      answer: (_config, socket, bad) => acknowledge(socket, 'player:price-guess', bad ? '99999' : '1'),
+    },
+    bar: {
+      start: 'host:bar-start',
+      next: 'host:bar-next',
+      status: () => state.barOuPasBar.status,
+      index: () => state.barOuPasBar.roundIndex,
+      answer: (config, socket, bad) => {
+        const round = config.games.bar.rounds.find((candidate) => candidate.publicId === state.barOuPasBar.round.id)
+        const wrong = round.verdict === 'bar' ? 'pas-bar' : 'bar'
+        return acknowledge(socket, 'player:bar-vote', bad ? wrong : round.verdict)
+      },
+    },
+  }
+
+  // Plays `count` rounds of a round game. `session` remembers where the game stands.
+  async function playRounds(config, game, session, count, badIndexes) {
+    const driver = roundGames[game]
+    for (let counted = 0; counted < count; counted += 1) {
+      if (!session.started) {
+        host.emit(driver.start)
+        session.started = true
+      } else {
+        host.emit(driver.next)
+        session.round += 1
+      }
+      await waitFor(() => driver.status() === 'round' && driver.index() === session.round, `${game} round ${session.round + 1}`)
+      await Promise.all(players.map((socket, index) => driver.answer(config, socket, badIndexes.includes(index))))
+      await waitFor(() => driver.status() === 'reveal', `${game} reveal ${session.round + 1}`)
+    }
+  }
+
+  async function safeWrongCode(index) {
+    const team = teamOfIndex(index)
+    const code = state.safeCracker.hostCodes[team]
+    const wrong = code === '0000' ? '1111' : '0000'
+    const result = await acknowledge(players[index], 'player:safe-code', wrong)
+    if (!result.ok || result.opened) throw new Error('A wrong safe code was not refused')
+  }
+
+  // Passes the bag until `wantedIndex` holds it (or, with null, until a loyal player does), then it explodes.
+  async function dyeExplodeOn(wantedIndex, label) {
+    host.emit('host:dye-launch')
+    await waitFor(() => state.dyePack.status === 'live', `${label}: dye live`)
+    for (let pass = 0; pass < 14; pass += 1) {
+      const holder = indexOfPlayer(state.dyePack.holderId)
+      const good = wantedIndex === null ? !moleIndexes().includes(holder) : holder === wantedIndex
+      if (good) break
+      const before = state.dyePack.passCount
+      host.emit('host:dye-accept')
+      await waitFor(() => state.dyePack.passCount === before + 1, `${label}: dye pass`)
+    }
+    host.emit('host:dye-explode')
+    await waitFor(() => state.dyePack.status === 'boom', `${label}: dye boom`)
+  }
+
+  // ---- The show: one mole per crew, secrets, contracts, Blackout, then the finale. ----
+  const moleShowConfig = await saveMoleConfig('the moles show', (config) => {
+    config.sequence = ['quiz', 'focus', 'wanted', 'price', 'bar', 'safe', 'dye', 'fm']
+    for (const key of miniGameKeys) config.games[key].mini = false
+    for (const [key, rounds] of [['focus', 2], ['wanted', 3], ['price', 2], ['bar', 3], ['safe', 1], ['dye', 2], ['fm', 1]]) {
+      config.games[key].mini = true
+      config.games[key].miniRounds = rounds
+    }
+    config.games.quiz.questions = config.games.quiz.questions.slice(0, 1)
+    // A short round with a long Blackout: the cut is capped at half of the round.
+    config.games.wanted.durationMs = 6_000
+    config.moles = { enabled: true, contractPoints: 500, bonusPoints: 500, blackoutSeconds: 10, accusationBefore: 'fm' }
+    config.ending = { darkLedger: true, darkFrom: 'fm', nightInNumbers: true }
+  })
+  dossiers.clear()
+  dossierLog.forEach((log) => { log.length = 0 })
+
+  host.emit('host:quiz-start')
+  await waitFor(() => state.quiz.status === 'question', 'moles show quiz question', 12_000)
+  host.emit('host:quiz-reveal')
+  await waitFor(() => state.quiz.status === 'reveal', 'moles show quiz reveal')
+  host.emit('host:quiz-show-leaderboard')
+  await waitFor(() => state.quiz.status === 'leaderboard', 'moles show leaderboard')
+  if (state.moles.inPlay || moleEntries().length > 0) throw new Error('Moles existed before the crews were formed')
+  host.emit('host:quiz-form-teams')
+  await waitFor(() => state.quiz.status === 'teams' && state.moles.inPlay, 'moles dealt with the crews')
+  await waitFor(() => players.every((_socket, index) => dossiers.get(index)), 'dossiers dealt with the crews')
+
+  // One mole per crew; the mole really belongs to the other crew.
+  const dealt = moleEntries()
+  if (dealt.length !== 2 || new Set(dealt.map((entry) => entry.hidIn)).size !== 2) throw new Error('Moles are not one per crew')
+  for (const entry of dealt) {
+    const player = state.players.find((candidate) => candidate.id === entry.playerId)
+    if (player.team !== entry.hidIn || entry.realCrew === entry.hidIn) throw new Error('A mole does not hide in a crew that is not their own')
+    if (entry.jobs.length !== 3 || new Set(entry.jobs.map((job) => job.title)).size !== 3 || entry.blackout !== 'ready') {
+      throw new Error(`A mole has the wrong contracts: ${JSON.stringify(entry.jobs.map((job) => job.title))}`)
+    }
+    const dossier = dossiers.get(indexOfPlayer(entry.playerId))
+    if (dossier.role !== 'mole' || dossier.realCrew !== entry.realCrew || dossier.crew !== entry.hidIn || dossier.jobs.length !== 3 || dossier.blackout !== 'ready') {
+      throw new Error('A mole phone did not get its dossier')
+    }
+  }
+  for (const index of loyalIndexes()) {
+    const dossier = dossiers.get(index)
+    if (dossier.role !== 'loyal' || dossier.crew !== teamOfIndex(index)) throw new Error('A loyal phone did not get a loyal dossier')
+  }
+  if (loyalIndexes().length !== 6) throw new Error('There should be six loyal players')
+  assertMolesHidden('crews formed')
+  if (!screenState.moles.inPlay || !playerStates.get(0).moles.inPlay) throw new Error('The TV and the phones were not told that moles are in play')
+
+  // A phone that reconnects gets its dossier again.
+  const reconnectIndex = indexOfPlayer(dealt[0].playerId)
+  const reconnected = io(playerUrl)
+  sockets.push(reconnected)
+  let reconnectedEvent = null
+  reconnected.on('player:dossier', (payload) => { reconnectedEvent = payload })
+  await waitFor(() => reconnected.connected, 'mole reconnect connect')
+  const rejoined = await acknowledge(reconnected, 'player:join', {
+    roomCode: 'VICE27',
+    nickname: `Joueur ${reconnectIndex + 1}`,
+    avatar: 'sunset',
+    playerId: playerIds[reconnectIndex],
+    resumeToken: playerSessions[reconnectIndex].resumeToken,
+  })
+  if (!rejoined.ok || rejoined.currentDossier?.role !== 'mole' || rejoined.currentDossier.jobs.length !== 3) {
+    throw new Error('A reconnecting mole did not get its dossier back')
+  }
+  await waitFor(() => reconnectedEvent?.role === 'mole', 'dossier event after reconnection')
+  reconnected.disconnect()
+  passed('moles: one per crew, private dossiers, dossier again after a reconnection')
+
+  // Blackout rules, before any round: a loyal player cannot arm it, the mole can, once.
+  const pinkMole = entryOf('pink')
+  const cyanMole = entryOf('cyan')
+  const pinkMoleIndex = indexOfPlayer(pinkMole.playerId)
+  const cyanMoleIndex = indexOfPlayer(cyanMole.playerId)
+  const loyalArm = await acknowledgeOnly(players[loyalIndexes()[0]], 'player:blackout-arm')
+  if (loyalArm.ok || /taupe|loyal|mole/i.test(loyalArm.error)) throw new Error('A loyal player armed a Blackout, or the refusal said something about roles')
+  const beforeArm = JSON.stringify([screenState.blackout, screenState.moles])
+  const armed = await acknowledgeOnly(players[pinkMoleIndex], 'player:blackout-arm')
+  if (!armed.ok) throw new Error(`The mole could not arm the Blackout: ${armed.error}`)
+  await waitFor(() => entryOf('pink').blackout === 'armed' && dossiers.get(pinkMoleIndex).blackout === 'armed', 'Blackout armed')
+  const armedAgain = await acknowledgeOnly(players[pinkMoleIndex], 'player:blackout-arm')
+  if (armedAgain.ok) throw new Error('A card was armed twice')
+  if (JSON.stringify([screenState.blackout, screenState.moles]) !== beforeArm) throw new Error('Arming the card changed what the TV receives')
+  assertMolesHidden('card armed')
+
+  // A mole performs a contract only when it is drawn for them. The cyan mole leaves their last
+  // contract undone, so one mole completes three contracts and the other two.
+  const skipped = cyanMole.jobs[2].title
+  const doing = (title) => moleEntries()
+    .filter((entry) => jobOf(entry, title) && !(entry.hidIn === 'cyan' && title === skipped))
+    .map((entry) => indexOfPlayer(entry.playerId))
+
+  // Vice Focus (a buzzer game): the card waits, the buzzer contract advances.
+  host.emit('host:focus-start')
+  for (let round = 0; round < 2; round += 1) {
+    await waitFor(() => state.focus.status === 'round' && state.focus.roundIndex === round, `moles show focus ${round + 1}`)
+    if (state.blackout !== null) throw new Error('A Blackout hit a buzzer game')
+    for (const index of doing('Faux départ')) {
+      const buzz = await acknowledgeOnly(players[index], 'player:focus-buzz')
+      if (!buzz.ok) throw new Error('Mole focus buzz failed')
+      await waitFor(() => state.focus.status === 'buzzed', 'mole focus buzzed')
+      host.emit('host:focus-wrong')
+      await waitFor(() => state.focus.status === 'round' && state.focus.lockedPlayerIds.includes(playerIds[index]), 'mole focus wrong')
+    }
+    host.emit('host:focus-reveal')
+    await waitFor(() => state.focus.status === 'reveal', `moles show focus reveal ${round + 1}`)
+    if (round === 0) host.emit('host:focus-next')
+  }
+  if (entryOf('pink').blackout !== 'armed') throw new Error('The card did not wait through a buzzer game')
+  assertMolesHidden('after the buzzer game')
+  host.emit('host:focus-finish')
+  await waitFor(() => state.focus.completed && state.showFlow.currentSegment === 'wanted', 'moles show focus finish')
+
+  // Most Wanted: the armed card hits round 1 for the pink crew only. Round 6 s, card 10 s: capped at 3 s.
+  host.emit('host:wanted-start')
+  await waitFor(() => state.mostWanted.status === 'round' && state.mostWanted.roundIndex === 0, 'moles show wanted 1')
+  const expectedHit = { team: 'pink', seconds: 3, segment: 'wanted', roundIndex: 0 }
+  if (JSON.stringify(state.blackout) !== JSON.stringify(expectedHit) || JSON.stringify(screenState.blackout) !== JSON.stringify(expectedHit)) {
+    throw new Error(`The Blackout hit is wrong: ${JSON.stringify(state.blackout)} / ${JSON.stringify(screenState.blackout)}`)
+  }
+  if (JSON.stringify(screenState.blackout).includes(pinkMole.playerId) || state.mostWanted.durationMs !== 6_000) {
+    throw new Error('The hit named a player or changed the shared clock')
+  }
+  await waitFor(() => entryOf('pink').blackout === 'used' && dossiers.get(pinkMoleIndex).blackout === 'used', 'card used')
+  const secondUse = await acknowledgeOnly(players[pinkMoleIndex], 'player:blackout-arm')
+  if (secondUse.ok) throw new Error('A used card was armed again')
+  if (!entryOf('pink').blackoutEvidence?.includes(state.settings.gameNames.wanted)) throw new Error('The Blackout stored no evidence naming the game')
+  assertMolesHidden('Blackout hit')
+  const wantedRound = () => moleShowConfig.games.wanted.rounds.find((round) => round.publicId === state.mostWanted.round.id)
+  const pinkLoyal = crewMembers('pink').filter((index) => index !== pinkMoleIndex)
+  const cyanLoyal = crewMembers('cyan').filter((index) => index !== cyanMoleIndex)
+  // A mole who is not drawn for this contract answers right; the others stay silent in round 1.
+  for (const index of moleIndexes().filter((candidate) => !doing('Mauvaise piste').includes(candidate) && candidate === pinkMoleIndex)) {
+    const early = await acknowledge(players[index], 'player:wanted-answer', wantedRound().answer)
+    if (!early.ok) throw new Error('The hit crew could not answer before its shorter deadline')
+  }
+  const earlyPink = await acknowledge(players[pinkLoyal[0]], 'player:wanted-answer', wantedRound().answer)
+  if (!earlyPink.ok) throw new Error('The hit crew could not answer before its shorter deadline')
+  if (!doing('Mauvaise piste').includes(cyanMoleIndex)) {
+    const cyanMoleAnswer = await acknowledge(players[cyanMoleIndex], 'player:wanted-answer', wantedRound().answer)
+    if (!cyanMoleAnswer.ok) throw new Error('The cyan mole could not answer')
+  }
+  await sleep(3_300)
+  const latePink = await acknowledge(players[pinkLoyal[1]], 'player:wanted-answer', wantedRound().answer)
+  if (latePink.ok) throw new Error('The hit crew answered after its shorter deadline')
+  const lateCyan = await acknowledge(players[cyanLoyal[0]], 'player:wanted-answer', wantedRound().answer)
+  if (!lateCyan.ok) throw new Error('The other crew lost seconds it should not have lost')
+  await waitFor(() => state.mostWanted.status === 'reveal', 'moles show wanted reveal 1', 8_000)
+  const lateResults = state.mostWanted.results
+  if ((lateResults.find((result) => result.playerId === playerIds[pinkLoyal[1]])?.points ?? 0) !== 0 ||
+    (lateResults.find((result) => result.playerId === playerIds[cyanLoyal[0]])?.points ?? 0) <= 0) {
+    throw new Error('The shorter deadline changed the wrong scores')
+  }
+  // Rounds 2 and 3: everybody answers; the moles drawn for this contract answer wrong.
+  const wantedSession = { started: true, round: 0 }
+  await playRounds(moleShowConfig, 'wanted', wantedSession, 2, doing('Mauvaise piste'))
+  assertMolesHidden('after Most Wanted')
+  host.emit('host:wanted-finish')
+  await waitFor(() => state.mostWanted.completed && state.showFlow.currentSegment === 'price', 'moles show wanted finish')
+
+  const priceSession = { started: false, round: 0 }
+  await playRounds(moleShowConfig, 'price', priceSession, 2, doing('Trop cher'))
+  host.emit('host:price-finish')
+  await waitFor(() => state.vicePrice.completed && state.showFlow.currentSegment === 'bar', 'moles show price finish')
+
+  const barSession = { started: false, round: 0 }
+  await playRounds(moleShowConfig, 'bar', barSession, 3, doing('Mauvais pari'))
+  host.emit('host:bar-finish')
+  await waitFor(() => state.barOuPasBar.completed && state.showFlow.currentSegment === 'safe', 'moles show bar finish')
+
+  host.emit('host:safe-start')
+  await waitFor(() => state.safeCracker.status === 'round', 'moles show safe round', 12_000)
+  for (const index of doing('Fausse combinaison')) await safeWrongCode(index)
+  host.emit('host:safe-reveal')
+  await waitFor(() => state.safeCracker.status === 'reveal', 'moles show safe reveal')
+  host.emit('host:safe-finish')
+  await waitFor(() => state.safeCracker.completed && state.showFlow.currentSegment === 'dye', 'moles show safe finish')
+
+  host.emit('host:dye-start')
+  const bagTargets = doing('Sac piégé')
+  for (let round = 0; round < 2; round += 1) {
+    await waitFor(() => state.dyePack.status === 'ready' && state.dyePack.roundIndex === round, `moles show dye ready ${round + 1}`)
+    await dyeExplodeOn(bagTargets[round] ?? null, `moles show dye ${round + 1}`)
+    if (round === 0) host.emit('host:dye-next')
+  }
+  host.emit('host:dye-finish')
+  await waitFor(() => state.dyePack.completed && state.showFlow.currentSegment === 'fm', 'moles show dye finish')
+  assertMolesHidden('before Vice FM')
+
+  // Every contract the script performed is done, and only those: the same actions by loyal players completed nothing.
+  const doneCount = (entry) => entry.jobs.filter((job) => job.done).length
+  const pinkDone = doneCount(entryOf('pink'))
+  const cyanDone = doneCount(entryOf('cyan'))
+  if (pinkDone !== 3 || cyanDone !== 2) {
+    throw new Error(`Contracts done: pink ${pinkDone}, cyan ${cyanDone}. ${JSON.stringify(moleEntries().map((entry) => entry.jobs))}`)
+  }
+  for (const entry of moleEntries()) {
+    const dossier = dossiers.get(indexOfPlayer(entry.playerId))
+    if (JSON.stringify(dossier.jobs.map((job) => [job.title, job.progress, job.done])) !== JSON.stringify(entry.jobs.map((job) => [job.title, job.progress, job.done]))) {
+      throw new Error('A mole dossier does not match what the server counted')
+    }
+    for (const job of entry.jobs.filter((candidate) => candidate.done)) {
+      if (!job.evidence || /Joueur \d/.test(job.evidence)) throw new Error('A completed contract stored no evidence, or evidence naming a player')
+    }
+  }
+  passed('moles: Blackout rules and hit, contracts counted, nothing leaked during the show')
+
+  host.emit('host:fm-start')
+  await waitFor(() => state.viceFm.status === 'round', 'moles show fm round', 12_000)
+  host.emit('host:fm-reveal')
+  await waitFor(() => state.viceFm.status === 'reveal', 'moles show fm reveal')
+  host.emit('host:fm-finish')
+  await waitFor(() => state.showFlow.finished && state.finale.status === 'ready', 'moles show finale ready')
+
+  // The finale: the reveals sit between the numbers and the take.
+  const finaleSteps = ['ready', 'numbers', 'molePink', 'moleCyan', 'bill', 'take', 'winner']
+  if (JSON.stringify(state.finale.steps) !== JSON.stringify(finaleSteps) || JSON.stringify(screenState.finale.steps) !== JSON.stringify(finaleSteps)) {
+    throw new Error(`Finale steps with moles: ${state.finale.steps.join(', ')}`)
+  }
+  const molesBefore = moleEntries().map((entry) => ({ ...entry }))
+  const movedBy = (entry) => doneCount(entry) * 500 + (doneCount(entry) === 3 ? 500 : 0)
+  const pinkHidMoved = movedBy(molesBefore.find((entry) => entry.hidIn === 'pink'))
+  const cyanHidMoved = movedBy(molesBefore.find((entry) => entry.hidIn === 'cyan'))
+  if (pinkHidMoved !== 2_000 || cyanHidMoved !== 1_000) throw new Error('The amounts to move are not three contracts plus the bonus, and two contracts')
+  assertMolesHidden('finale ready')
+  const totalsBefore = { pink: crewScore('pink'), cyan: crewScore('cyan') }
+  host.emit('host:finale-next')
+  await waitFor(() => state.finale.status === 'numbers', 'moles finale numbers')
+  await waitFor(() => screenState.finale.numbers.length === state.finale.numbers.length, 'moles finale tiles', 20_000)
+  assertMolesHidden('finale numbers')
+  host.emit('host:finale-next')
+  await waitFor(() => state.finale.status === 'molePink' && screenState.finale.status === 'molePink', 'mole reveal pink')
+  const revealedPink = screenState.finale.moleReveals
+  if (revealedPink.length !== 1 || revealedPink[0].playerId !== entryOf('pink').playerId || revealedPink[0].hidIn !== 'pink' ||
+    revealedPink[0].realCrew !== 'cyan' || revealedPink[0].moved !== pinkHidMoved || !revealedPink[0].blackoutUsed ||
+    revealedPink[0].contracts.filter((contract) => contract.done).length !== 3) {
+    throw new Error(`The first mole reveal is wrong: ${JSON.stringify(revealedPink)}`)
+  }
+  if (screenState.finale.bill !== null || crewScore('pink') !== totalsBefore.pink || crewScore('cyan') !== totalsBefore.cyan) {
+    throw new Error('Money moved before the bill')
+  }
+  host.emit('host:finale-next')
+  await waitFor(() => state.finale.status === 'moleCyan' && screenState.finale.moleReveals.length === 2, 'mole reveal cyan')
+  const revealedCyan = screenState.finale.moleReveals[1]
+  if (revealedCyan.hidIn !== 'cyan' || revealedCyan.realCrew !== 'pink' || revealedCyan.moved !== cyanHidMoved || revealedCyan.blackoutUsed ||
+    revealedCyan.contracts.filter((contract) => contract.done).length !== 2) {
+    throw new Error(`The second mole reveal is wrong: ${JSON.stringify(revealedCyan)}`)
+  }
+  if (crewScore('pink') !== totalsBefore.pink || crewScore('cyan') !== totalsBefore.cyan) throw new Error('Money moved before the bill')
+  host.emit('host:finale-next')
+  await waitFor(() => state.finale.status === 'bill' && screenState.finale.bill !== null, 'mole bill')
+  const expectedBill = { pink: { cost: pinkHidMoved, brought: cyanHidMoved }, cyan: { cost: cyanHidMoved, brought: pinkHidMoved } }
+  if (JSON.stringify(screenState.finale.bill) !== JSON.stringify(expectedBill) || JSON.stringify(state.finale.bill) !== JSON.stringify(expectedBill)) {
+    throw new Error(`The bill is wrong: ${JSON.stringify(screenState.finale.bill)}`)
+  }
+  // Totals after the bill equal totals before, plus and minus what moved.
+  if (crewScore('pink') !== totalsBefore.pink - pinkHidMoved + cyanHidMoved || crewScore('cyan') !== totalsBefore.cyan - cyanHidMoved + pinkHidMoved) {
+    throw new Error('The totals after the bill are not the totals before, plus and minus what moved')
+  }
+  if (!screenState.ledger.dark) throw new Error('The ledger opened before the take')
+  host.emit('host:finale-next')
+  await waitFor(() => state.finale.status === 'take' && !state.ledger.dark, 'moles finale take')
+  assertRevealed('moles finale take')
+  host.emit('host:finale-next')
+  await waitFor(() => state.finale.status === 'winner', 'moles finale winner')
+  const molesWinner = crewScore('pink') === crewScore('cyan') ? 'tie' : crewScore('pink') > crewScore('cyan') ? 'pink' : 'cyan'
+  if (state.finale.winnerTeam !== molesWinner || screenState.finale.winnerTeam !== molesWinner) throw new Error('The winner was not computed after the bill')
+  // From the reveal on a mole counts with their real crew: the TV state lists them there.
+  for (const reveal of screenState.finale.moleReveals) {
+    if (reveal.realCrew === reveal.hidIn) throw new Error('A revealed mole is still listed with the crew they hid in')
+  }
+  passed('moles: reveals between the numbers and the take, the bill moves the money, the winner comes after')
+
+  // ---- Every contract, one by one: the same action by a loyal player completes nothing. ----
+  const moleCheckConfig = await saveMoleConfig('contract and Blackout checks', (config) => {
+    config.sequence = ['quiz', 'focus', 'wanted', 'price', 'bar', 'safe', 'dye', 'heist', 'fm']
+    for (const key of miniGameKeys) config.games[key].mini = false
+    for (const [key, rounds] of [['focus', 2], ['wanted', 6], ['price', 4], ['bar', 6], ['safe', 2], ['dye', 2], ['fm', 1]]) {
+      config.games[key].mini = true
+      config.games[key].miniRounds = rounds
+    }
+    // Short rounds, so a Blackout (4 s, capped at half the round) is easy to watch.
+    for (const key of ['wanted', 'price', 'bar', 'fm']) config.games[key].durationMs = 4_000
+    config.games.safe.durationMs = 10_000
+    config.games.heist.transitionMs = 0
+    config.moles = { enabled: true, contractPoints: 500, bonusPoints: 500, blackoutSeconds: 4, accusationBefore: 'fm' }
+  })
+
+  async function contractCase(title, segment, drive) {
+    await dealUntil(segment, (entries) => entries.some((entry) => jobOf(entry, title)), title)
+    const target = moleEntries().find((entry) => jobOf(entry, title))
+    const moleIndex = indexOfPlayer(target.playerId)
+    // A loyal player from the other crew, so a keypad lockout in one crew never touches the mole's.
+    const loyal = loyalIndexes().find((index) => teamOfIndex(index) !== target.hidIn)
+    async function check(progress, done, label) {
+      await waitFor(() => {
+        const job = jobOf(entryOf(target.hidIn), title)
+        return job.progress === progress && job.done === done
+      }, `${title}: ${label}`)
+      const dossierJob = dossiers.get(moleIndex).jobs.find((job) => job.title === title)
+      await waitFor(() => dossiers.get(moleIndex).jobs.find((job) => job.title === title).progress === progress, `${title}: dossier ${label}`)
+      if (dossierJob === undefined) throw new Error(`${title}: the dossier lost the contract`)
+      // Nothing else moved: every other contract of every mole is untouched.
+      for (const entry of moleEntries()) {
+        for (const job of entry.jobs) {
+          if (entry.hidIn === target.hidIn && job.title === title) continue
+          if (job.progress !== 0 || job.done) throw new Error(`${title} (${label}): another contract moved: ${entry.hidIn} ${job.title}`)
+        }
+      }
+      assertMolesHidden(`${title}: ${label}`)
+    }
+    await drive({ moleIndex, loyal, check, target })
+  }
+
+  await contractCase('Faux départ', 'focus', async ({ moleIndex, loyal, check }) => {
+    await freeBuzzerWrong(loyal, 2)
+    await check(0, false, 'a loyal player judged wrong twice')
+    await freeBuzzerWrong(moleIndex, 1)
+    await check(1, false, 'the mole judged wrong once')
+    await freeBuzzerWrong(moleIndex, 1)
+    await check(2, true, 'the mole judged wrong twice')
+  })
+  await contractCase('Mauvaise piste', 'wanted', async ({ moleIndex, loyal, check }) => {
+    const session = { started: false, round: 0 }
+    await playRounds(moleCheckConfig, 'wanted', session, 3, [loyal])
+    await check(0, false, 'a loyal player missed three targets')
+    await playRounds(moleCheckConfig, 'wanted', session, 2, [moleIndex])
+    await check(2, false, 'the mole missed two targets')
+    await playRounds(moleCheckConfig, 'wanted', session, 1, [moleIndex])
+    await check(3, true, 'the mole missed three targets')
+  })
+  await contractCase('Trop cher', 'price', async ({ moleIndex, loyal, check }) => {
+    const session = { started: false, round: 0 }
+    await playRounds(moleCheckConfig, 'price', session, 2, [loyal])
+    await check(0, false, 'a loyal player went over the price twice')
+    await playRounds(moleCheckConfig, 'price', session, 1, [moleIndex])
+    await check(1, false, 'the mole went over once')
+    await playRounds(moleCheckConfig, 'price', session, 1, [moleIndex])
+    await check(2, true, 'the mole went over twice')
+  })
+  await contractCase('Mauvais pari', 'bar', async ({ moleIndex, loyal, check }) => {
+    const session = { started: false, round: 0 }
+    await playRounds(moleCheckConfig, 'bar', session, 3, [loyal])
+    await check(0, false, 'a loyal player voted wrong three times')
+    await playRounds(moleCheckConfig, 'bar', session, 3, [moleIndex])
+    await check(3, true, 'the mole voted wrong three times')
+  })
+  await contractCase('Fausse combinaison', 'safe', async ({ moleIndex, loyal, check }) => {
+    host.emit('host:safe-start')
+    await waitFor(() => state.safeCracker.status === 'round', 'contract safe round', 12_000)
+    await safeWrongCode(loyal)
+    await check(0, false, 'a loyal player typed a wrong code')
+    await safeWrongCode(moleIndex)
+    await check(1, true, 'the mole typed a wrong code')
+  })
+  await contractCase('Sac piégé', 'dye', async ({ moleIndex, loyal, check }) => {
+    host.emit('host:dye-start')
+    await waitFor(() => state.dyePack.status === 'ready' && state.dyePack.roundIndex === 0, 'contract dye ready 1')
+    await dyeExplodeOn(loyal, 'a loyal player holds the bag')
+    await check(0, false, 'a loyal player held the bag at the explosion')
+    host.emit('host:dye-next')
+    await waitFor(() => state.dyePack.status === 'ready' && state.dyePack.roundIndex === 1, 'contract dye ready 2')
+    await dyeExplodeOn(moleIndex, 'the mole holds the bag')
+    await check(1, true, 'the mole held the bag at the explosion')
+  })
+  passed('moles: all six contract types count for the mole and not for a loyal player')
+
+  // ---- The Blackout in every game that supports it, with the shorter deadline enforced. ----
+  const lateAnswers = {
+    wanted: (index) => acknowledge(players[index], 'player:wanted-answer', moleCheckConfig.games.wanted.rounds.find((round) => round.publicId === state.mostWanted.round.id).answer),
+    price: (index) => acknowledge(players[index], 'player:price-guess', '1'),
+    bar: (index) => acknowledge(players[index], 'player:bar-vote', 'bar'),
+    fm: (index) => acknowledge(players[index], 'player:fm-answer', 'x'),
+    safe: (index) => acknowledge(players[index], 'player:safe-code', state.safeCracker.hostCodes[teamOfIndex(index)]),
+  }
+  // [game, status, clock, seconds lost, wait before the late answers]. The safe cannot be shorter than 10 s.
+  for (const [segment, status, durationOf, lostSeconds, waitMs] of [
+    ['wanted', () => state.mostWanted.status, () => state.mostWanted.durationMs, 2, 2_300],
+    ['price', () => state.vicePrice.status, () => state.vicePrice.durationMs, 2, 2_300],
+    ['bar', () => state.barOuPasBar.status, () => state.barOuPasBar.durationMs, 2, 2_300],
+    ['safe', () => state.safeCracker.status, () => state.safeCracker.durationMs, 4, 6_300],
+    ['fm', () => state.viceFm.status, () => state.viceFm.durationMs, 2, 2_300],
+  ]) {
+    await dealUntil(segment, () => true, `Blackout in ${segment}`)
+    const hitEntry = moleEntries()[0]
+    const hitMoleIndex = indexOfPlayer(hitEntry.playerId)
+    const armedResult = await acknowledgeOnly(players[hitMoleIndex], 'player:blackout-arm')
+    if (!armedResult.ok) throw new Error(`Blackout could not be armed before ${segment}`)
+    host.emit(`host:${segment}-start`)
+    await waitFor(() => status() === 'round', `Blackout ${segment} round`, 12_000)
+    const expected = { team: hitEntry.hidIn, seconds: lostSeconds, segment, roundIndex: 0 }
+    if (JSON.stringify(state.blackout) !== JSON.stringify(expected) || JSON.stringify(screenState.blackout) !== JSON.stringify(expected)) {
+      throw new Error(`Blackout in ${segment}: ${JSON.stringify(state.blackout)} / ${JSON.stringify(screenState.blackout)}`)
+    }
+    if (durationOf() !== (segment === 'safe' ? 10_000 : 4_000)) throw new Error(`Blackout in ${segment} changed the shared clock`)
+    const hitLoyal = crewMembers(hitEntry.hidIn).find((index) => !moleIndexes().includes(index))
+    const otherLoyal = crewMembers(hitEntry.hidIn === 'pink' ? 'cyan' : 'pink').find((index) => !moleIndexes().includes(index))
+    await sleep(waitMs)
+    const late = await lateAnswers[segment](hitLoyal)
+    if (late.ok) throw new Error(`The hit crew answered after its shorter deadline in ${segment}`)
+    const other = await lateAnswers[segment](otherLoyal)
+    if (!other.ok) throw new Error(`The other crew was refused in ${segment}`)
+    assertMolesHidden(`Blackout in ${segment}`)
+  }
+
+  // The Heist: only on the turn of the crew whose card is armed.
+  await dealUntil('heist', () => true, 'Blackout in the heist')
+  const heistMole = entryOf('cyan')
+  const heistArm = await acknowledgeOnly(players[indexOfPlayer(heistMole.playerId)], 'player:blackout-arm')
+  if (!heistArm.ok) throw new Error('Blackout could not be armed before the heist')
+  const heistFull = moleCheckConfig.games.heist.durationMs
+  host.emit('host:heist-start')
+  await waitFor(() => state.theHeist.status === 'setup' && state.theHeist.turnIndex === 0, 'heist turn 1 setup', 12_000)
+  if (state.theHeist.currentTeam !== 'pink') throw new Error('The first heist turn should be the pink crew')
+  host.emit('host:heist-start-turn')
+  await waitFor(() => state.theHeist.status === 'turn', 'heist turn 1')
+  if (state.blackout !== null || state.theHeist.durationMs !== heistFull) throw new Error('The Blackout hit the wrong heist turn')
+  host.emit('host:heist-end-turn')
+  await waitFor(() => state.theHeist.status === 'summary', 'heist summary 1')
+  host.emit('host:heist-next')
+  await waitFor(() => state.theHeist.status === 'setup' && state.theHeist.turnIndex === 1, 'heist turn 2 setup')
+  host.emit('host:heist-start-turn')
+  await waitFor(() => state.theHeist.status === 'turn', 'heist turn 2')
+  const heistHit = { team: 'cyan', seconds: 4, segment: 'heist', roundIndex: 1 }
+  if (JSON.stringify(state.blackout) !== JSON.stringify(heistHit) || JSON.stringify(screenState.blackout) !== JSON.stringify(heistHit) ||
+    state.theHeist.durationMs !== heistFull - 4_000) {
+    throw new Error(`The heist Blackout is wrong: ${JSON.stringify(state.blackout)} ${state.theHeist.durationMs}`)
+  }
+  host.emit('host:heist-end-turn')
+  await waitFor(() => state.theHeist.status === 'summary', 'heist summary 2')
+  assertMolesHidden('Blackout in the heist')
+  passed('moles: Blackout in every supported game, the shorter deadline refuses one crew only, the heist hit follows the turn')
+
+  // ---- Not enough players: no moles, and the host console says why. ----
+  await resetToLobby('too few players')
+  for (const index of [5, 6, 7]) {
+    host.emit('host:remove-player', playerIds[index])
+    await waitFor(() => !state.players.some((player) => player.id === playerIds[index]), `player ${index + 1} removed`)
+  }
+  dossiers.clear()
+  const beforeSmall = state.updatedAt
+  host.emit('host:test-select-segment', 'focus')
+  await waitFor(() => state.updatedAt !== beforeSmall && state.quiz.status === 'teams', 'picker with five players')
+  await sleep(150)
+  if (state.moles.inPlay || state.moles.detail !== null || !state.moles.reason?.includes('trois joueurs')) {
+    throw new Error(`A crew under three players still got a mole: ${JSON.stringify(state.moles)}`)
+  }
+  if ([0, 1, 2, 3, 4].some((index) => dossiers.get(index))) throw new Error('A phone got a dossier while no mole was dealt')
+  if (screenState.moles.inPlay || playerStates.get(0).moles.inPlay) throw new Error('The TV or a phone was told that moles are in play')
+  passed('moles: a crew under three players gives none, and the host console says why')
 
   console.log('\nPASS: complete show rehearsal')
 } finally {

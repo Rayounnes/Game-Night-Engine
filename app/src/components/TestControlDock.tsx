@@ -72,6 +72,12 @@ export function TestControlDock({ socket, state }: TestControlDockProps) {
 
       <SoundControl compact socket={socket} state={state} />
 
+      {state.moles.detail && state.moles.detail.length > 0 && (
+        <p className="test-dock-moles">
+          Taupes : {state.moles.detail.map((entry) => `${entry.nickname} (cachée chez ${state.settings.teams[entry.hidIn].name})`).join(' · ')}
+        </p>
+      )}
+
       <div className="test-dock-meta">
         <span>{connectedPlayers} joueur{connectedPlayers === 1 ? '' : 's'} en ligne</span>
         <span>{state.showFlow.currentIndex + 1}/{state.settings.sequence.length}</span>

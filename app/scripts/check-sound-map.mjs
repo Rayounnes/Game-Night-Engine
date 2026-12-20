@@ -248,4 +248,25 @@ check('night in numbers: one cue per new tile; the take has the count-up cue', (
   assert.deepEqual(activeLoops(take), [])
 })
 
+check('moles: a Blackout hit cues the signal once; a mole reveal cues unmask; the bill moves money', () => {
+  const round = next(base(), (s) => {
+    s.mostWanted.status = 'round'; s.mostWanted.startedAt = 5000; s.mostWanted.roundIndex = 0
+    s.players.push(player('a', 'pink', 0), player('b', 'cyan', 0))
+  })
+  const hit = next(round, (s) => { s.blackout = { team: 'pink', seconds: 3, segment: 'wanted', roundIndex: 0 } })
+  assert.deepEqual(cuesForChange(round, hit), ['signal'])
+  const later = next(hit, (s) => { s.mostWanted.answerCount = 3 })
+  assert.deepEqual(cuesForChange(hit, later), [], 'the signal plays once')
+  const over = next(later, (s) => { s.mostWanted.status = 'reveal' })
+  assert.deepEqual(cuesForChange(later, over), ['reveal'], 'a hit of an old round is silent')
+  const numbers = next(base(), (s) => { s.finale.status = 'numbers' })
+  const molePink = next(numbers, (s) => { s.finale.status = 'molePink' })
+  assert.deepEqual(cuesForChange(numbers, molePink), ['unmask'])
+  const moleCyan = next(molePink, (s) => { s.finale.status = 'moleCyan' })
+  assert.deepEqual(cuesForChange(molePink, moleCyan), [], 'the second reveal is not a second stinger')
+  const bill = next(moleCyan, (s) => { s.finale.status = 'bill'; s.players.push(player('a', 'pink', 0), player('b', 'cyan', 0)) })
+  const paid = next(bill, (s) => { s.players[0].teamScore = -500; s.players[1].teamScore = 500 })
+  assert.deepEqual(cuesForChange(bill, paid), ['cash', 'thud'].sort((a, b) => ['cash', 'thud'].indexOf(a) - ['cash', 'thud'].indexOf(b)))
+})
+
 console.log(`PASS: sound mapping (${passed} checks)`)

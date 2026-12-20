@@ -90,3 +90,9 @@ export function crewTotalLabel(state: RoomState): string {
 export function crewWord(state: RoomState, upper = false): string {
   return upper ? state.settings.labels.crew.toUpperCase() : state.settings.labels.crew
 }
+
+// The crew a player counts with in the final verdict: the one they really worked for once a mole
+// has been unmasked, the one they play in otherwise.
+export function finalCrewOf(state: RoomState, player: { id: string; team: CrewId | null }): CrewId | null {
+  return state.finale.moleReveals.find((reveal) => reveal.playerId === player.id)?.realCrew ?? player.team
+}

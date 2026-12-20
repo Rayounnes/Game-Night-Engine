@@ -382,6 +382,24 @@ export function renderCue(ctx: BaseAudioContext, chain: Chain, cue: CueName | 'd
       pluck(ctx, chain, t, NOTE.E5, 0.26 * tones, 0.05, 0.16, 0.3)
       voice(ctx, chain, { type: 'sine', freq: NOTE.A5, t: t + 0.05, dur: 0.03, gain: 0.14 * tones, attack: 0.003, release: 0.14, echo: 0.2 })
       return
+    case 'signal': {
+      // Static, then the carrier falls away: the signal is cut.
+      noise(ctx, chain, { t, dur: 0.3, gain: 0.34 * fx, filter: 'bandpass', freq: 3200, freqEnd: 400, q: 1.1, release: 0.08 })
+      voice(ctx, chain, { type: 'square', freq: NOTE.A4, freqEnd: NOTE.A2, t, dur: 0.3, gain: 0.22 * tones, attack: 0.006, release: 0.06, lp: 2400, lpEnd: 500 })
+      for (const at of [0.36, 0.5]) {
+        voice(ctx, chain, { type: 'square', freq: NOTE.E5, t: t + at, dur: 0.05, gain: 0.18 * tones, attack: 0.004, release: 0.03, lp: 2800 })
+      }
+      return
+    }
+    case 'unmask': {
+      // A low minor stab, then a bell: the mask is off.
+      for (const freq of [NOTE.A2, NOTE.A3, NOTE.C4, NOTE.E4]) {
+        voice(ctx, chain, { type: 'sawtooth', freq, t, dur: 0.22, gain: 0.2 * tones, attack: 0.008, release: 0.35, detune: 8, lp: 1800, lpEnd: 600, echo: 0.3 })
+      }
+      thump(ctx, chain, t, 0.6 * fx, 110, 45, 0.14)
+      bell(ctx, chain, t + 0.32, NOTE.A5, 0.3 * tones)
+      return
+    }
     case 'count': {
       // 16 ticks climbing the pentatonic scale over the count-up, then a bell when the larger total lands.
       const scale = [NOTE.A3, NOTE.C4, NOTE.D4, NOTE.E4, NOTE.G4, NOTE.A4, NOTE.C5, NOTE.D5, NOTE.E5, NOTE.G5, NOTE.A5, NOTE.C6]
@@ -408,7 +426,7 @@ export function renderCue(ctx: BaseAudioContext, chain: Chain, cue: CueName | 'd
 export const ALL_RENDERABLE: Array<CueName | LoopName> = [
   'pop', 'sting', 'go', 'tick', 'tick-high', 'buzzer', 'buzz', 'chime', 'siren', 'skip', 'reveal',
   'cash', 'thud', 'alarm', 'clunk', 'boom', 'verdict-match', 'verdict-mismatch', 'vault', 'swell',
-  'jingle', 'tile', 'count', 'dye-tick', 'drumroll',
+  'jingle', 'tile', 'count', 'signal', 'unmask', 'dye-tick', 'drumroll',
 ]
 
 // Expected length of each cue, in seconds, measured down to near silence. The offline
@@ -437,6 +455,8 @@ export const CUE_LENGTH_RANGE: Record<CueName | LoopName, [number, number]> = {
   jingle: [1.8, 3.0],
   tile: [0.1, 0.6],
   count: [3.0, 4.6],
+  signal: [0.4, 1.0],
+  unmask: [0.5, 1.3],
   'dye-tick': [0.01, 0.2],
   drumroll: [0.8, 1.5],
 }

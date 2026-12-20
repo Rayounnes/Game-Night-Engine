@@ -9,8 +9,9 @@ import { PlayerIdCard } from '../components/PlayerIdCard'
 import { VicePriceIcon } from '../components/VicePriceIcon'
 import { formatPrice } from '../formatPrice'
 import { formatEventDate } from '../formatEventDate'
+import { blackoutIsLive } from '../blackout'
 import { TAKE_COUNT_MS } from '../types'
-import { crewTotal, crewTotalLabel, crewTotalText, crewWord, formatMoney, formatMoneyClimbing, formatMoneyDelta, ledgerTitle } from '../money'
+import { crewTotal, crewTotalLabel, crewTotalText, crewWord, finalCrewOf, formatMoney, formatMoneyClimbing, formatMoneyDelta, ledgerTitle } from '../money'
 import type { NightTile, Player, RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
@@ -89,6 +90,10 @@ export function ScreenPage() {
           <FinaleReadyScreen key="finale-ready" state={state} />
         ) : state.finale.status === 'numbers' ? (
           <FinaleNumbersScreen key="finale-numbers" state={state} />
+        ) : state.finale.status === 'molePink' || state.finale.status === 'moleCyan' ? (
+          <FinaleMoleScreen key={`finale-${state.finale.status}`} state={state} />
+        ) : state.finale.status === 'bill' ? (
+          <FinaleBillScreen key="finale-bill" state={state} />
         ) : state.finale.status === 'take' ? (
           <FinaleTakeScreen key="finale-take" state={state} />
         ) : state.finale.status === 'winner' ? (
@@ -197,7 +202,44 @@ export function ScreenPage() {
       <AnimatePresence>
         {state.buzzer.status !== 'idle' && state.buzzer.context === 'free' && <BuzzerScreenOverlay state={state} />}
       </AnimatePresence>
+      <SignalOverlay state={state} />
     </main>
+  )
+}
+
+// A Blackout hit: a crew and a number of seconds. Large, short, gone when the round ends.
+const SIGNAL_SHOWN_MS = 4_000
+
+function SignalOverlay({ state }: { state: RoomState }) {
+  const hit = state.blackout
+  const live = blackoutIsLive(state)
+  const key = hit ? `${hit.segment}-${hit.roundIndex}` : ''
+  const [hiddenKey, setHiddenKey] = useState('')
+
+  useEffect(() => {
+    if (!live || !key) return
+    const timer = window.setTimeout(() => setHiddenKey(key), SIGNAL_SHOWN_MS)
+    return () => window.clearTimeout(timer)
+  }, [key, live])
+
+  const visible = Boolean(hit) && live && hiddenKey !== key
+  return (
+    <AnimatePresence>
+      {visible && hit && (
+        <motion.div
+          animate={{ opacity: 1, scale: 1 }}
+          className={`signal-overlay signal-${hit.team}`}
+          exit={{ opacity: 0 }}
+          initial={{ opacity: 0, scale: 1.08 }}
+          key={key}
+          role="alert"
+          transition={{ duration: 0.18 }}
+        >
+          <strong>SIGNAL COMPROMISED</strong>
+          <span>{crewWord(state, true)} {state.settings.teams[hit.team].name} · −{String(hit.seconds).replace('.', ',')} s</span>
+        </motion.div>
+      )}
+    </AnimatePresence>
   )
 }
 
@@ -1246,15 +1288,84 @@ function FinaleTakeScreen({ state }: { state: RoomState }) {
   )
 }
 
+// One mole, one card, the facts.
+function FinaleMoleScreen({ state }: { state: RoomState }) {
+  const reveal = state.finale.moleReveals.at(-1)
+  if (!reveal) return null
+  const crew = (team: 'pink' | 'cyan') => `${crewWord(state, true)} ${state.settings.teams[team].name}`
+  return (
+    <motion.section
+      className="screen-content finale-mole-screen"
+      initial={{ opacity: 0, scale: 0.96 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <p className="eyebrow">Une taupe se cachait chez {crew(reveal.hidIn)}</p>
+      <div className="mole-reveal">
+        <PlayerIdCard
+          avatar={reveal.avatar}
+          crew={{ word: crewWord(state, true), name: state.settings.teams[reveal.realCrew].name, team: reveal.realCrew }}
+          date={state.settings.event.date}
+          nickname={reveal.nickname}
+          playerId={reveal.playerId}
+        />
+        <div className="mole-facts">
+          <h1>{reveal.nickname} travaillait pour {crew(reveal.realCrew)}</h1>
+          <ul>
+            {reveal.contracts.map((contract) => (
+              <li className={contract.done ? 'is-done' : 'is-missed'} key={contract.title}>
+                {contract.done ? <Check aria-hidden="true" /> : <X aria-hidden="true" />}
+                {contract.title}
+              </li>
+            ))}
+          </ul>
+          <p>Blackout : {reveal.blackoutUsed ? 'utilisé' : 'pas utilisé'}</p>
+          <p className="mole-moved">
+            {reveal.moved > 0
+              ? `${formatMoney(reveal.moved)} passent chez ${crew(reveal.realCrew)}${reveal.bonus ? ' (bonus compris)' : ''}`
+              : 'Rien n’a changé de main.'}
+          </p>
+        </div>
+      </div>
+    </motion.section>
+  )
+}
+
+// What each crew's mole cost it and what its own agent brought back. These are not totals.
+function FinaleBillScreen({ state }: { state: RoomState }) {
+  const bill = state.finale.bill
+  if (!bill) return null
+  return (
+    <motion.section
+      className="screen-content finale-bill-screen"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <p className="eyebrow">La note des taupes</p>
+      <div className="bill-crews">
+        {(['pink', 'cyan'] as const).map((team) => (
+          <div className={`bill-crew bill-${team}`} key={team}>
+            <h2>{crewWord(state, true)} {state.settings.teams[team].name}</h2>
+            <p>Sa taupe lui a coûté <b>{formatMoney(-bill[team].cost)}</b></p>
+            <p>Son agent a rapporté <b>{formatMoney(bill[team].brought, { sign: true })}</b></p>
+          </div>
+        ))}
+      </div>
+    </motion.section>
+  )
+}
+
 function FinaleWinnerScreen({ state }: { state: RoomState }) {
   const fm = state.finale
   const tie = fm.winnerTeam === 'tie'
   const winnerName = fm.winnerTeam === 'pink'
     ? state.settings.teams.pink.name
     : state.settings.teams.cyan.name
+  // A mole is listed with the crew they really worked for.
   const winners = tie
     ? state.players
-    : state.players.filter((player) => player.team === fm.winnerTeam)
+    : state.players.filter((player) => finalCrewOf(state, player) === fm.winnerTeam)
 
   return (
     <motion.section
@@ -2384,7 +2495,9 @@ function TeamsScreen({ state }: { state: RoomState }) {
             ? 'À partir de maintenant, les comptes sont scellés.'
             : afterIntermission
               ? 'Les montants sont conservés.'
-              : 'Les montants repartent à zéro.'}
+              : state.moles.inPlay
+                ? 'Une taupe se cache dans chaque crew.'
+                : 'Les montants repartent à zéro.'}
         </p>
       </div>
       <div className="teams-grid">

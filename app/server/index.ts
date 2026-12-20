@@ -11,8 +11,12 @@ import {
   type BarChoice,
   type BarVoteResult,
   type BuyInBetResult,
+  type ArmBlackoutResult,
   type BuzzerBuzzResult,
   type CrewId,
+  type Dossier,
+  type MoleHostEntry,
+  type MoleReveal,
   type EmojiAnswerResult,
   type FocusBuzzResult,
   type EmojiGangTopicId,
@@ -40,6 +44,15 @@ import {
   type PublicViceFmRound,
   type VicePriceGuessResult,
 } from '../src/types.ts'
+import {
+  billFor,
+  drawContracts,
+  feedJobs,
+  settleMole,
+  type GameNames,
+  type JobKind,
+  type MoleRecord,
+} from './moles.ts'
 import type { BarOuPasBarRoundDefinition } from './barOuPasBarRounds.ts'
 import type { EmojiGangClue } from './emojiGangTopics.ts'
 import type { FocusRoundDefinition } from './focusRounds.ts'
@@ -159,6 +172,8 @@ const state: RoomState = {
   theSwitch: createEmptyTheSwitchState(),
   viceFm: createEmptyViceFmState(),
   finale: createEmptyFinaleState(),
+  moles: { inPlay: false, reason: null, detail: null },
+  blackout: null,
   ledger: { dark: false },
   sound: { muted: !showConfig.sound.enabled, volume: showConfig.sound.volume },
   updatedAt: Date.now(),
@@ -472,6 +487,8 @@ hostIo.on('connection', (socket) => {
     currentMostWantedAnswers.delete(playerId)
     currentViceFmAnswers.delete(playerId)
     safeDeals.delete(playerId)
+    moleRegistry.delete(playerId)
+    state.moles = { ...state.moles, inPlay: state.moles.inPlay && moleRegistry.size > 0 }
     playerQuizStats.delete(playerId)
     resumeTokens.delete(playerId)
     playerSocketIds.delete(playerId)
@@ -622,6 +639,7 @@ function registerPlayerSocket(io: Server) {
 
         attachPlayerSocket(joinedPlayerId, socket.id)
         updateState()
+        socket.emit('player:dossier', dossierFor(joinedPlayerId))
         acknowledge({
           ok: true,
           playerId: joinedPlayerId,
@@ -636,6 +654,7 @@ function registerPlayerSocket(io: Server) {
           currentSafeClues: getCurrentSafeClues(joinedPlayerId),
           currentBuyInBet: getCurrentBuyInBet(joinedPlayerId),
           currentViceFmAnswer: getCurrentViceFmAnswer(joinedPlayerId),
+          currentDossier: dossierFor(joinedPlayerId),
           state: publicState(),
         })
       },
@@ -742,6 +761,14 @@ function registerPlayerSocket(io: Server) {
       (answer: unknown, acknowledge: (result: ViceFmAnswerResult) => void) => {
         if (typeof acknowledge !== 'function') return
         acknowledge(recordViceFmAnswer(joinedPlayerId, answer))
+      },
+    )
+
+    socket.on(
+      'player:blackout-arm',
+      (acknowledge: (result: ArmBlackoutResult) => void) => {
+        if (typeof acknowledge !== 'function') return
+        acknowledge(armBlackout(joinedPlayerId))
       },
     )
 
@@ -1027,6 +1054,7 @@ function formTeams() {
     player.teamScore = 0
   }
 
+  dealMoles()
   state.showView = 'teams'
   state.quiz.status = 'teams'
   advanceShowFlow('quiz')
@@ -1108,6 +1136,7 @@ function resetShowState(target: TestSegmentId) {
     player.teamScore = 0
     player.team = testingGame ? (index % 2 === 0 ? 'pink' : 'cyan') : null
   })
+  if (testingGame) dealMoles()
 
   const segmentIndex = showConfig.sequence.indexOf(segment)
   const emojiTopic = emojiTopicForSegment(segment)
@@ -1468,6 +1497,7 @@ function everyConnectedPlayer(check: (player: Player) => boolean): boolean {
 
 function advanceShowFlow(completedSegment: SegmentId) {
   if (state.showFlow.currentSegment !== completedSegment) return
+  state.blackout = null
   // Bets on this game are settled before anything else reads the scores.
   if (completedSegment === buyInTarget) settleBuyIn()
   const nextIndex = state.showFlow.currentIndex + 1
@@ -1814,6 +1844,7 @@ function openVicePriceRound(index: number) {
 
   clearVicePriceTimer()
   currentVicePriceGuesses.clear()
+  applyBlackout('price', index, vicePriceDurationMs)
   state.vicePrice = {
     ...state.vicePrice,
     status: 'round',
@@ -1857,7 +1888,7 @@ function recordVicePriceGuess(
   }
 
   const responseMs = Date.now() - state.vicePrice.startedAt
-  if (responseMs > state.vicePrice.durationMs) {
+  if (responseMs > state.vicePrice.durationMs - blackoutCutMs(player.team, 'price', state.vicePrice.roundIndex)) {
     return { ok: false, error: 'Le temps est écoulé.' }
   }
 
@@ -1904,6 +1935,7 @@ function revealVicePrice() {
     }
 
     const over = guess.guessCents > round.priceCents
+    if (over) feedMoleJobs('too-expensive', player.id)
     const rank = over ? null : (ranks.get(player.id) ?? null)
     const differenceCents = Math.abs(round.priceCents - guess.guessCents)
     const points = rank === 1
@@ -2077,6 +2109,7 @@ function openBarOuPasBarRound(index: number) {
   if (!round) return
   clearBarOuPasBarTimer()
   currentBarVotes.clear()
+  applyBlackout('bar', index, barOuPasBarDurationMs)
   state.barOuPasBar = {
     ...state.barOuPasBar,
     status: 'round',
@@ -2115,7 +2148,7 @@ function recordBarVote(
     return { ok: false, error: 'Aucune punchline active.' }
   }
   const responseMs = Date.now() - state.barOuPasBar.startedAt
-  if (responseMs > state.barOuPasBar.durationMs) {
+  if (responseMs > state.barOuPasBar.durationMs - blackoutCutMs(player.team, 'bar', state.barOuPasBar.roundIndex)) {
     return { ok: false, error: 'Le temps est écoulé.' }
   }
   currentBarVotes.set(player.id, { choice, responseMs: Math.max(0, responseMs) })
@@ -2137,6 +2170,7 @@ function revealBarOuPasBar() {
     if (vote?.choice === 'bar') bar += 1
     if (vote?.choice === 'pas-bar') pasBar += 1
     if (!vote || vote.choice !== round.verdict) {
+      if (vote) feedMoleJobs('bad-bet', player.id)
       return { playerId: player.id, choice: vote?.choice ?? null, points: 0 }
     }
     const remainingRatio = Math.max(
@@ -2284,6 +2318,7 @@ function openMostWantedRound(index: number) {
 
   clearMostWantedTimer()
   currentMostWantedAnswers.clear()
+  applyBlackout('wanted', index, mostWantedDurationMs)
   state.mostWanted = {
     ...state.mostWanted,
     status: 'round',
@@ -2331,7 +2366,7 @@ function recordMostWantedAnswer(
   }
 
   const responseMs = Date.now() - state.mostWanted.startedAt
-  if (responseMs > state.mostWanted.durationMs) {
+  if (responseMs > state.mostWanted.durationMs - blackoutCutMs(player.team, 'wanted', state.mostWanted.roundIndex)) {
     return { ok: false, error: 'Le temps est écoulé.' }
   }
 
@@ -2355,6 +2390,7 @@ function revealMostWanted() {
   const results = state.players.map((player) => {
     const submitted = currentMostWantedAnswers.get(player.id)
     if (!submitted || !acceptedAnswers.has(normalizeAnswer(submitted.answer))) {
+      feedMoleJobs('wrong-track', player.id)
       return { playerId: player.id, points: 0 }
     }
 
@@ -2730,9 +2766,12 @@ function startTheHeistTurn() {
   if (!secretWord) return
 
   clearTheHeistTimer()
+  // Only on the turn of the crew whose card is armed: that turn itself is shorter.
+  const heistCutMs = applyBlackout('heist', state.theHeist.turnIndex, theHeistDurationMs, state.theHeist.currentTeam)
+  const heistTurnMs = theHeistDurationMs - heistCutMs
   state.theHeist.status = 'turn'
   state.theHeist.startedAt = Date.now()
-  state.theHeist.durationMs = theHeistDurationMs
+  state.theHeist.durationMs = heistTurnMs
   state.theHeist.wordIndex = 0
   state.theHeist.secretWord = secretWord
   state.theHeist.wordOutcomes = []
@@ -2740,7 +2779,7 @@ function startTheHeistTurn() {
   state.theHeist.passedCount = 0
   updateState()
   emitTheHeistSecret()
-  theHeistTimer = setTimeout(endTheHeistTurn, theHeistDurationMs)
+  theHeistTimer = setTimeout(endTheHeistTurn, heistTurnMs)
 }
 
 function resolveTheHeistWord(outcome: 'correct' | 'passed') {
@@ -3147,6 +3186,7 @@ function prepareSafeRound(roundIndex: number) {
     }
   }
   safeSecret = { round, holders }
+  applyBlackout('safe', roundIndex, safeDurationMs)
 
   state.safeCracker = {
     ...state.safeCracker,
@@ -3181,11 +3221,15 @@ function recordSafeCode(playerId: string | undefined, rawCode: unknown): SafeCod
   if (!crew.hasPlayers) return { ok: false, error: 'Ton crew ne joue pas ce coffre.' }
   if (crew.open) return { ok: false, error: 'Votre coffre est déjà ouvert.' }
   const now = Date.now()
+  const safeDeadline = (state.safeCracker.startedAt ?? now) + state.safeCracker.durationMs -
+    blackoutCutMs(team, 'safe', state.safeCracker.roundIndex)
+  if (now > safeDeadline) return { ok: false, error: 'Le temps est écoulé.' }
   if (crew.lockedAt !== null && now < crew.lockedAt + state.safeCracker.lockoutMs) {
     return { ok: false, error: 'Clavier verrouillé. Patientez.' }
   }
 
   if (rawCode !== safeSecret.round[team].code) {
+    feedMoleJobs('false-combo', player.id)
     crew.wrongAttempts += 1
     crew.lockedAt = now
     updateState()
@@ -3876,18 +3920,22 @@ function createEmptyViceFmState(completed = false): RoomState['viceFm'] {
 // The steps of a finale are fixed when it starts: the ones that are switched on and have something to show.
 function createFinaleState(status: 'idle' | FinaleStep, winnerTeam: RoomState['finale']['winnerTeam'] = null): RoomState['finale'] {
   let steps: FinaleStep[] = ['ready', 'winner']
+  const withMoles = status !== 'idle' && state.moles.inPlay && moleRegistry.size > 0
   if (status !== 'idle') {
     finaleTiles = showConfig.ending.nightInNumbers ? computeNightTiles() : []
     const hasDarkLedger = showConfig.ending.darkLedger && showConfig.sequence.includes(showConfig.ending.darkFrom)
     const included: Record<FinaleStep, boolean> = {
       ready: true,
       numbers: finaleTiles.length > 0,
+      molePink: withMoles,
+      moleCyan: withMoles,
+      bill: withMoles,
       take: hasDarkLedger,
       winner: true,
     }
     steps = FINALE_STEPS.filter((step) => included[step])
   }
-  return { status, steps, winnerTeam, numbers: [], takeStartedAt: null }
+  return { status, steps, moleReveals: [], bill: null, winnerTeam, numbers: [], takeStartedAt: null }
 }
 
 function createEmptyFinaleState(): RoomState['finale'] {
@@ -3910,6 +3958,9 @@ const finaleStepHandlers: Record<FinaleStep, () => void> = {
       updateState()
     }, NUMBERS_TILE_BEAT_MS)
   },
+  molePink: () => revealMole('pink'),
+  moleCyan: () => revealMole('cyan'),
+  bill: () => settleMoles(),
   take: () => {
     clearFinaleTileTimer()
     state.finale.takeStartedAt = Date.now()
@@ -3971,6 +4022,7 @@ function openViceFmRound(index: number) {
 
   clearViceFmTimer()
   currentViceFmAnswers.clear()
+  applyBlackout('fm', index, viceFmDurationMs)
   state.viceFm = {
     ...state.viceFm,
     status: 'round',
@@ -4019,7 +4071,7 @@ function recordViceFmAnswer(
   }
 
   const responseMs = Date.now() - state.viceFm.startedAt
-  if (responseMs > state.viceFm.durationMs) {
+  if (responseMs > state.viceFm.durationMs - blackoutCutMs(player.team, 'fm', state.viceFm.roundIndex)) {
     return { ok: false, error: 'Le temps est écoulé.' }
   }
 
@@ -4147,6 +4199,187 @@ function addCrewPoints(
 }
 
 // ---------------------------------------------------------------------------------------------
+// The moles. The registry below never goes into `state`. What leaves it:
+//  - the mole's own dossier (and every other player's loyal dossier) on a private event,
+//  - the host role's state (`moles.detail`),
+//  - a Blackout hit (a crew and a number of seconds) and, in the finale, the reveals.
+// ---------------------------------------------------------------------------------------------
+
+const moleRegistry = new Map<string, MoleRecord>()
+// The same words for every refusal a loyal player can trigger: they tell nothing about the roles.
+const MOLE_REFUSAL = 'Action impossible pour le moment.'
+
+function moleGameNames(): GameNames {
+  return {
+    wanted: showConfig.games.wanted.name,
+    price: showConfig.games.price.name,
+    safe: showConfig.games.safe.name,
+    dye: showConfig.games.dye.name,
+    bar: showConfig.games.bar.name,
+  }
+}
+
+function clearMoles() {
+  moleRegistry.clear()
+  state.moles = { inPlay: false, reason: null, detail: null }
+  state.blackout = null
+  emitDossiers()
+}
+
+// One mole per crew, dealt when crews are formed. A player who joins later is loyal.
+function dealMoles() {
+  moleRegistry.clear()
+  state.blackout = null
+  const settings = showConfig.moles
+  const crews: Record<CrewId, Player[]> = {
+    pink: state.players.filter((player) => player.team === 'pink'),
+    cyan: state.players.filter((player) => player.team === 'cyan'),
+  }
+  let reason: string | null = null
+  if (!settings.enabled) reason = 'Les taupes sont désactivées dans les réglages.'
+  else if (crews.pink.length < 3 || crews.cyan.length < 3) reason = 'Il faut au moins trois joueurs dans chaque crew.'
+  if (!reason) {
+    for (const team of ['pink', 'cyan'] as const) {
+      const mole = crews[team][randomInt(crews[team].length)]!
+      moleRegistry.set(mole.id, {
+        playerId: mole.id,
+        hidIn: team,
+        realCrew: team === 'pink' ? 'cyan' : 'pink',
+        jobs: drawContracts(mole.id, showConfig.sequence, settings.accusationBefore, moleGameNames(), randomInt),
+        blackout: { state: 'ready', evidence: null },
+      })
+    }
+  }
+  state.moles = { inPlay: moleRegistry.size > 0, reason, detail: null }
+  emitDossiers()
+}
+
+function dossierFor(playerId: string | undefined): Dossier | null {
+  const player = playerId ? state.players.find((candidate) => candidate.id === playerId) : undefined
+  if (!player?.team || !state.moles.inPlay) return null
+  const record = moleRegistry.get(player.id)
+  if (!record) return { role: 'loyal', crew: player.team }
+  return {
+    role: 'mole',
+    crew: record.hidIn,
+    realCrew: record.realCrew,
+    jobs: record.jobs.map(({ id, title, text, goal, progress, done }) => ({ id, title, text, goal, progress, done })),
+    blackout: record.blackout.state,
+    contractPoints: showConfig.moles.contractPoints,
+    bonusPoints: showConfig.moles.bonusPoints,
+    blackoutSeconds: showConfig.moles.blackoutSeconds,
+  }
+}
+
+function emitDossierTo(playerId: string) {
+  const dossier = dossierFor(playerId)
+  for (const socketId of playerSocketIds.get(playerId) ?? []) {
+    for (const io of playerIos) io.sockets.sockets.get(socketId)?.emit('player:dossier', dossier)
+  }
+}
+
+function emitDossiers() {
+  for (const player of state.players) emitDossierTo(player.id)
+}
+
+function moleHostDetail(): MoleHostEntry[] | null {
+  if (!state.moles.inPlay) return null
+  const nickname = (id: string) => state.players.find((player) => player.id === id)?.nickname ?? '?'
+  return [...moleRegistry.values()].map((record) => ({
+    playerId: record.playerId,
+    nickname: nickname(record.playerId),
+    hidIn: record.hidIn,
+    realCrew: record.realCrew,
+    jobs: record.jobs.map(({ id, title, text, goal, progress, done, evidence }) => ({
+      id, title, text, goal, progress, done, evidence,
+    })),
+    blackout: record.blackout.state,
+    blackoutEvidence: record.blackout.evidence,
+  }))
+}
+
+// Every game event that can advance a secret job comes through here.
+function feedMoleJobs(kind: JobKind, playerId: string | null | undefined, amount = 1) {
+  if (!playerId) return
+  const record = moleRegistry.get(playerId)
+  if (!record) return
+  feedJobs(record.jobs, kind, playerId, amount)
+  emitDossierTo(playerId)
+}
+
+function armBlackout(playerId: string | undefined): ArmBlackoutResult {
+  const record = playerId ? moleRegistry.get(playerId) : undefined
+  if (!record || !state.moles.inPlay) return { ok: false, error: MOLE_REFUSAL }
+  if (record.blackout.state === 'used') return { ok: false, error: 'La carte est déjà utilisée.' }
+  if (record.blackout.state === 'armed') return { ok: false, error: 'La carte est déjà armée.' }
+  record.blackout.state = 'armed'
+  emitDossierTo(record.playerId)
+  // The host role's state shows the card as armed. Nothing else changes for anyone.
+  updateState()
+  return { ok: true }
+}
+
+// Called when a round of a supported game opens. If a card is armed for a crew that is on a clock,
+// it fires: that crew loses seconds on this round (never more than half of it). Returns the
+// milliseconds cut. `onlyTeam` limits the hit to the crew whose turn it is.
+function applyBlackout(segment: SegmentId, roundIndex: number, durationMs: number, onlyTeam?: CrewId): number {
+  state.blackout = null
+  for (const record of moleRegistry.values()) {
+    if (record.blackout.state !== 'armed') continue
+    if (onlyTeam && record.hidIn !== onlyTeam) continue
+    const cutMs = Math.min(showConfig.moles.blackoutSeconds * 1000, Math.floor(durationMs / 2))
+    if (cutMs <= 0) continue
+    record.blackout = {
+      state: 'used',
+      evidence: `Le signal du crew a été coupé pendant ${showConfig.games[gameKeyForSegment(segment)].name}.`,
+    }
+    state.blackout = { team: record.hidIn, seconds: cutMs / 1000, segment, roundIndex }
+    emitDossierTo(record.playerId)
+    return cutMs
+  }
+  return 0
+}
+
+// Milliseconds a crew lost on the round that is running, or 0.
+function blackoutCutMs(team: CrewId | null, segment: SegmentId, roundIndex: number): number {
+  const hit = state.blackout
+  if (!hit || !team || hit.team !== team || hit.segment !== segment || hit.roundIndex !== roundIndex) return 0
+  return Math.round(hit.seconds * 1000)
+}
+
+function revealMole(team: CrewId) {
+  const record = [...moleRegistry.values()].find((candidate) => candidate.hidIn === team)
+  if (!record) return
+  const player = state.players.find((candidate) => candidate.id === record.playerId)
+  if (!player) return
+  const settlement = settleMole(record, showConfig.moles.contractPoints, showConfig.moles.bonusPoints)
+  const reveal: MoleReveal = {
+    playerId: player.id,
+    nickname: player.nickname,
+    avatar: player.avatar,
+    hidIn: record.hidIn,
+    realCrew: record.realCrew,
+    contracts: record.jobs.map((job) => ({ title: job.title, done: job.done })),
+    blackoutUsed: record.blackout.state === 'used',
+    moved: settlement.moved,
+    bonus: settlement.bonus,
+  }
+  state.finale.moleReveals = [...state.finale.moleReveals, reveal]
+}
+
+// The money moves here and nowhere else.
+function settleMoles() {
+  const settlements = [...moleRegistry.values()].map((record) =>
+    settleMole(record, showConfig.moles.contractPoints, showConfig.moles.bonusPoints))
+  for (const settlement of settlements) {
+    if (settlement.moved <= 0) continue
+    addCrewPoints(settlement.hidIn, -settlement.moved, settlement.playerId, { attribute: false })
+    addCrewPoints(settlement.realCrew, settlement.moved, null, { attribute: false })
+  }
+  state.finale.bill = billFor(settlements)
+}
+
+// ---------------------------------------------------------------------------------------------
 // Night in numbers. The collector is fed by the events the server already handles and stays on the
 // server until the finale step that shows it.
 // ---------------------------------------------------------------------------------------------
@@ -4188,6 +4421,7 @@ let finaleTiles: NightTile[] = []
 let finaleTileTimer: ReturnType<typeof setInterval> | undefined
 
 function resetNightStats() {
+  clearMoles()
   darkBaseline = null
   nightStats = createNightStats()
   finaleTiles = []
@@ -4228,10 +4462,12 @@ function recordBuzzTime(playerId: string, ms: number) {
 }
 
 function recordWrongBuzz(playerId: string) {
+  feedMoleJobs('false-start', playerId)
   nightStats.wrongBuzzes.set(playerId, (nightStats.wrongBuzzes.get(playerId) ?? 0) + 1)
 }
 
 function recordDyeCaught(playerId: string | null) {
+  feedMoleJobs('booby-bag', playerId)
   if (playerId) nightStats.dyeCaught.set(playerId, (nightStats.dyeCaught.get(playerId) ?? 0) + 1)
 }
 
@@ -4619,6 +4855,7 @@ function hostState(includeHostSecrets: boolean): RoomState {
     serverNow: Date.now(),
     // Only the host console sees real crew totals and every night tile while the ledger is dark.
     players: playersFor(includeHostSecrets),
+    moles: { ...state.moles, detail: includeHostSecrets ? moleHostDetail() : null },
     finale: {
       ...state.finale,
       numbers: includeHostSecrets && state.finale.status !== 'idle' ? [...finaleTiles] : [...state.finale.numbers],
@@ -4658,6 +4895,7 @@ function publicState(): RoomState {
     ...state,
     serverNow: Date.now(),
     players: playersFor(false),
+    moles: { ...state.moles, detail: null },
     finale: { ...state.finale, numbers: [...state.finale.numbers] },
     buzzer: {
       ...state.buzzer,
