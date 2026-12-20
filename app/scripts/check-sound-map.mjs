@@ -269,4 +269,16 @@ check('moles: a Blackout hit cues the signal once; a mole reveal cues unmask; th
   assert.deepEqual(cuesForChange(bill, paid), ['cash', 'thud'].sort((a, b) => ['cash', 'thud'].indexOf(a) - ['cash', 'thud'].indexOf(b)))
 })
 
+check('steps: a vote opening plays the stinger, sealing plays the vault, nothing else does', () => {
+  const evidence = next(base(), (s) => { s.step = { kind: 'vote', phase: 'evidence', evidence: { pink: [], cyan: [] }, startedAt: null, durationMs: 30000, voted: { pink: { count: 0, of: 4 }, cyan: { count: 0, of: 4 } } } })
+  const open = next(evidence, (s) => { s.step.phase = 'vote'; s.step.startedAt = 5000 })
+  assert.deepEqual(cuesForChange(evidence, open), ['sting'])
+  const counted = next(open, (s) => { s.step.voted.pink.count = 2 })
+  assert.deepEqual(cuesForChange(open, counted), [], 'a ballot is silent')
+  const sealed = next(counted, (s) => { s.step.phase = 'sealed' })
+  assert.deepEqual(cuesForChange(counted, sealed), ['vault'])
+  const done = next(sealed, (s) => { s.step = null })
+  assert.deepEqual(cuesForChange(sealed, done), [])
+})
+
 console.log(`PASS: sound mapping (${passed} checks)`)

@@ -548,6 +548,11 @@ export type MolesSettings = {
   bonusPoints: number
   blackoutSeconds: number
   accusationBefore: SegmentId
+  voteAfter: SegmentId[]
+  voteSeconds: number
+  accusationPoints: number
+  missionPoints: number
+  missionGoal: number
 }
 
 export type PublicShowSettings = {
@@ -609,7 +614,7 @@ export type ShowFlowState = {
 // Every step the final verdict can have, in order. A finale runs the ones that are switched on
 // (see `steps` in the state). Adding a step: add its id here, a handler in the server, a screen on
 // the TV and a label on the host console.
-export const FINALE_STEPS = ['ready', 'numbers', 'molePink', 'moleCyan', 'bill', 'take', 'winner'] as const
+export const FINALE_STEPS = ['ready', 'numbers', 'accusePink', 'molePink', 'accuseCyan', 'moleCyan', 'bill', 'take', 'winner'] as const
 export type FinaleStep = (typeof FINALE_STEPS)[number]
 
 // How the take count-up runs: both crews climb at the same speed and the smaller one stops first.
@@ -641,15 +646,30 @@ export type MoleReveal = {
   // Points the mole moved from the crew they hid in to their real crew (bonus included).
   moved: number
   bonus: boolean
+  verdict: AccusationVerdict
+  title: 'ghost' | 'burned'
+  // How many crewmates named the mole at each suspicion vote, in order.
+  votes: number[]
+  mission: { text: string; goal: number; progress: number; done: boolean; points: number } | null
+}
+
+export type AccusationVerdict = 'right' | 'wrong' | 'none'
+
+// Beat one of a reveal: who a crew accused. Shown before the truth.
+export type AccusationReveal = {
+  team: CrewId
+  accused: { playerId: string; nickname: string; avatar: AvatarId } | null
 }
 
 // For each crew: what its mole cost it and what its own agent brought back from the rival crew.
-export type MoleBill = Record<CrewId, { cost: number; brought: number }>
+// Signed lines per crew; a line with nothing is zero and the screen leaves it out.
+export type MoleBill = Record<CrewId, { contracts: number; accusation: number; mission: number; net: number }>
 
 export type FinaleState = {
   status: 'idle' | FinaleStep
   steps: FinaleStep[]
   moleReveals: MoleReveal[]
+  accusations: AccusationReveal[]
   bill: MoleBill | null
   winnerTeam: CrewId | 'tie' | null
   // Tiles shown so far. The host console gets every tile as soon as the finale starts.
@@ -671,13 +691,34 @@ export type MoleJobView = {
   goal: number
   progress: number
   done: boolean
+  locked?: boolean
 }
 
-export type BlackoutCard = 'ready' | 'armed' | 'used'
+export type BlackoutCard = 'ready' | 'armed' | 'used' | 'locked'
+
+export type DossierCover = 'burned' | 'holds' | 'wrongly-accused' | 'clear'
+
+// Which kind of between-games step is due or on, and where it stands.
+export type StepKind = 'vote' | 'accusation'
+export type StepPhase = 'due' | 'evidence' | 'vote' | 'sealed'
+export type StepState = {
+  kind: StepKind
+  phase: StepPhase
+  // True evidence sentences per crew. Null until the step shows them.
+  evidence: Record<CrewId, string[]> | null
+  startedAt: number | null
+  durationMs: number
+  // Counts only: players of each crew who sealed a ballot, out of the connected ones.
+  voted: Record<CrewId, { count: number; of: number }>
+}
+
+// What a player's phone knows about its own ballot.
+export type BallotState = { kind: StepKind; sealed: boolean }
+export type BallotResult = { ok: true } | { ok: false; error: string }
 
 // What one player's phone gets about their own role. Loyal players and moles get the same event.
 export type Dossier =
-  | { role: 'loyal'; crew: CrewId }
+  | { role: 'loyal'; crew: CrewId; cover?: DossierCover; mission?: MoleJobView | null; missionPoints?: number }
   | {
       role: 'mole'
       crew: CrewId
@@ -687,6 +728,10 @@ export type Dossier =
       contractPoints: number
       bonusPoints: number
       blackoutSeconds: number
+      cover?: DossierCover
+      locked?: boolean
+      mission?: MoleJobView | null
+      missionPoints?: number
     }
 
 export type MoleHostEntry = {
@@ -697,6 +742,17 @@ export type MoleHostEntry = {
   jobs: Array<MoleJobView & { evidence: string | null }>
   blackout: BlackoutCard
   blackoutEvidence: string | null
+  cover: DossierCover | null
+  locked: boolean
+  votesReceived: number[]
+  mission: MoleJobView | null
+}
+
+// Host role only: the ballots, the accusations and the missions.
+export type MoleReport = {
+  rounds: Array<{ kind: StepKind; ballots: Array<{ from: string; to: string }> }>
+  accusations: Record<CrewId, { accused: string | null; verdict: AccusationVerdict }> | null
+  missions: Array<{ owner: string; text: string; progress: number; goal: number; done: boolean }>
 }
 
 // `inPlay` and `reason` are public. `detail` exists only in the host role's state.
@@ -704,6 +760,7 @@ export type MolesState = {
   inPlay: boolean
   reason: string | null
   detail: MoleHostEntry[] | null
+  report: MoleReport | null
 }
 
 // The one mole fact the TV learns early: a crew lost seconds on this round.
@@ -745,6 +802,7 @@ export type RoomState = {
   viceFm: ViceFmState
   finale: FinaleState
   moles: MolesState
+  step: StepState | null
   blackout: BlackoutHit | null
   ledger: LedgerState
   sound: LiveSoundState
@@ -806,6 +864,7 @@ export type JoinResult =
       currentBuyInBet: number | null
       currentViceFmAnswer: CurrentViceFmAnswer | null
       currentDossier: Dossier | null
+      currentBallot: BallotState | null
       state: RoomState
     }
   | { ok: false; error: string }

@@ -93,6 +93,15 @@ export type MolesConfig = {
   blackoutSeconds: number
   // The final accusation (a later build) happens before this game. Contracts are drawn from the games before it.
   accusationBefore: SegmentId
+  // Games after which the crews hold a silent suspicion vote.
+  voteAfter: SegmentId[]
+  voteSeconds: number
+  // Moved between the crews by a right or a wrong accusation.
+  accusationPoints: number
+  // Moved back when a Burned Agent or Prove Yourself mission is done.
+  missionPoints: number
+  // Correct answers in Vice FM that complete a mission.
+  missionGoal: number
 }
 
 export type LabelsConfig = {
@@ -367,6 +376,11 @@ export const defaultShowConfig: ShowConfig = {
     bonusPoints: 500,
     blackoutSeconds: 5,
     accusationBefore: 'fm',
+    voteAfter: ['street', 'focus'],
+    voteSeconds: 30,
+    accusationPoints: 1000,
+    missionPoints: 500,
+    missionGoal: 2,
   },
   sound: {
     enabled: true,
@@ -909,6 +923,30 @@ export function validateShowConfig(value: unknown): string[] {
     } else if (moles.enabled === true && Array.isArray(value.sequence) && !value.sequence.includes(moles.accusationBefore)) {
       errors.push('moles.accusationBefore doit être un jeu de l’ordre de la soirée quand les taupes sont actives.')
     }
+    validateInteger(moles.voteSeconds, 'moles.voteSeconds', 10, 120, errors)
+    validateInteger(moles.accusationPoints, 'moles.accusationPoints', 0, 5000, errors)
+    validateInteger(moles.missionPoints, 'moles.missionPoints', 0, typeof moles.accusationPoints === 'number' ? moles.accusationPoints : 5000, errors)
+    validateInteger(moles.missionGoal, 'moles.missionGoal', 1, 5, errors)
+    if (!Array.isArray(moles.voteAfter)) {
+      errors.push('moles.voteAfter doit être une liste de jeux.')
+    } else {
+      const seen = new Set<unknown>()
+      for (const game of moles.voteAfter) {
+        if (typeof game !== 'string' || !SEGMENT_IDS.includes(game as SegmentId)) {
+          errors.push('moles.voteAfter ne peut contenir que des jeux de la soirée.')
+          break
+        }
+        if (seen.has(game)) { errors.push('moles.voteAfter ne peut pas contenir deux fois le même jeu.'); break }
+        seen.add(game)
+        if (game === 'quiz') { errors.push('Aucun vote ne peut suivre Vice Quiz.'); break }
+        if (moles.enabled === true && Array.isArray(value.sequence)) {
+          const at = value.sequence.indexOf(game)
+          const accusationAt = value.sequence.indexOf(moles.accusationBefore)
+          if (at < 0) { errors.push('moles.voteAfter doit contenir des jeux de l’ordre de la soirée.'); break }
+          if (accusationAt >= 0 && at >= accusationAt) { errors.push('Un vote doit suivre un jeu joué avant l’accusation.'); break }
+        }
+      }
+    }
   }
 
   const games = isRecord(value.games) ? value.games : null
@@ -1256,6 +1294,13 @@ function migrateShowConfig(value: unknown): unknown {
     contractPoints: typeof savedMoles.contractPoints === 'number' ? savedMoles.contractPoints : moleDefaults.contractPoints,
     bonusPoints: typeof savedMoles.bonusPoints === 'number' ? savedMoles.bonusPoints : moleDefaults.bonusPoints,
     blackoutSeconds: typeof savedMoles.blackoutSeconds === 'number' ? savedMoles.blackoutSeconds : moleDefaults.blackoutSeconds,
+    voteAfter: Array.isArray(savedMoles.voteAfter)
+      ? savedMoles.voteAfter
+      : (moleDefaults.voteAfter as SegmentId[]).filter((game) => !Array.isArray(migrated.sequence) || migrated.sequence.includes(game)),
+    voteSeconds: typeof savedMoles.voteSeconds === 'number' ? savedMoles.voteSeconds : moleDefaults.voteSeconds,
+    accusationPoints: typeof savedMoles.accusationPoints === 'number' ? savedMoles.accusationPoints : moleDefaults.accusationPoints,
+    missionPoints: typeof savedMoles.missionPoints === 'number' ? savedMoles.missionPoints : moleDefaults.missionPoints,
+    missionGoal: typeof savedMoles.missionGoal === 'number' ? savedMoles.missionGoal : moleDefaults.missionGoal,
     // An old show without Vice FM gets its last game, so the saved order stays valid.
     accusationBefore: typeof savedMoles.accusationBefore === 'string'
       ? savedMoles.accusationBefore

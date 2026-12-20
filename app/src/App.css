@@ -5898,3 +5898,40 @@ body {
 .moles-entry { display: grid; gap: 4px; margin-bottom: 10px; }
 .moles-entry ul { margin: 0; padding-left: 18px; }
 .test-dock-moles { margin: 0 0 6px; font-size: 0.8rem; opacity: 0.85; }
+
+/* ---- Moles, part 2: the step between games ---- */
+.step-screen { display: grid; align-content: center; justify-items: center; gap: 1.6vw; text-align: center; }
+.step-screen h1 { margin: 0; font-size: clamp(2.4rem, 4vw, 5rem); }
+.step-screen .eyebrow { font-size: clamp(1.2rem, 1.8vw, 2.2rem); }
+.step-note { margin: 0; font-size: clamp(1.3rem, 1.9vw, 2.4rem); color: #ffe7f0; }
+.step-crews { display: grid; grid-template-columns: 1fr 1fr; gap: 3vw; width: min(1700px, 100%); text-align: left; }
+.step-crew { display: grid; gap: 0.8vw; align-content: start; padding: 1.6vw; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 16px; background: rgba(8, 7, 14, 0.62); }
+.step-crew h2 { margin: 0; font-size: clamp(1.3rem, 1.9vw, 2.4rem); letter-spacing: 0.16em; }
+.step-pink h2 { color: #ff5fc7; }
+.step-cyan h2 { color: #3be8e0; }
+.step-crew ul { display: grid; gap: 0.7vw; margin: 0; padding-left: 1.4vw; font-size: clamp(1.3rem, 1.8vw, 2.3rem); font-weight: 700; line-height: 1.25; }
+.step-none { margin: 0; font-size: clamp(1.2rem, 1.6vw, 2rem); color: rgba(255, 255, 255, 0.7); }
+.step-voted { margin: 0; font-size: clamp(1.2rem, 1.6vw, 2rem); color: #ffb347; font-weight: 800; }
+.step-clock { display: grid; place-items: center; width: 8vw; height: 8vw; min-width: 90px; min-height: 90px; border-radius: 50%; background: conic-gradient(#ffb347 calc(var(--progress, 0) * 360deg), rgba(255, 255, 255, 0.14) 0); position: relative; }
+.step-clock::before { content: ''; position: absolute; inset: 0.7vw; border-radius: 50%; background: #120d1c; }
+.step-clock strong { position: relative; font-family: var(--vice-display, inherit); font-size: clamp(2.2rem, 3.6vw, 4.6rem); font-variant-numeric: tabular-nums; }
+.mole-title { margin: 0; font-family: var(--vice-display, inherit); font-size: clamp(1.6rem, 2.6vw, 3.4rem); letter-spacing: 0.1em; }
+.mole-title-ghost { color: #3be8e0; }
+.mole-title-burned { color: #ff4f6d; }
+.mole-nobody { font-size: clamp(2.4rem, 4vw, 5rem); }
+.bill-net { border-top: 1px solid rgba(255, 255, 255, 0.3); padding-top: 0.8vw; }
+/* Phone ballot: one card, one size. */
+.ballot-card { display: grid; gap: 12px; width: min(100%, 380px); margin: 0 auto; padding: 18px; border-radius: 18px; }
+.ballot-card h1 { margin: 0; font-size: 1.6rem; }
+.ballot-list { display: grid; gap: 8px; min-height: 270px; align-content: start; }
+.ballot-choice { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 14px; border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 12px; background: rgba(255, 255, 255, 0.06); color: #fff; font: inherit; font-weight: 800; text-align: left; }
+.ballot-choice.is-picked { border-color: #ffb347; background: rgba(255, 179, 71, 0.22); }
+.ballot-message { margin: 0; min-height: 1.2em; color: #ff8a8a; font-size: 0.85rem; }
+.ballot-seal { width: 100%; }
+.dossier-cover { font-weight: 800; color: #ffb347; }
+.dossier-mission { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid rgba(255, 179, 71, 0.6); border-radius: 10px; }
+.dossier-mission.is-done { border-color: rgba(59, 232, 224, 0.7); }
+.test-step-jumps { display: flex; gap: 6px; margin-bottom: 6px; }
+.test-step-jumps button { flex: 1; min-height: 32px; font: inherit; font-size: 0.8rem; }
+.step-panel { border: 2px solid #ffb347; }
+.step-buttons { display: grid; gap: 8px; }

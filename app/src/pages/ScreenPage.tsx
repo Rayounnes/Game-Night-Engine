@@ -86,10 +86,14 @@ export function ScreenPage() {
           <BuyInBettingScreen key="buyin-betting" state={state} />
         ) : state.buyIn.status === 'sealed' ? (
           <BuyInSealedScreen key="buyin-sealed" state={state} />
+        ) : state.step && state.step.phase !== 'due' ? (
+          <StepScreen key={`step-${state.step.kind}-${state.step.phase === 'sealed' ? 'sealed' : 'open'}`} state={state} />
         ) : state.finale.status === 'ready' ? (
           <FinaleReadyScreen key="finale-ready" state={state} />
         ) : state.finale.status === 'numbers' ? (
           <FinaleNumbersScreen key="finale-numbers" state={state} />
+        ) : state.finale.status === 'accusePink' || state.finale.status === 'accuseCyan' ? (
+          <FinaleAccuseScreen key={`finale-${state.finale.status}`} state={state} />
         ) : state.finale.status === 'molePink' || state.finale.status === 'moleCyan' ? (
           <FinaleMoleScreen key={`finale-${state.finale.status}`} state={state} />
         ) : state.finale.status === 'bill' ? (
@@ -1292,11 +1296,11 @@ function FinaleTakeScreen({ state }: { state: RoomState }) {
   )
 }
 
-// One mole, one card, the facts.
-function FinaleMoleScreen({ state }: { state: RoomState }) {
-  const reveal = state.finale.moleReveals.at(-1)
+// Beat one of a crew's reveal: who it accused. The truth comes on the next step.
+function FinaleAccuseScreen({ state }: { state: RoomState }) {
+  const reveal = state.finale.accusations.at(-1)
   if (!reveal) return null
-  const crew = (team: 'pink' | 'cyan') => `${crewWord(state, true)} ${state.settings.teams[team].name}`
+  const crew = `${crewWord(state, true)} ${state.settings.teams[reveal.team].name}`
   return (
     <motion.section
       className="screen-content finale-mole-screen"
@@ -1304,7 +1308,47 @@ function FinaleMoleScreen({ state }: { state: RoomState }) {
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0 }}
     >
-      <p className="eyebrow">Une taupe se cachait chez {crew(reveal.hidIn)}</p>
+      <p className="eyebrow">{crew} a accusé</p>
+      {reveal.accused ? (
+        <div className="mole-reveal mole-accused">
+          <PlayerIdCard
+            avatar={reveal.accused.avatar}
+            crew={{ word: crewWord(state, true), name: state.settings.teams[reveal.team].name, team: reveal.team }}
+            date={state.settings.event.date}
+            nickname={reveal.accused.nickname}
+            playerId={reveal.accused.playerId}
+          />
+          <div className="mole-facts"><h1>{reveal.accused.nickname}</h1></div>
+        </div>
+      ) : (
+        <h1 className="mole-nobody">Personne n’a été arrêté.</h1>
+      )}
+    </motion.section>
+  )
+}
+
+const VERDICT_LINES = {
+  right: 'Bonne accusation.',
+  wrong: 'Mauvaise accusation.',
+  none: 'Pas d’arrestation.',
+} as const
+
+// Beat two: the verdict, then the mole's card with their real crew and their title, and the facts.
+function FinaleMoleScreen({ state }: { state: RoomState }) {
+  const reveal = state.finale.moleReveals.at(-1)
+  if (!reveal) return null
+  const crew = (team: 'pink' | 'cyan') => `${crewWord(state, true)} ${state.settings.teams[team].name}`
+  const accused = state.finale.accusations.find((candidate) => candidate.team === reveal.hidIn)?.accused
+  return (
+    <motion.section
+      className="screen-content finale-mole-screen"
+      initial={{ opacity: 0, scale: 0.96 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <p className="eyebrow">
+        {VERDICT_LINES[reveal.verdict]}{accused ? ` ${accused.nickname} ${reveal.verdict === 'right' ? 'était la taupe' : 'n’était pas la taupe'}.` : ''}
+      </p>
       <div className="mole-reveal">
         <PlayerIdCard
           avatar={reveal.avatar}
@@ -1314,7 +1358,8 @@ function FinaleMoleScreen({ state }: { state: RoomState }) {
           playerId={reveal.playerId}
         />
         <div className="mole-facts">
-          <h1>{reveal.nickname} travaillait pour {crew(reveal.realCrew)}</h1>
+          <p className={`mole-title mole-title-${reveal.title}`}>{reveal.title === 'ghost' ? 'GHOST OPERATIVE' : 'AGENT GRILLÉ'}</p>
+          <h1>{reveal.nickname} travaillait pour {crew(reveal.realCrew)}, sous couverture chez {crew(reveal.hidIn)}</h1>
           <ul>
             {reveal.contracts.map((contract) => (
               <li className={contract.done ? 'is-done' : 'is-missed'} key={contract.title}>
@@ -1324,10 +1369,16 @@ function FinaleMoleScreen({ state }: { state: RoomState }) {
             ))}
           </ul>
           <p>Blackout : {reveal.blackoutUsed ? 'utilisé' : 'pas utilisé'}</p>
+          {reveal.votes.length > 0 && (
+            <p>Nommé par {reveal.votes.map((count) => `${count}`).join(' puis ')} coéquipier{reveal.votes.some((count) => count > 1) ? 's' : ''} aux votes.</p>
+          )}
+          {reveal.mission && (
+            <p>Mission : {reveal.mission.done ? 'réussie' : `ratée (${reveal.mission.progress}/${reveal.mission.goal})`}.</p>
+          )}
           <p className="mole-moved">
             {reveal.moved > 0
               ? `${formatMoney(reveal.moved)} passent chez ${crew(reveal.realCrew)}${reveal.bonus ? ' (bonus compris)' : ''}`
-              : 'Rien n’a changé de main.'}
+              : 'Aucun contrat n’a changé de main.'}
           </p>
         </div>
       </div>
@@ -1335,10 +1386,15 @@ function FinaleMoleScreen({ state }: { state: RoomState }) {
   )
 }
 
-// What each crew's mole cost it and what its own agent brought back. These are not totals.
+// Signed lines per crew; a line with nothing is left out. These are not totals.
 function FinaleBillScreen({ state }: { state: RoomState }) {
   const bill = state.finale.bill
   if (!bill) return null
+  const lines: Array<['contracts' | 'accusation' | 'mission', string]> = [
+    ['contracts', 'Contrats'],
+    ['accusation', 'Accusation'],
+    ['mission', 'Mission'],
+  ]
   return (
     <motion.section
       className="screen-content finale-bill-screen"
@@ -1351,11 +1407,68 @@ function FinaleBillScreen({ state }: { state: RoomState }) {
         {(['pink', 'cyan'] as const).map((team) => (
           <div className={`bill-crew bill-${team}`} key={team}>
             <h2>{crewWord(state, true)} {state.settings.teams[team].name}</h2>
-            <p>Sa taupe lui a coûté <b>{formatMoney(-bill[team].cost)}</b></p>
-            <p>Son agent a rapporté <b>{formatMoney(bill[team].brought, { sign: true })}</b></p>
+            {lines.filter(([key]) => bill[team][key] !== 0).map(([key, label]) => (
+              <p key={key}>{label} <b>{formatMoney(bill[team][key], { sign: true })}</b></p>
+            ))}
+            <p className="bill-net">Net <b>{bill[team].net === 0 ? '$0' : formatMoney(bill[team].net, { sign: true })}</b></p>
           </div>
         ))}
       </div>
+    </motion.section>
+  )
+}
+
+// A suspicion vote or the final accusation: evidence, then the vote, then sealed. Counts only.
+function StepScreen({ state }: { state: RoomState }) {
+  const step = state.step
+  const running = step?.phase === 'vote'
+  const remainingMs = useCountdown(step?.startedAt ?? null, step?.durationMs ?? 0, running, state.serverNow)
+  if (!step || step.phase === 'due') return null
+  const accusation = step.kind === 'accusation'
+  const { accusationPoints } = state.settings.moles
+  const seconds = Math.ceil(remainingMs / 1000)
+  const progress = step.durationMs ? remainingMs / step.durationMs : 0
+  return (
+    <motion.section
+      className="screen-content step-screen"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <p className="eyebrow">{accusation ? 'Accusation finale' : 'Vote de suspicion'}</p>
+      {step.phase === 'sealed' ? (
+        <>
+          <h1>{accusation ? 'Les accusations sont scellées.' : 'Les votes sont scellés.'}</h1>
+          <p className="step-note">{accusation ? 'Le verdict viendra à la fin de la soirée.' : 'Rien ne sera dit avant la fin.'}</p>
+        </>
+      ) : (
+        <>
+          <h1>{accusation ? 'Qui est la taupe de ton crew ?' : 'Qui se comporte bizarrement ?'}</h1>
+          {accusation && (
+            <p className="step-note">
+              Bonne accusation : {formatMoney(accusationPoints)} pour ton crew. Mauvaise : {formatMoney(accusationPoints)} pour l’autre.
+            </p>
+          )}
+          <div className="step-crews">
+            {(['pink', 'cyan'] as const).map((team) => (
+              <div className={`step-crew step-${team}`} key={team}>
+                <h2>{crewWord(state, true)} {state.settings.teams[team].name}</h2>
+                {(step.evidence?.[team] ?? []).length > 0 ? (
+                  <ul>{step.evidence![team].map((line) => <li key={line}>{line}</li>)}</ul>
+                ) : (
+                  <p className="step-none">Aucune preuve pour l’instant.</p>
+                )}
+                {step.phase === 'vote' && <p className="step-voted">{step.voted[team].count} / {step.voted[team].of} ont voté</p>}
+              </div>
+            ))}
+          </div>
+          {step.phase === 'vote' && (
+            <div className="step-clock" style={{ '--progress': progress } as CSSProperties}>
+              <strong>{seconds}</strong>
+            </div>
+          )}
+        </>
+      )}
     </motion.section>
   )
 }

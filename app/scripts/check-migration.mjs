@@ -166,7 +166,7 @@ assert(probe('load', noFm).title === defaultShowConfig.event.title, 'a saved sho
 console.log('✓ saved files without ending settings load with the defaults')
 
 // (b7) Saved files without the moles settings get the defaults, field by field.
-const expectedMoles = { enabled: true, contractPoints: 500, bonusPoints: 500, blackoutSeconds: 5, accusationBefore: 'fm' }
+const expectedMoles = { enabled: true, contractPoints: 500, bonusPoints: 500, blackoutSeconds: 5, voteAfter: ['street', 'focus'], voteSeconds: 30, accusationPoints: 1000, missionPoints: 500, missionGoal: 2, accusationBefore: 'fm' }
 const withoutMoles = structuredClone(defaultShowConfig)
 delete withoutMoles.moles
 const molesLoaded = probe('load', withoutMoles)

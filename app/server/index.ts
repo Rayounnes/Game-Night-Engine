@@ -11,7 +11,15 @@ import {
   type BarChoice,
   type BarVoteResult,
   type BuyInBetResult,
+  type AccusationReveal,
+  type AccusationVerdict,
   type ArmBlackoutResult,
+  type BallotResult,
+  type BallotState,
+  type DossierCover,
+  type MoleJobView,
+  type MoleReport,
+  type StepKind,
   type BuzzerBuzzResult,
   type CrewId,
   type Dossier,
@@ -45,14 +53,19 @@ import {
   type VicePriceGuessResult,
 } from '../src/types.ts'
 import {
-  billFor,
+  accusedOf,
+  computeBill,
+  dueStep,
   drawContracts,
   feedJobs,
   settleMole,
+  verdictFor,
   type GameNames,
   type JobKind,
   type MoleRecord,
+  type SecretJob,
 } from './moles.ts'
+import { formatMoney } from '../src/money.ts'
 import type { BarOuPasBarRoundDefinition } from './barOuPasBarRounds.ts'
 import type { EmojiGangClue } from './emojiGangTopics.ts'
 import type { FocusRoundDefinition } from './focusRounds.ts'
@@ -172,7 +185,8 @@ const state: RoomState = {
   theSwitch: createEmptyTheSwitchState(),
   viceFm: createEmptyViceFmState(),
   finale: createEmptyFinaleState(),
-  moles: { inPlay: false, reason: null, detail: null },
+  moles: { inPlay: false, reason: null, detail: null, report: null },
+  step: null,
   blackout: null,
   ledger: { dark: false },
   sound: { muted: !showConfig.sound.enabled, volume: showConfig.sound.volume },
@@ -589,6 +603,15 @@ hostIo.on('connection', (socket) => {
   socket.on('host:fm-scoreboard', showViceFmScoreboard)
   socket.on('host:fm-finish', finishViceFm)
   socket.on('host:finale-next', nextFinaleStep)
+  socket.on('host:step-start', startStep)
+  socket.on('host:step-open-vote', openStepVote)
+  socket.on('host:step-close', sealStep)
+  socket.on('host:step-continue', finishStep)
+  socket.on('host:step-skip', skipStep)
+  socket.on('host:test-step', (kind: unknown) => {
+    if (!isTrustedTestSocket(socket) || (kind !== 'vote' && kind !== 'accusation')) return
+    startTestStep(kind)
+  })
 })
 
 function registerPlayerSocket(io: Server) {
@@ -640,6 +663,7 @@ function registerPlayerSocket(io: Server) {
         attachPlayerSocket(joinedPlayerId, socket.id)
         updateState()
         socket.emit('player:dossier', dossierFor(joinedPlayerId))
+        socket.emit('player:ballot', ballotStateFor(joinedPlayerId))
         acknowledge({
           ok: true,
           playerId: joinedPlayerId,
@@ -655,6 +679,7 @@ function registerPlayerSocket(io: Server) {
           currentBuyInBet: getCurrentBuyInBet(joinedPlayerId),
           currentViceFmAnswer: getCurrentViceFmAnswer(joinedPlayerId),
           currentDossier: dossierFor(joinedPlayerId),
+          currentBallot: ballotStateFor(joinedPlayerId),
           state: publicState(),
         })
       },
@@ -761,6 +786,14 @@ function registerPlayerSocket(io: Server) {
       (answer: unknown, acknowledge: (result: ViceFmAnswerResult) => void) => {
         if (typeof acknowledge !== 'function') return
         acknowledge(recordViceFmAnswer(joinedPlayerId, answer))
+      },
+    )
+
+    socket.on(
+      'player:ballot-cast',
+      (target: unknown, acknowledge: (result: BallotResult) => void) => {
+        if (typeof acknowledge !== 'function') return
+        acknowledge(castBallot(joinedPlayerId, target))
       },
     )
 
@@ -1477,6 +1510,7 @@ function capEmojiTopics(topics: ShowConfig['games']['emoji']['topics']): ShowCon
 function canStartSegment(segmentId: SegmentId): boolean {
   return state.buzzer.status === 'idle' &&
     state.buyIn.status !== 'payout' &&
+    state.step === null &&
     !state.showFlow.finished &&
     state.showFlow.currentSegment === segmentId
 }
@@ -1502,6 +1536,13 @@ function advanceShowFlow(completedSegment: SegmentId) {
   if (completedSegment === buyInTarget) settleBuyIn()
   const nextIndex = state.showFlow.currentIndex + 1
   const nextSegment = showConfig.sequence[nextIndex]
+  // A suspicion vote or the final accusation may be due in this gap. The Buy-In payout, if any, shows first.
+  const dueKind = dueStep(completedSegment, nextSegment, {
+    sequence: showConfig.sequence,
+    accusationBefore: showConfig.moles.accusationBefore,
+    voteAfter: showConfig.moles.voteAfter,
+  }, state.moles.inPlay)
+  state.step = dueKind ? dossierStepFor(dueKind) : null
   if (!nextSegment) {
     // The last segment is done: the show moves on to the final verdict.
     state.showFlow = { ...state.showFlow, finished: true }
@@ -3929,7 +3970,9 @@ function createFinaleState(status: 'idle' | FinaleStep, winnerTeam: RoomState['f
     const included: Record<FinaleStep, boolean> = {
       ready: true,
       numbers: finaleTiles.length > 0,
+      accusePink: hidesMole('pink'),
       molePink: hidesMole('pink'),
+      accuseCyan: hidesMole('cyan'),
       moleCyan: hidesMole('cyan'),
       bill: withMoles,
       take: hasDarkLedger,
@@ -3937,7 +3980,7 @@ function createFinaleState(status: 'idle' | FinaleStep, winnerTeam: RoomState['f
     }
     steps = FINALE_STEPS.filter((step) => included[step])
   }
-  return { status, steps, moleReveals: [], bill: null, winnerTeam, numbers: [], takeStartedAt: null }
+  return { status, steps, moleReveals: [], accusations: [], bill: null, winnerTeam, numbers: [], takeStartedAt: null }
 }
 
 function createEmptyFinaleState(): RoomState['finale'] {
@@ -3960,7 +4003,9 @@ const finaleStepHandlers: Record<FinaleStep, () => void> = {
       updateState()
     }, NUMBERS_TILE_BEAT_MS)
   },
+  accusePink: () => revealAccusation('pink'),
   molePink: () => revealMole('pink'),
+  accuseCyan: () => revealAccusation('cyan'),
   moleCyan: () => revealMole('cyan'),
   bill: () => settleMoles(),
   take: () => {
@@ -4113,6 +4158,7 @@ function revealViceFm() {
       Math.round(showConfig.games.fm.scoring.speedBonus * remainingRatio)
     ) * round.multiplier
     creditPlayer(player, points)
+    feedMoleJobs('getaway-answer', player.id)
     return { playerId: player.id, points }
   })
 
@@ -4223,14 +4269,17 @@ function moleGameNames(): GameNames {
 
 function clearMoles() {
   moleRegistry.clear()
-  state.moles = { inPlay: false, reason: null, detail: null }
+  resetSteps()
+  state.moles = { inPlay: false, reason: null, detail: null, report: null }
   state.blackout = null
   emitDossiers()
+  emitBallots()
 }
 
 // One mole per crew, dealt when crews are formed. A player who joins later is loyal.
 function dealMoles() {
   moleRegistry.clear()
+  resetSteps()
   state.blackout = null
   const settings = showConfig.moles
   const crews: Record<CrewId, Player[]> = {
@@ -4249,28 +4298,42 @@ function dealMoles() {
         realCrew: team === 'pink' ? 'cyan' : 'pink',
         jobs: drawContracts(mole.id, showConfig.sequence, settings.accusationBefore, moleGameNames(), randomInt),
         blackout: { state: 'ready', evidence: null },
+        locked: false,
       })
     }
   }
-  state.moles = { inPlay: moleRegistry.size > 0, reason, detail: null }
+  state.moles = { inPlay: moleRegistry.size > 0, reason, detail: null, report: null }
   emitDossiers()
+  emitBallots()
 }
 
 function dossierFor(playerId: string | undefined): Dossier | null {
   const player = playerId ? state.players.find((candidate) => candidate.id === playerId) : undefined
   if (!player?.team || !state.moles.inPlay) return null
   const record = moleRegistry.get(player.id)
-  if (!record) return { role: 'loyal', crew: player.team }
+  const cover = coverOf.get(player.id)
+  const mission = missionJobs.find((job) => job.ownerId === player.id)
+  // Before the accusation is sealed a loyal dossier is a role and a crew, nothing else.
+  const afterAccusation = cover
+    ? { cover, mission: mission ? jobView(mission) : null, missionPoints: showConfig.moles.missionPoints }
+    : {}
+  if (!record) return { role: 'loyal', crew: player.team, ...afterAccusation }
   return {
     role: 'mole',
     crew: record.hidIn,
     realCrew: record.realCrew,
-    jobs: record.jobs.map(({ id, title, text, goal, progress, done }) => ({ id, title, text, goal, progress, done })),
-    blackout: record.blackout.state,
+    jobs: record.jobs.map(jobView),
+    blackout: record.locked && record.blackout.state !== 'used' ? 'locked' : record.blackout.state,
     contractPoints: showConfig.moles.contractPoints,
     bonusPoints: showConfig.moles.bonusPoints,
     blackoutSeconds: showConfig.moles.blackoutSeconds,
+    ...afterAccusation,
+    ...(cover ? { locked: record.locked } : {}),
   }
+}
+
+function jobView({ id, title, text, goal, progress, done, locked }: SecretJob): MoleJobView {
+  return { id, title, text, goal, progress, done, locked }
 }
 
 function emitDossierTo(playerId: string) {
@@ -4288,14 +4351,16 @@ function moleHostDetail(): MoleHostEntry[] | null {
   if (!state.moles.inPlay) return null
   const nickname = (id: string) => state.players.find((player) => player.id === id)?.nickname ?? '?'
   return [...moleRegistry.values()].map((record) => ({
+    cover: coverOf.get(record.playerId) ?? null,
+    locked: record.locked,
+    votesReceived: stepRounds.filter((round) => round.kind === 'vote').map((round) => round.ballots.filter((ballot) => ballot.to === record.playerId).length),
+    mission: (() => { const job = missionJobs.find((candidate) => candidate.ownerId === record.playerId); return job ? jobView(job) : null })(),
     playerId: record.playerId,
     nickname: nickname(record.playerId),
     hidIn: record.hidIn,
     realCrew: record.realCrew,
-    jobs: record.jobs.map(({ id, title, text, goal, progress, done, evidence }) => ({
-      id, title, text, goal, progress, done, evidence,
-    })),
-    blackout: record.blackout.state,
+    jobs: record.jobs.map((job) => ({ ...jobView(job), evidence: job.evidence })),
+    blackout: record.locked && record.blackout.state !== 'used' ? 'locked' : record.blackout.state,
     blackoutEvidence: record.blackout.evidence,
   }))
 }
@@ -4304,14 +4369,15 @@ function moleHostDetail(): MoleHostEntry[] | null {
 function feedMoleJobs(kind: JobKind, playerId: string | null | undefined, amount = 1) {
   if (!playerId) return
   const record = moleRegistry.get(playerId)
-  if (!record) return
-  feedJobs(record.jobs, kind, playerId, amount)
-  emitDossierTo(playerId)
+  if (record) feedJobs(record.jobs, kind, playerId, amount)
+  feedJobs(missionJobs, kind, playerId, amount)
+  if (record || missionJobs.some((job) => job.ownerId === playerId)) emitDossierTo(playerId)
 }
 
 function armBlackout(playerId: string | undefined): ArmBlackoutResult {
   const record = playerId ? moleRegistry.get(playerId) : undefined
   if (!record || !state.moles.inPlay) return { ok: false, error: MOLE_REFUSAL }
+  if (record.locked && record.blackout.state !== 'used') return { ok: false, error: 'Ta couverture est grillée : la carte est verrouillée.' }
   if (record.blackout.state === 'used') return { ok: false, error: 'La carte est déjà utilisée.' }
   if (record.blackout.state === 'armed') return { ok: false, error: 'La carte est déjà armée.' }
   record.blackout.state = 'armed'
@@ -4327,12 +4393,13 @@ function armBlackout(playerId: string | undefined): ArmBlackoutResult {
 function applyBlackout(segment: SegmentId, roundIndex: number, durationMs: number, onlyTeam?: CrewId): number {
   state.blackout = null
   for (const record of moleRegistry.values()) {
-    if (record.blackout.state !== 'armed') continue
+    if (record.blackout.state !== 'armed' || record.locked) continue
     if (onlyTeam && record.hidIn !== onlyTeam) continue
     const cutMs = Math.min(showConfig.moles.blackoutSeconds * 1000, Math.floor(durationMs / 2))
     if (cutMs <= 0) continue
     record.blackout = {
       state: 'used',
+      usedAt: Date.now(),
       evidence: `Le signal du crew a été coupé pendant ${showConfig.games[gameKeyForSegment(segment)].name}.`,
     }
     state.blackout = { team: record.hidIn, seconds: cutMs / 1000, segment, roundIndex }
@@ -4355,6 +4422,8 @@ function revealMole(team: CrewId) {
   const player = state.players.find((candidate) => candidate.id === record.playerId)
   if (!player) return
   const settlement = settleMole(record, showConfig.moles.contractPoints, showConfig.moles.bonusPoints)
+  const verdict: AccusationVerdict = accusationOutcomes?.[record.hidIn].verdict ?? 'none'
+  const mission = missionJobs.find((job) => job.ownerId === record.playerId)
   const reveal: MoleReveal = {
     playerId: player.id,
     nickname: player.nickname,
@@ -4365,20 +4434,308 @@ function revealMole(team: CrewId) {
     blackoutUsed: record.blackout.state === 'used',
     moved: settlement.moved,
     bonus: settlement.bonus,
+    verdict,
+    title: verdict === 'right' ? 'burned' : 'ghost',
+    votes: stepRounds.filter((round) => round.kind === 'vote').map((round) => round.ballots.filter((ballot) => ballot.to === record.playerId).length),
+    mission: mission
+      ? { text: mission.text, goal: mission.goal, progress: mission.progress, done: mission.done, points: showConfig.moles.missionPoints }
+      : null,
   }
   state.finale.moleReveals = [...state.finale.moleReveals, reveal]
+}
+
+// Beat one of a crew's reveal: who it accused, or that nobody was arrested.
+function revealAccusation(team: CrewId) {
+  const accusedId = accusationOutcomes?.[team].accused ?? null
+  const accused = accusedId ? state.players.find((player) => player.id === accusedId) : undefined
+  const reveal: AccusationReveal = {
+    team,
+    accused: accused ? { playerId: accused.id, nickname: accused.nickname, avatar: accused.avatar } : null,
+  }
+  state.finale.accusations = [...state.finale.accusations, reveal]
 }
 
 // The money moves here and nowhere else.
 function settleMoles() {
   const settlements = [...moleRegistry.values()].map((record) =>
     settleMole(record, showConfig.moles.contractPoints, showConfig.moles.bonusPoints))
-  for (const settlement of settlements) {
-    if (settlement.moved <= 0) continue
-    addCrewPoints(settlement.hidIn, -settlement.moved, settlement.playerId, { attribute: false })
-    addCrewPoints(settlement.realCrew, settlement.moved, null, { attribute: false })
+  const verdicts: Record<CrewId, AccusationVerdict> = {
+    pink: accusationOutcomes?.pink.verdict ?? 'none',
+    cyan: accusationOutcomes?.cyan.verdict ?? 'none',
   }
-  state.finale.bill = billFor(settlements)
+  // The mission of a crew's accusation belongs to the player it concerns: the caught mole, or the loyal one accused wrongly.
+  const missionDone = { pink: false, cyan: false } as Record<CrewId, boolean>
+  for (const team of ['pink', 'cyan'] as const) {
+    const outcome = accusationOutcomes?.[team]
+    const job = missionJobs.find((candidate) => candidate.ownerId === outcome?.accused)
+    missionDone[team] = Boolean(job?.done) && outcome?.verdict !== 'none'
+  }
+  const bill = computeBill(settlements, verdicts, missionDone, showConfig.moles.accusationPoints, showConfig.moles.missionPoints)
+  for (const team of ['pink', 'cyan'] as const) {
+    if (bill[team].net !== 0) addCrewPoints(team, bill[team].net, null, { attribute: false })
+  }
+  state.finale.bill = bill
+}
+
+// ---------------------------------------------------------------------------------------------
+// Between-games steps: the suspicion votes and the final accusation. One field in the state says
+// which step is due or on. Ballots, the accused, verdicts, covers, locks and missions stay in the
+// variables below; the TV and the phones only ever get counts until the finale shows the rest.
+// ---------------------------------------------------------------------------------------------
+
+type StepRound = { kind: StepKind; ballots: Array<{ from: string; to: string }> }
+type AccusationOutcome = { accused: string | null; verdict: AccusationVerdict }
+
+const stepBallots = new Map<string, string>()
+let stepRounds: StepRound[] = []
+let accusationOutcomes: Record<CrewId, AccusationOutcome> | null = null
+const coverOf = new Map<string, DossierCover>()
+let missionJobs: SecretJob[] = []
+let stepTimer: ReturnType<typeof setTimeout> | undefined
+const BALLOT_REFUSAL = 'Vote impossible pour le moment.'
+
+function resetSteps() {
+  if (stepTimer) clearTimeout(stepTimer)
+  stepTimer = undefined
+  stepBallots.clear()
+  stepRounds = []
+  accusationOutcomes = null
+  coverOf.clear()
+  missionJobs = []
+  state.step = null
+}
+
+function votedCounts(): NonNullable<RoomState['step']>['voted'] {
+  const count = (team: CrewId) => ({
+    count: state.players.filter((player) => player.team === team && stepBallots.has(player.id)).length,
+    of: state.players.filter((player) => player.team === team && player.connected).length,
+  })
+  return { pink: count('pink'), cyan: count('cyan') }
+}
+
+// The true sentences stored for the mole hiding in each crew, in the order they happened.
+function currentEvidence(): Record<CrewId, string[]> {
+  const lines = (team: CrewId) => {
+    const record = [...moleRegistry.values()].find((candidate) => candidate.hidIn === team)
+    if (!record) return []
+    const entries: Array<{ at: number; text: string }> = []
+    for (const job of record.jobs) if (job.done && job.evidence) entries.push({ at: job.doneAt ?? 0, text: job.evidence })
+    if (record.blackout.state === 'used' && record.blackout.evidence) entries.push({ at: record.blackout.usedAt ?? 0, text: record.blackout.evidence })
+    return entries.sort((a, b) => a.at - b.at).map((entry) => entry.text)
+  }
+  return { pink: lines('pink'), cyan: lines('cyan') }
+}
+
+function dossierStepFor(kind: StepKind): NonNullable<RoomState['step']> {
+  return {
+    kind,
+    phase: 'due',
+    evidence: null,
+    startedAt: null,
+    durationMs: showConfig.moles.voteSeconds * 1000,
+    voted: votedCounts(),
+  }
+}
+
+function ballotStateFor(playerId: string): BallotState | null {
+  const step = state.step
+  const player = state.players.find((candidate) => candidate.id === playerId)
+  if (!step || step.phase !== 'vote' || !player?.team) return null
+  return { kind: step.kind, sealed: stepBallots.has(playerId) }
+}
+
+function emitBallotTo(playerId: string) {
+  const ballot = ballotStateFor(playerId)
+  for (const socketId of playerSocketIds.get(playerId) ?? []) {
+    for (const io of playerIos) io.sockets.sockets.get(socketId)?.emit('player:ballot', ballot)
+  }
+}
+
+function emitBallots() {
+  for (const player of state.players) emitBallotTo(player.id)
+}
+
+function startStep() {
+  const step = state.step
+  if (!step || step.phase !== 'due' || state.buyIn.status === 'payout') return
+  step.phase = 'evidence'
+  step.evidence = currentEvidence()
+  stepBallots.clear()
+  step.voted = votedCounts()
+  updateState()
+}
+
+function openStepVote() {
+  const step = state.step
+  if (!step || step.phase !== 'evidence') return
+  step.phase = 'vote'
+  step.startedAt = Date.now()
+  step.durationMs = showConfig.moles.voteSeconds * 1000
+  stepBallots.clear()
+  step.voted = votedCounts()
+  stepTimer = setTimeout(sealStep, step.durationMs)
+  updateState()
+  emitBallots()
+}
+
+function castBallot(playerId: string | undefined, rawTarget: unknown): BallotResult {
+  const step = state.step
+  const player = playerId ? state.players.find((candidate) => candidate.id === playerId) : undefined
+  if (!step || step.phase !== 'vote' || !player?.team) return { ok: false, error: BALLOT_REFUSAL }
+  if (typeof rawTarget !== 'string') return { ok: false, error: BALLOT_REFUSAL }
+  const target = state.players.find((candidate) => candidate.id === rawTarget)
+  if (!target || target.id === player.id || target.team !== player.team) return { ok: false, error: BALLOT_REFUSAL }
+  if (stepBallots.has(player.id)) return { ok: false, error: 'Ton vote est déjà scellé.' }
+  stepBallots.set(player.id, target.id)
+  step.voted = votedCounts()
+  emitBallotTo(player.id)
+  updateState()
+  // Every connected player of both crews has voted: the vote closes by itself.
+  if (state.players.filter((candidate) => candidate.connected && candidate.team).every((candidate) => stepBallots.has(candidate.id))) {
+    sealStep()
+  }
+  return { ok: true }
+}
+
+function sealStep() {
+  const step = state.step
+  if (!step || step.phase !== 'vote') return
+  if (stepTimer) clearTimeout(stepTimer)
+  stepTimer = undefined
+  const ballots = [...stepBallots].map(([from, to]) => ({ from, to }))
+  stepRounds.push({ kind: step.kind, ballots })
+  step.phase = 'sealed'
+  step.startedAt = null
+  stepBallots.clear()
+  step.voted = votedCounts()
+  if (step.kind === 'accusation') sealAccusation(ballots)
+  updateState()
+  emitBallots()
+}
+
+function missionApplies(): boolean {
+  const { sequence, moles } = showConfig
+  const fmAt = sequence.indexOf('fm')
+  return fmAt >= 0 && fmAt >= sequence.indexOf(moles.accusationBefore)
+}
+
+// The accusation is sealed: work out who was accused and the verdicts, lock the caught moles, give the
+// missions, and send every player their dossier line in the same turn.
+function sealAccusation(ballots: Array<{ from: string; to: string }>) {
+  const outcomes = {} as Record<CrewId, AccusationOutcome>
+  for (const team of ['pink', 'cyan'] as const) {
+    const members = state.players.filter((player) => player.team === team).map((player) => player.id)
+    const own = ballots.filter((ballot) => members.includes(ballot.from))
+    const accused = accusedOf(own, members)
+    const record = [...moleRegistry.values()].find((candidate) => candidate.hidIn === team)
+    outcomes[team] = { accused, verdict: verdictFor(accused, record?.playerId ?? null) }
+  }
+  accusationOutcomes = outcomes
+  const fmName = showConfig.games.fm.name
+  const goal = showConfig.moles.missionGoal
+  const give = (ownerId: string, kind: 'burned' | 'prove') => {
+    if (!missionApplies()) return
+    const points = formatMoney(showConfig.moles.missionPoints)
+    missionJobs.push({
+      id: `${ownerId}:mission`,
+      ownerId,
+      kind: 'getaway-answer',
+      title: kind === 'burned' ? 'Agent grillé' : 'Prouve-toi',
+      text: kind === 'burned'
+        ? `Donne ${goal} bonnes réponses dans ${fmName} : ${points} reviennent à ton vrai crew.`
+        : `Donne ${goal} bonnes réponses dans ${fmName} : ${points} reviennent à ton crew.`,
+      goal,
+      progress: 0,
+      done: false,
+      doneAt: null,
+      locked: false,
+      evidence: null,
+      evidenceText: '',
+    })
+  }
+  coverOf.clear()
+  for (const record of moleRegistry.values()) {
+    if (outcomes[record.hidIn].verdict === 'right') {
+      record.locked = true
+      for (const job of record.jobs) if (!job.done) job.locked = true
+      give(record.playerId, 'burned')
+    }
+  }
+  for (const player of state.players) {
+    if (!player.team) continue
+    const record = moleRegistry.get(player.id)
+    const outcome = outcomes[player.team]
+    if (record) {
+      coverOf.set(player.id, outcome.verdict === 'right' ? 'burned' : 'holds')
+    } else if (outcome.verdict === 'wrong' && outcome.accused === player.id) {
+      coverOf.set(player.id, 'wrongly-accused')
+      give(player.id, 'prove')
+    } else {
+      coverOf.set(player.id, 'clear')
+    }
+  }
+  emitDossiers()
+}
+
+function finishStep() {
+  const step = state.step
+  if (!step || step.phase === 'due' || step.phase === 'vote') return
+  state.step = null
+  updateState()
+}
+
+// Skipping records nothing: ballots are dropped, and an accusation that did not seal means no arrest.
+function skipStep() {
+  const step = state.step
+  if (!step) return
+  if (step.phase !== 'sealed') {
+    if (stepTimer) clearTimeout(stepTimer)
+    stepTimer = undefined
+    stepBallots.clear()
+  }
+  state.step = null
+  updateState()
+  emitBallots()
+}
+
+function moleReport(): MoleReport | null {
+  if (!state.moles.inPlay) return null
+  const name = (id: string | null) => (id ? state.players.find((player) => player.id === id)?.nickname ?? '?' : null)
+  return {
+    rounds: stepRounds.map((round) => ({
+      kind: round.kind,
+      ballots: round.ballots.map((ballot) => ({ from: name(ballot.from)!, to: name(ballot.to)! })),
+    })),
+    accusations: accusationOutcomes
+      ? {
+        pink: { accused: name(accusationOutcomes.pink.accused), verdict: accusationOutcomes.pink.verdict },
+        cyan: { accused: name(accusationOutcomes.cyan.accused), verdict: accusationOutcomes.cyan.verdict },
+      }
+      : null,
+    missions: missionJobs.map((job) => ({ owner: name(job.ownerId)!, text: job.text, progress: job.progress, goal: job.goal, done: job.done })),
+  }
+}
+
+// Test jumps: crews formed, moles dealt, one contract done per mole so that the evidence shows.
+function startTestStep(kind: StepKind) {
+  const sequence = showConfig.sequence
+  const target = kind === 'accusation'
+    ? showConfig.moles.accusationBefore
+    : sequence[Math.max(1, sequence.indexOf(showConfig.moles.voteAfter[0] ?? sequence[1]!) + 1)] ?? sequence[1]!
+  resetShowState(target)
+  if (!state.moles.inPlay) return
+  for (const record of moleRegistry.values()) {
+    const job = record.jobs[0]
+    if (job) {
+      job.progress = job.goal
+      job.done = true
+      job.doneAt = Date.now()
+      job.evidence = job.evidenceText
+    }
+  }
+  state.step = dossierStepFor(kind)
+  startStep()
+  emitDossiers()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -4857,7 +5214,7 @@ function hostState(includeHostSecrets: boolean): RoomState {
     serverNow: Date.now(),
     // Only the host console sees real crew totals and every night tile while the ledger is dark.
     players: playersFor(includeHostSecrets),
-    moles: { ...state.moles, detail: includeHostSecrets ? moleHostDetail() : null },
+    moles: { ...state.moles, detail: includeHostSecrets ? moleHostDetail() : null, report: includeHostSecrets ? moleReport() : null },
     finale: {
       ...state.finale,
       numbers: includeHostSecrets && state.finale.status !== 'idle' ? [...finaleTiles] : [...state.finale.numbers],
@@ -4897,7 +5254,7 @@ function publicState(): RoomState {
     ...state,
     serverNow: Date.now(),
     players: playersFor(false),
-    moles: { ...state.moles, detail: null },
+    moles: { ...state.moles, detail: null, report: null },
     finale: { ...state.finale, numbers: [...state.finale.numbers] },
     buzzer: {
       ...state.buzzer,

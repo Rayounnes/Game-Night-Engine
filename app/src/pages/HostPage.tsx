@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { Socket } from 'socket.io-client'
 import { PlayerAvatar } from '../components/PlayerAvatar'
 import { HoldToReveal } from '../components/HoldToReveal'
@@ -1321,6 +1322,7 @@ export function HostPage() {
 
           {viceFm.completed && viceFm.status === 'idle' && <p className="host-note">{state.settings.gameNames.fm} terminé.</p>}
         </article>
+        <StepPanel socket={socket} state={state} />
         <MolesPanel state={state} />
         <FinalePanel socket={socket} state={state} />
       </section>
@@ -1332,8 +1334,10 @@ export function HostPage() {
 const finaleStepLabels: Record<FinaleStep, string> = {
   ready: 'Verdict prêt',
   numbers: 'Montrer la soirée en chiffres',
-  molePink: 'Démasquer la taupe du premier crew',
-  moleCyan: 'Démasquer la taupe du second crew',
+  accusePink: 'Révéler qui le premier crew a accusé',
+  molePink: 'Dire la vérité sur le premier crew',
+  accuseCyan: 'Révéler qui le second crew a accusé',
+  moleCyan: 'Dire la vérité sur le second crew',
   bill: 'Régler la note des taupes',
   take: 'Révéler les comptes',
   winner: 'Révéler le crew gagnant',
@@ -1356,7 +1360,54 @@ function formatTileText(tile: NightTile): string {
   }
 }
 
-const cardLabels = { ready: 'prête', armed: 'armée', used: 'utilisée' } as const
+const stepPhaseLabels = {
+  due: 'à lancer',
+  evidence: 'les preuves sont à l’écran',
+  vote: 'le vote est ouvert',
+  sealed: 'scellé',
+} as const
+
+// The step between two games: impossible to miss, hard to skip by mistake (skipping asks twice).
+function StepPanel({ socket, state }: { socket: Socket; state: RoomState }) {
+  const step = state.step
+  const [confirmSkip, setConfirmSkip] = useState(false)
+  if (!step) return null
+  const title = step.kind === 'accusation' ? 'ACCUSATION FINALE' : 'VOTE DE SUSPICION'
+  const payoutOpen = state.buyIn.status === 'payout'
+  const crewName = (crew: 'pink' | 'cyan') => state.settings.teams[crew].name
+  return (
+    <article className="host-panel step-panel">
+      <div className="panel-title-row">
+        <h2>{title}</h2>
+        <span>{stepPhaseLabels[step.phase]}</span>
+      </div>
+      <p className="host-note">Aucun jeu ne peut démarrer tant que cette étape n’est pas terminée.</p>
+      {payoutOpen && <p className="host-note">Ferme d’abord le résultat des mises.</p>}
+      {step.phase === 'vote' && (
+        <p className="host-note">
+          Votes : {crewName('pink')} {step.voted.pink.count}/{step.voted.pink.of} · {crewName('cyan')} {step.voted.cyan.count}/{step.voted.cyan.of}
+        </p>
+      )}
+      <div className="step-buttons">
+        {step.phase === 'due' && <button className="primary-button host-main-action" disabled={payoutOpen} onClick={() => socket.emit('host:step-start')} type="button">Montrer les preuves</button>}
+        {step.phase === 'evidence' && <button className="primary-button host-main-action" onClick={() => socket.emit('host:step-open-vote')} type="button">Ouvrir le vote</button>}
+        {step.phase === 'vote' && <button className="primary-button host-main-action" onClick={() => socket.emit('host:step-close')} type="button">Sceller maintenant</button>}
+        {step.phase === 'sealed' && <button className="primary-button host-main-action" onClick={() => socket.emit('host:step-continue')} type="button">Continuer la soirée</button>}
+        {step.phase !== 'sealed' && !confirmSkip && (
+          <button className="danger-button" onClick={() => setConfirmSkip(true)} type="button">Sauter cette étape</button>
+        )}
+        {step.phase !== 'sealed' && confirmSkip && (
+          <>
+            <button className="danger-button" onClick={() => { setConfirmSkip(false); socket.emit('host:step-skip') }} type="button">Oui, sauter : rien ne sera enregistré</button>
+            <button onClick={() => setConfirmSkip(false)} type="button">Non</button>
+          </>
+        )}
+      </div>
+    </article>
+  )
+}
+
+const cardLabels = { ready: 'prête', armed: 'armée', used: 'utilisée', locked: 'verrouillée' } as const
 
 // Whether moles play tonight, or why not. The names and the progress stay hidden until the host
 // presses and holds, so the host can run the show without knowing and a neighbour cannot read it.
@@ -1378,7 +1429,8 @@ function MolesPanel({ state }: { state: RoomState }) {
           <HoldToReveal className="moles-hold" hint="Maintiens pour lire">
             {(moles.detail ?? []).map((entry) => (
               <div className="moles-entry" key={entry.playerId}>
-                <strong>{entry.nickname} · cachée chez {crewName(entry.hidIn)}, travaille pour {crewName(entry.realCrew)}</strong>
+                <strong>{entry.nickname} · sous couverture chez {crewName(entry.hidIn)}, travaille pour {crewName(entry.realCrew)}</strong>
+                <span>Couverture : {entry.cover ?? 'pas encore jugée'}{entry.locked ? ' · pouvoirs verrouillés' : ''}{entry.votesReceived.length > 0 ? ` · nommé ${entry.votesReceived.join(' puis ')} fois` : ''}</span>
                 <ul>
                   {entry.jobs.map((job) => (
                     <li key={job.id}>
@@ -1391,6 +1443,24 @@ function MolesPanel({ state }: { state: RoomState }) {
                     {entry.blackoutEvidence ? ` · preuve : ${entry.blackoutEvidence}` : ''}
                   </li>
                 </ul>
+              </div>
+            ))}
+            {(moles.report?.rounds ?? []).map((round, roundIndex) => (
+              <div className="moles-entry" key={`round-${roundIndex}`}>
+                <strong>{round.kind === 'vote' ? 'Vote de suspicion' : 'Accusation'} {roundIndex + 1}</strong>
+                <span>{round.ballots.length > 0 ? round.ballots.map((ballot) => `${ballot.from} → ${ballot.to}`).join(' · ') : 'Aucun bulletin.'}</span>
+              </div>
+            ))}
+            {moles.report?.accusations && (['pink', 'cyan'] as const).map((team) => (
+              <div className="moles-entry" key={`accusation-${team}`}>
+                <strong>Accusation de {crewName(team)}</strong>
+                <span>{moles.report!.accusations![team].accused ?? 'personne'} · verdict : {moles.report!.accusations![team].verdict}</span>
+              </div>
+            ))}
+            {(moles.report?.missions ?? []).map((mission) => (
+              <div className="moles-entry" key={`mission-${mission.owner}`}>
+                <strong>Mission de {mission.owner}</strong>
+                <span>{mission.progress}/{mission.goal}{mission.done ? ' · réussie' : ''}</span>
               </div>
             ))}
           </HoldToReveal>

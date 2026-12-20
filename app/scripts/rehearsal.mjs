@@ -371,6 +371,10 @@ try {
     molesSettings.blackoutSeconds !== 5 || molesSettings.accusationBefore !== 'fm') {
     throw new Error(`Moles settings are not the defaults: ${JSON.stringify(molesSettings)}`)
   }
+  if (JSON.stringify(molesSettings.voteAfter) !== JSON.stringify(['street', 'focus']) || molesSettings.voteSeconds !== 30 ||
+    molesSettings.accusationPoints !== 1000 || molesSettings.missionPoints !== 500 || molesSettings.missionGoal !== 2) {
+    throw new Error(`Part 2 settings are not the defaults: ${JSON.stringify(molesSettings)}`)
+  }
   for (const [label, change] of [
     ['an unknown accusation game', (config) => { config.moles.accusationBefore = 'nope' }],
     ['the quiz as accusation game', (config) => { config.moles.accusationBefore = 'quiz' }],
@@ -379,6 +383,17 @@ try {
     ['a fractional bonus', (config) => { config.moles.bonusPoints = 12.5 }],
     ['a Blackout of zero seconds', (config) => { config.moles.blackoutSeconds = 0 }],
     ['a non boolean moles switch', (config) => { config.moles.enabled = 'oui' }],
+    ['a vote game twice', (config) => { config.moles.voteAfter = ['street', 'street'] }],
+    ['the quiz as a vote game', (config) => { config.moles.voteAfter = ['quiz'] }],
+    ['an unknown vote game', (config) => { config.moles.voteAfter = ['nope'] }],
+    ['a vote game that is not before the accusation game', (config) => { config.moles.voteAfter = ['fm'] }],
+    ['a vote game that is not a list', (config) => { config.moles.voteAfter = 'street' }],
+    ['a vote of five seconds', (config) => { config.moles.voteSeconds = 5 }],
+    ['a vote of two minutes and a second', (config) => { config.moles.voteSeconds = 121 }],
+    ['a negative accusation amount', (config) => { config.moles.accusationPoints = -1 }],
+    ['a mission worth more than the accusation', (config) => { config.moles.missionPoints = config.moles.accusationPoints + 1 }],
+    ['a mission goal of zero', (config) => { config.moles.missionGoal = 0 }],
+    ['a mission goal of six', (config) => { config.moles.missionGoal = 6 }],
   ]) {
     const bad = structuredClone(savedConfig.config)
     change(bad)
@@ -1791,7 +1806,8 @@ try {
       if (!view) continue
       if (view.moles.detail !== null) throw new Error(`${label}: the ${name} got the mole detail`)
       if (revealed) continue
-      const serialized = JSON.stringify(view)
+      if (view.step && view.step.phase === 'due' && view.step.evidence !== null) throw new Error(`${label}: evidence reached the ${name} before the step showed it`)
+      const serialized = JSON.stringify({ ...view, step: view.step ? { ...view.step, evidence: null } : null })
       for (const text of PRIVATE_STRINGS) {
         if (serialized.includes(text)) throw new Error(`${label}: "${text}" reached the ${name}`)
       }
@@ -1803,7 +1819,9 @@ try {
     // A loyal phone only ever gets a loyal dossier: a role and a crew, nothing else.
     for (const index of loyalIndexes()) {
       for (const payload of dossierLog[index]) {
-        if (payload !== null && (payload.role !== 'loyal' || Object.keys(payload).sort().join() !== 'crew,role')) {
+        const keys = Object.keys(payload ?? {}).sort().join()
+        // After the accusation is sealed every dossier carries a cover line and a mission slot.
+        if (payload !== null && (payload.role !== 'loyal' || !['crew,role', 'cover,crew,mission,missionPoints,role'].includes(keys))) {
           throw new Error(`${label}: phone ${index + 1} got a private message that is not a loyal dossier: ${JSON.stringify(payload)}`)
         }
       }
@@ -1943,7 +1961,7 @@ try {
     config.games.quiz.questions = config.games.quiz.questions.slice(0, 1)
     // A short round with a long Blackout: the cut is capped at half of the round.
     config.games.wanted.durationMs = 6_000
-    config.moles = { enabled: true, contractPoints: 500, bonusPoints: 500, blackoutSeconds: 10, accusationBefore: 'fm' }
+    config.moles = { enabled: true, contractPoints: 500, bonusPoints: 500, blackoutSeconds: 10, accusationBefore: 'fm', voteAfter: [], voteSeconds: 30, accusationPoints: 1000, missionPoints: 500, missionGoal: 2 }
     config.ending = { darkLedger: true, darkFrom: 'fm', nightInNumbers: true }
   })
   dossiers.clear()
@@ -2122,6 +2140,13 @@ try {
   host.emit('host:dye-finish')
   await waitFor(() => state.dyePack.completed && state.showFlow.currentSegment === 'fm', 'moles show dye finish')
   assertMolesHidden('before Vice FM')
+  // The accusation is due in this gap: nothing can start until it is run or skipped. This show skips it.
+  await waitFor(() => state.step?.kind === 'accusation' && state.step.phase === 'due', 'accusation due before Vice FM')
+  host.emit('host:fm-start')
+  await sleep(100)
+  if (state.viceFm.status !== 'idle') throw new Error('A game started while a step was due')
+  host.emit('host:step-skip')
+  await waitFor(() => state.step === null, 'accusation skipped')
 
   // Every contract the script performed is done, and only those: the same actions by loyal players completed nothing.
   const doneCount = (entry) => entry.jobs.filter((job) => job.done).length
@@ -2149,7 +2174,7 @@ try {
   await waitFor(() => state.showFlow.finished && state.finale.status === 'ready', 'moles show finale ready')
 
   // The finale: the reveals sit between the numbers and the take.
-  const finaleSteps = ['ready', 'numbers', 'molePink', 'moleCyan', 'bill', 'take', 'winner']
+  const finaleSteps = ['ready', 'numbers', 'accusePink', 'molePink', 'accuseCyan', 'moleCyan', 'bill', 'take', 'winner']
   if (JSON.stringify(state.finale.steps) !== JSON.stringify(finaleSteps) || JSON.stringify(screenState.finale.steps) !== JSON.stringify(finaleSteps)) {
     throw new Error(`Finale steps with moles: ${state.finale.steps.join(', ')}`)
   }
@@ -2165,6 +2190,9 @@ try {
   await waitFor(() => screenState.finale.numbers.length === state.finale.numbers.length, 'moles finale tiles', 20_000)
   assertMolesHidden('finale numbers')
   host.emit('host:finale-next')
+  await waitFor(() => state.finale.status === 'accusePink' && screenState.finale.accusations.length === 1, 'accusation beat pink')
+  if (screenState.finale.accusations[0].accused !== null || screenState.finale.moleReveals.length !== 0) throw new Error('A skipped accusation named somebody, or the truth came with the first beat')
+  host.emit('host:finale-next')
   await waitFor(() => state.finale.status === 'molePink' && screenState.finale.status === 'molePink', 'mole reveal pink')
   const revealedPink = screenState.finale.moleReveals
   if (revealedPink.length !== 1 || revealedPink[0].playerId !== entryOf('pink').playerId || revealedPink[0].hidIn !== 'pink' ||
@@ -2176,6 +2204,8 @@ try {
     throw new Error('Money moved before the bill')
   }
   host.emit('host:finale-next')
+  await waitFor(() => state.finale.status === 'accuseCyan' && screenState.finale.accusations.length === 2, 'accusation beat cyan')
+  host.emit('host:finale-next')
   await waitFor(() => state.finale.status === 'moleCyan' && screenState.finale.moleReveals.length === 2, 'mole reveal cyan')
   const revealedCyan = screenState.finale.moleReveals[1]
   if (revealedCyan.hidIn !== 'cyan' || revealedCyan.realCrew !== 'pink' || revealedCyan.moved !== cyanHidMoved || revealedCyan.blackoutUsed ||
@@ -2185,7 +2215,10 @@ try {
   if (crewScore('pink') !== totalsBefore.pink || crewScore('cyan') !== totalsBefore.cyan) throw new Error('Money moved before the bill')
   host.emit('host:finale-next')
   await waitFor(() => state.finale.status === 'bill' && screenState.finale.bill !== null, 'mole bill')
-  const expectedBill = { pink: { cost: pinkHidMoved, brought: cyanHidMoved }, cyan: { cost: cyanHidMoved, brought: pinkHidMoved } }
+  const expectedBill = {
+    pink: { contracts: cyanHidMoved - pinkHidMoved, accusation: 0, mission: 0, net: cyanHidMoved - pinkHidMoved },
+    cyan: { contracts: pinkHidMoved - cyanHidMoved, accusation: 0, mission: 0, net: pinkHidMoved - cyanHidMoved },
+  }
   if (JSON.stringify(screenState.finale.bill) !== JSON.stringify(expectedBill) || JSON.stringify(state.finale.bill) !== JSON.stringify(expectedBill)) {
     throw new Error(`The bill is wrong: ${JSON.stringify(screenState.finale.bill)}`)
   }
@@ -2219,7 +2252,7 @@ try {
     for (const key of ['wanted', 'price', 'bar', 'fm']) config.games[key].durationMs = 4_000
     config.games.safe.durationMs = 10_000
     config.games.heist.transitionMs = 0
-    config.moles = { enabled: true, contractPoints: 500, bonusPoints: 500, blackoutSeconds: 4, accusationBefore: 'fm' }
+    config.moles = { enabled: true, contractPoints: 500, bonusPoints: 500, blackoutSeconds: 4, accusationBefore: 'fm', voteAfter: [], voteSeconds: 30, accusationPoints: 1000, missionPoints: 500, missionGoal: 2 }
   })
 
   async function contractCase(title, segment, drive) {
@@ -2366,6 +2399,355 @@ try {
   await waitFor(() => state.theHeist.status === 'summary', 'heist summary 2')
   assertMolesHidden('Blackout in the heist')
   passed('moles: Blackout in every supported game, the shorter deadline refuses one crew only, the heist hit follows the turn')
+
+
+
+  // ===============================================================================================
+  // Part 2: suspicion votes, the final accusation, cover, lock, missions, the verdict.
+  // ===============================================================================================
+  const STEP_KEYS = 'durationMs,evidence,kind,phase,startedAt,voted'
+  const publicViews = () => [['TV', screenState], ...loyalIndexes().map((index) => [`phone ${index + 1}`, playerStates.get(index)])]
+  // A vote shows counts only: no ballot, no accused, no verdict, no cover, no lock, no mission, in any public state.
+  function assertStepPublic(label) {
+    for (const [name, view] of publicViews()) {
+      if (!view) continue
+      if (view.step && Object.keys(view.step).sort().join() !== STEP_KEYS) throw new Error(`${label}: the ${name} got an unexpected step field: ${Object.keys(view.step)}`)
+      const serialized = JSON.stringify(view)
+      for (const word of ['"ballots"', '"accused"', '"verdict"', '"cover"', '"mission"', 'wrongly-accused', 'Ta couverture']) {
+        if (view.finale.accusations.length === 0 && serialized.includes(word)) throw new Error(`${label}: ${word} reached the ${name}`)
+      }
+    }
+    assertMolesHidden(label)
+  }
+  const ballot = (from, to) => acknowledge(players[from], 'player:ballot-cast', playerIds[to])
+
+  async function reconnectAs(index) {
+    const socket = io(playerUrl)
+    sockets.push(socket)
+    await waitFor(() => socket.connected, 'ballot reconnect connect')
+    const joined = await acknowledge(socket, 'player:join', {
+      roomCode: 'VICE27',
+      nickname: `Joueur ${index + 1}`,
+      avatar: 'sunset',
+      playerId: playerIds[index],
+      resumeToken: playerSessions[index].resumeToken,
+    })
+    if (!joined.ok) throw new Error(`Reconnection failed: ${joined.error}`)
+    socket.disconnect()
+    return joined
+  }
+
+  const partTwoConfig = await saveMoleConfig('part 2', (config) => {
+    config.sequence = ['quiz', 'street', 'focus', 'wanted', 'fm']
+    for (const key of miniGameKeys) config.games[key].mini = false
+    for (const [key, rounds] of [['street', 1], ['focus', 1], ['wanted', 2], ['fm', 3]]) {
+      config.games[key].mini = true
+      config.games[key].miniRounds = rounds
+    }
+    config.games.quiz.questions = config.games.quiz.questions.slice(0, 1)
+    config.moles = { enabled: true, contractPoints: 500, bonusPoints: 500, blackoutSeconds: 4, accusationBefore: 'fm', voteAfter: ['street', 'focus'], voteSeconds: 10, accusationPoints: 1000, missionPoints: 500, missionGoal: 2 }
+    config.ending = { darkLedger: true, darkFrom: 'fm', nightInNumbers: true }
+  })
+
+  // ---- Test jumps and the quick outcomes: tie, nobody voted, clock, host close, skip, lock, cards. ----
+  async function jumpUntil(kind, wanted, label) {
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      const before = state.updatedAt
+      dossiers.clear()
+      dossierLog.forEach((log) => { log.length = 0 })
+      host.emit('host:test-step', kind)
+      await waitFor(() => state.updatedAt !== before && state.step?.kind === kind && state.step.phase === 'evidence', `test jump ${kind}: ${label}`)
+      if (wanted(moleEntries())) {
+        await waitFor(() => players.every((_socket, index) => dossiers.get(index)?.crew === teamOfIndex(index)), `dossiers after the jump: ${label}`)
+        return
+      }
+    }
+    throw new Error(`Could not deal what the jump needs: ${label}`)
+  }
+
+  // Jump 1: a vote with evidence on the TV; refusals; reconnection; the clock closes it.
+  await jumpUntil('vote', () => true, 'vote')
+  if (screenState.step.phase !== 'evidence' || screenState.step.evidence.pink.length !== 1 || screenState.step.evidence.cyan.length !== 1) {
+    throw new Error(`The test jump did not show one line of evidence per crew: ${JSON.stringify(screenState.step)}`)
+  }
+  assertStepPublic('vote evidence')
+  host.emit('host:step-open-vote')
+  await waitFor(() => state.step.phase === 'vote' && screenState.step.phase === 'vote', 'vote opened')
+  const pinkCrew = crewMembers('pink')
+  const cyanCrew = crewMembers('cyan')
+  const [voterA, voterB] = pinkCrew.filter((index) => !moleIndexes().includes(index))
+  const refusedSelf = await ballot(voterA, voterA)
+  const refusedOtherCrew = await ballot(voterA, cyanCrew[0])
+  const refusedUnknown = await acknowledge(players[voterA], 'player:ballot-cast', 'nobody')
+  const refusedType = await acknowledge(players[voterA], 'player:ballot-cast', { id: playerIds[voterB] })
+  const refusedNumber = await acknowledge(players[voterA], 'player:ballot-cast', 12)
+  if ([refusedSelf, refusedOtherCrew, refusedUnknown, refusedType, refusedNumber].some((result) => result.ok)) throw new Error('A bad ballot was accepted')
+  if ([refusedSelf, refusedOtherCrew, refusedUnknown, refusedType, refusedNumber].some((result) => /taupe|mole|loyal/i.test(result.error))) throw new Error('A ballot refusal said something about roles')
+  // A reconnecting player gets their ballot back, then their sealed state.
+  const openAgain = await reconnectAs(voterA)
+  if (openAgain.currentBallot?.sealed !== false || openAgain.currentBallot.kind !== 'vote') throw new Error('A reconnecting voter did not get their open ballot')
+  const cast = await ballot(voterA, voterB)
+  if (!cast.ok) throw new Error(`A valid ballot was refused: ${cast.error}`)
+  const second = await ballot(voterA, voterB)
+  if (second.ok) throw new Error('A second ballot was accepted')
+  const sealedAgain = await reconnectAs(voterA)
+  if (sealedAgain.currentBallot?.sealed !== true) throw new Error('A reconnecting voter did not get their sealed state')
+  await waitFor(() => screenState.step.voted.pink.count === 1 && screenState.step.voted.cyan.count === 0, 'the TV shows counts')
+  assertStepPublic('vote open')
+  // The clock closes the vote (10 s), with only one ballot in.
+  await waitFor(() => state.step.phase === 'sealed', 'the clock closed the vote', 14_000)
+  const late = await ballot(voterB, voterA)
+  if (late.ok) throw new Error('A ballot was accepted after the vote sealed')
+  if (state.moles.report.rounds.length !== 1 || state.moles.report.rounds[0].ballots.length !== 1) throw new Error('The host report lost the ballot')
+  assertStepPublic('vote sealed')
+  host.emit('host:step-continue')
+  await waitFor(() => state.step === null, 'vote continued')
+
+  // Jump 2: a vote the host skips records nothing.
+  await jumpUntil('vote', () => true, 'skip')
+  host.emit('host:step-open-vote')
+  await waitFor(() => state.step.phase === 'vote', 'skip vote opened')
+  const skipVoters = crewMembers('pink').filter((index) => !moleIndexes().includes(index))
+  const skipBallot = await ballot(skipVoters[0], skipVoters[1])
+  if (!skipBallot.ok) throw new Error('A valid ballot before a skip was refused')
+  host.emit('host:step-skip')
+  await waitFor(() => state.step === null, 'vote skipped')
+  if (state.moles.report.rounds.length !== 0) throw new Error('A skipped vote recorded its ballots')
+
+  // Jump 3: the accusation. Pink accuses its mole (right); cyan has a tie (no arrest); the host closes the vote.
+  await jumpUntil('accusation', (entries) => entries.every((entry) => entry.jobs[1]?.title === 'Faux départ'), 'accusation with the buzzer contract left')
+  const jumpPinkMole = entryOf('pink')
+  const jumpCyanMole = entryOf('cyan')
+  const jumpPinkIndex = indexOfPlayer(jumpPinkMole.playerId)
+  const jumpCyanIndex = indexOfPlayer(jumpCyanMole.playerId)
+  // Both cards armed before the accusation; the caught mole's never fires afterwards.
+  for (const index of [jumpPinkIndex, jumpCyanIndex]) {
+    const armedCard = await acknowledgeOnly(players[index], 'player:blackout-arm')
+    if (!armedCard.ok) throw new Error(`Could not arm a card before the accusation: ${armedCard.error}`)
+  }
+  host.emit('host:step-open-vote')
+  await waitFor(() => state.step.phase === 'vote', 'accusation vote opened')
+  const pinkLoyalNow = crewMembers('pink').filter((index) => index !== jumpPinkIndex)
+  const cyanLoyalNow = crewMembers('cyan').filter((index) => index !== jumpCyanIndex)
+  for (const index of pinkLoyalNow) await ballot(index, jumpPinkIndex)
+  // Cyan: a tie for the most ballots.
+  await ballot(cyanLoyalNow[0], cyanLoyalNow[1])
+  await ballot(cyanLoyalNow[1], cyanLoyalNow[0])
+  assertStepPublic('accusation open')
+  // Not everybody has voted: the host closes it.
+  await sleep(100)
+  if (state.step.phase !== 'vote') throw new Error('The vote closed before everybody voted')
+  host.emit('host:step-close')
+  await waitFor(() => state.step.phase === 'sealed', 'host closed the accusation')
+  await waitFor(() => players.every((_socket, index) => dossiers.get(index)?.cover), 'covers dealt')
+  const covers = players.map((_socket, index) => dossiers.get(index).cover)
+  if (covers[jumpPinkIndex] !== 'burned' || covers[jumpCyanIndex] !== 'holds') throw new Error(`The mole cover lines are wrong: ${covers}`)
+  for (const index of loyalIndexes()) if (covers[index] !== 'clear') throw new Error(`A loyal player got ${covers[index]} after a right accusation and a tie`)
+  if (!dossiers.get(jumpPinkIndex).locked || dossiers.get(jumpPinkIndex).blackout !== 'locked' || dossiers.get(jumpCyanIndex).locked) throw new Error('The lock is wrong')
+  if (state.moles.report.accusations.pink.verdict !== 'right' || state.moles.report.accusations.cyan.verdict !== 'none') throw new Error('The verdicts are wrong')
+  assertStepPublic('accusation sealed')
+  if (!screenState.step || screenState.step.kind !== 'accusation') throw new Error('The TV lost the accusation step')
+  host.emit('host:step-continue')
+  await waitFor(() => state.step === null, 'accusation continued')
+  // The lock: the caught mole's unfinished contract stops counting; the uncaught mole's still counts.
+  await freeBuzzerWrong(jumpPinkIndex, 2)
+  await freeBuzzerWrong(jumpCyanIndex, 2)
+  await waitFor(() => jobOf(entryOf('cyan'), 'Faux départ').done, 'the uncaught mole still completes contracts')
+  if (jobOf(entryOf('pink'), 'Faux départ').done || jobOf(entryOf('pink'), 'Faux départ').progress !== 0) throw new Error('A caught mole kept completing contracts')
+  // The cards: the caught mole's never fires, the uncaught mole's does in Vice FM.
+  host.emit('host:fm-start')
+  await waitFor(() => state.viceFm.status === 'round', 'fm after the accusation', 12_000)
+  if (!state.blackout || state.blackout.team !== 'cyan' || state.blackout.segment !== 'fm') throw new Error(`The wrong card fired: ${JSON.stringify(state.blackout)}`)
+  if (entryOf('pink').blackout !== 'locked') throw new Error('The caught mole card is not locked')
+  // The mission of the caught mole: one answer short does nothing, the second completes it.
+  const fmRound = () => partTwoConfig.games.fm.rounds.find((round) => round.publicId === state.viceFm.round.id)
+  await acknowledge(players[jumpPinkIndex], 'player:fm-answer', fmRound().title)
+  const otherLoyal = loyalIndexes()[0]
+  await acknowledge(players[otherLoyal], 'player:fm-answer', fmRound().title)
+  host.emit('host:fm-reveal')
+  await waitFor(() => state.viceFm.status === 'reveal', 'fm reveal 1')
+  const mission = () => entryOf('pink').mission
+  if (!mission() || mission().progress !== 1 || mission().done) throw new Error(`One answer short must not complete the mission: ${JSON.stringify(mission())}`)
+  if (state.moles.report.missions.some((entry) => entry.owner === state.players.find((player) => player.id === playerIds[otherLoyal]).nickname)) throw new Error('Another player got a mission')
+  host.emit('host:fm-next')
+  await waitFor(() => state.viceFm.status === 'round' && state.viceFm.roundIndex === 1, 'fm round 2')
+  await acknowledge(players[jumpPinkIndex], 'player:fm-answer', fmRound().title)
+  host.emit('host:fm-reveal')
+  await waitFor(() => state.viceFm.status === 'reveal' && mission().done, 'the mission completed at its goal')
+  if (dossiers.get(jumpPinkIndex).mission?.done !== true) throw new Error('The mission did not reach the mole dossier')
+  passed('moles part 2: test jumps, ballots, closing by clock, host and skip, covers, lock, cards, mission')
+
+  // ---- A whole show: votes, evidence, accusation right and wrong, missions, the finale and the bill. ----
+  dossiers.clear()
+  dossierLog.forEach((log) => { log.length = 0 })
+  await resetToLobby('part 2 show')
+  host.emit('host:quiz-start')
+  await waitFor(() => state.quiz.status === 'question', 'part 2 quiz', 12_000)
+  host.emit('host:quiz-reveal')
+  await waitFor(() => state.quiz.status === 'reveal', 'part 2 quiz reveal')
+  host.emit('host:quiz-show-leaderboard')
+  await waitFor(() => state.quiz.status === 'leaderboard', 'part 2 leaderboard')
+  host.emit('host:quiz-form-teams')
+  await waitFor(() => state.quiz.status === 'teams' && state.moles.inPlay, 'part 2 teams')
+  if (state.step !== null) throw new Error('A step was due right after the quiz')
+  await waitFor(() => players.every((_socket, index) => dossiers.get(index)), 'part 2 dossiers')
+  const showPink = entryOf('pink')
+  const showCyan = entryOf('cyan')
+  const showPinkIndex = indexOfPlayer(showPink.playerId)
+  const showCyanIndex = indexOfPlayer(showCyan.playerId)
+  const showPinkLoyal = crewMembers('pink').filter((index) => index !== showPinkIndex)
+  const showCyanLoyal = crewMembers('cyan').filter((index) => index !== showCyanIndex)
+
+  // After Street Scramble a vote is due; nothing can start until it is done.
+  host.emit('host:street-start')
+  await waitFor(() => state.streetScramble.status === 'round', 'part 2 street round', 12_000)
+  host.emit('host:street-reveal')
+  await waitFor(() => state.streetScramble.status === 'reveal', 'part 2 street reveal')
+  host.emit('host:street-finish')
+  await waitFor(() => state.step?.kind === 'vote' && state.step.phase === 'due', 'a vote is due after Street Scramble')
+  host.emit('host:focus-start')
+  await sleep(100)
+  if (state.focus.status !== 'idle') throw new Error('A game started while a vote was due')
+  if (screenState.step.evidence !== null) throw new Error('Evidence reached the TV before the step showed it')
+  assertStepPublic('vote due')
+  host.emit('host:step-start')
+  await waitFor(() => state.step.phase === 'evidence', 'vote evidence')
+  if (JSON.stringify(screenState.step.evidence) !== JSON.stringify({ pink: [], cyan: [] })) throw new Error('A vote with no sabotage should show no evidence')
+  host.emit('host:step-open-vote')
+  await waitFor(() => state.step.phase === 'vote', 'part 2 vote 1 open')
+  // Everybody votes: the loyal members name their crew's mole; the moles name a crewmate. It closes by itself.
+  for (const index of showPinkLoyal) await ballot(index, showPinkIndex)
+  for (const index of showCyanLoyal) await ballot(index, showCyanIndex)
+  await ballot(showPinkIndex, showPinkLoyal[0])
+  await waitFor(() => state.step.phase === 'vote', 'still open with one player left')
+  await ballot(showCyanIndex, showCyanLoyal[0])
+  await waitFor(() => state.step.phase === 'sealed', 'the vote closed when everybody had voted')
+  assertStepPublic('vote 1 sealed')
+  host.emit('host:step-continue')
+  await waitFor(() => state.step === null, 'vote 1 continued')
+
+  // Sabotage before the second vote: the pink mole is judged wrong twice, so the evidence appears.
+  await freeBuzzerWrong(showPinkIndex, 2)
+  host.emit('host:focus-start')
+  await waitFor(() => state.focus.status === 'round', 'part 2 focus round', 12_000)
+  host.emit('host:focus-reveal')
+  await waitFor(() => state.focus.status === 'reveal', 'part 2 focus reveal')
+  host.emit('host:focus-finish')
+  await waitFor(() => state.step?.kind === 'vote' && state.step.phase === 'due', 'a vote is due after Vice Focus')
+  assertStepPublic('vote 2 due')
+  host.emit('host:step-start')
+  await waitFor(() => state.step.phase === 'evidence' && screenState.step.evidence !== null, 'vote 2 evidence')
+  if (screenState.step.evidence.pink.length !== 1 || !screenState.step.evidence.pink[0].includes('buzzer') || screenState.step.evidence.cyan.length !== 0) {
+    throw new Error(`The evidence is wrong: ${JSON.stringify(screenState.step.evidence)}`)
+  }
+  host.emit('host:step-skip')
+  await waitFor(() => state.step === null, 'vote 2 skipped')
+  if (state.moles.report.rounds.length !== 1) throw new Error('A skipped vote left a record')
+
+  host.emit('host:wanted-start')
+  for (let round = 0; round < 2; round += 1) {
+    await waitFor(() => state.mostWanted.status === 'round' && state.mostWanted.roundIndex === round, `part 2 wanted ${round + 1}`)
+    host.emit('host:wanted-reveal')
+    await waitFor(() => state.mostWanted.status === 'reveal', `part 2 wanted reveal ${round + 1}`)
+    if (round === 0) host.emit('host:wanted-next')
+  }
+  host.emit('host:wanted-finish')
+  await waitFor(() => state.step?.kind === 'accusation' && state.step.phase === 'due', 'the accusation is due before Vice FM')
+  host.emit('host:fm-start')
+  await sleep(100)
+  if (state.viceFm.status !== 'idle') throw new Error('Vice FM started while the accusation was due')
+
+  // The accusation: pink names its mole (right); cyan names a loyal player (wrong).
+  host.emit('host:step-start')
+  await waitFor(() => state.step.phase === 'evidence', 'accusation evidence')
+  host.emit('host:step-open-vote')
+  await waitFor(() => state.step.phase === 'vote', 'accusation open')
+  const wronglyAccused = showCyanLoyal[2]
+  for (const index of showPinkLoyal) await ballot(index, showPinkIndex)
+  await ballot(showPinkIndex, showPinkLoyal[0])
+  await ballot(showCyanLoyal[0], wronglyAccused)
+  await ballot(showCyanLoyal[1], wronglyAccused)
+  await ballot(wronglyAccused, showCyanLoyal[0])
+  assertStepPublic('accusation 2 open')
+  const covered = []
+  const stamp = performance.now()
+  players.forEach((socket, index) => socket.once('player:dossier', (payload) => { if (payload?.cover) covered[index] = performance.now() - stamp }))
+  await ballot(showCyanIndex, wronglyAccused)
+  await waitFor(() => state.step.phase === 'sealed' && players.every((_socket, index) => dossiers.get(index)?.cover), 'accusation sealed with every cover line')
+  const coverTimes = covered.filter((value) => value !== undefined)
+  if (coverTimes.length !== 8 || Math.max(...coverTimes) - Math.min(...coverTimes) > 80) throw new Error(`The dossier lines did not go out in one turn: ${coverTimes}`)
+  const showCovers = players.map((_socket, index) => dossiers.get(index).cover)
+  if (showCovers[showPinkIndex] !== 'burned' || showCovers[showCyanIndex] !== 'holds' || showCovers[wronglyAccused] !== 'wrongly-accused') throw new Error(`Covers: ${showCovers}`)
+  for (const index of [...showPinkLoyal, showCyanLoyal[0], showCyanLoyal[1]]) if (showCovers[index] !== 'clear') throw new Error('A loyal player not accused got the wrong line')
+  if (dossiers.get(wronglyAccused).mission?.title !== 'Prouve-toi' || dossiers.get(showPinkIndex).mission?.title !== 'Agent grillé') throw new Error('The missions were not given')
+  if (dossiers.get(showCyanIndex).mission || dossiers.get(showPinkLoyal[0]).mission) throw new Error('A mission was given to the wrong player')
+  assertStepPublic('accusation 2 sealed')
+  host.emit('host:step-continue')
+  await waitFor(() => state.step === null, 'accusation 2 continued')
+
+  // Vice FM: the caught mole answers twice (mission done), the wrongly accused once (one short).
+  host.emit('host:fm-start')
+  await waitFor(() => state.viceFm.status === 'round', 'part 2 fm', 12_000)
+  const showFmRound = () => partTwoConfig.games.fm.rounds.find((round) => round.publicId === state.viceFm.round.id)
+  for (let round = 0; round < 3; round += 1) {
+    await waitFor(() => state.viceFm.status === 'round' && state.viceFm.roundIndex === round, `part 2 fm round ${round + 1}`)
+    if (round < 2) await acknowledge(players[showPinkIndex], 'player:fm-answer', showFmRound().title)
+    if (round === 0) await acknowledge(players[wronglyAccused], 'player:fm-answer', showFmRound().title)
+    host.emit('host:fm-reveal')
+    await waitFor(() => state.viceFm.status === 'reveal', `part 2 fm reveal ${round + 1}`)
+    if (round < 2) host.emit('host:fm-next')
+  }
+  host.emit('host:fm-finish')
+  await waitFor(() => state.showFlow.finished && state.finale.status === 'ready', 'part 2 finale ready')
+  if (!entryOf('pink').mission.done || entryOf('cyan').mission) throw new Error('Mission state is wrong at the end')
+  const proveMission = state.moles.report.missions.find((entry) => entry.owner === state.players.find((player) => player.id === playerIds[wronglyAccused]).nickname)
+  if (!proveMission || proveMission.done || proveMission.progress !== 1) throw new Error('The wrongly accused player should be one answer short')
+
+  // The finale: two beats per crew, the titles, the bill. Every number is exact.
+  const beforeFinale = { pink: crewScore('pink'), cyan: crewScore('cyan') }
+  const names = Object.fromEntries(state.players.map((player) => [player.id, player.nickname]))
+  while (state.finale.status !== 'accusePink') {
+    host.emit('host:finale-next')
+    const wanted = state.finale.steps[state.finale.steps.indexOf(state.finale.status) + 1]
+    await waitFor(() => state.finale.status === wanted, `part 2 finale step ${wanted}`, 20_000)
+  }
+  assertStepPublic('finale beat one')
+  if (screenState.finale.accusations[0].accused.playerId !== playerIds[showPinkIndex] || screenState.finale.moleReveals.length !== 0) throw new Error('Beat one is wrong')
+  host.emit('host:finale-next')
+  await waitFor(() => state.finale.status === 'molePink', 'beat two pink')
+  const pinkReveal = screenState.finale.moleReveals[0]
+  if (pinkReveal.verdict !== 'right' || pinkReveal.title !== 'burned' || JSON.stringify(pinkReveal.votes) !== '[4]' && JSON.stringify(pinkReveal.votes) !== '[3]' || !pinkReveal.mission?.done) {
+    throw new Error(`Pink beat two is wrong: ${JSON.stringify(pinkReveal)}`)
+  }
+  host.emit('host:finale-next')
+  await waitFor(() => state.finale.status === 'accuseCyan' && screenState.finale.accusations.length === 2, 'beat one cyan')
+  if (screenState.finale.accusations[1].accused.playerId !== playerIds[wronglyAccused]) throw new Error('Cyan beat one is wrong')
+  host.emit('host:finale-next')
+  await waitFor(() => state.finale.status === 'moleCyan', 'beat two cyan')
+  const cyanReveal = screenState.finale.moleReveals[1]
+  if (cyanReveal.verdict !== 'wrong' || cyanReveal.title !== 'ghost' || cyanReveal.mission !== null) throw new Error(`Cyan beat two is wrong: ${JSON.stringify(cyanReveal)}`)
+  if (crewScore('pink') !== beforeFinale.pink || crewScore('cyan') !== beforeFinale.cyan) throw new Error('Money moved before the bill')
+  host.emit('host:finale-next')
+  await waitFor(() => state.finale.status === 'bill', 'part 2 bill')
+  // Contracts: the pink mole finished the buzzer contract (500 from pink to cyan). Accusations: pink right (+1000)
+  // and cyan wrong (-1000 for cyan, +1000 for pink). Missions: the Burned Agent was done (500 back to cyan).
+  const contractsMoved = doneMoved(state.moles.detail)
+  const expected = {
+    pink: { contracts: -contractsMoved.pink + contractsMoved.cyan, accusation: 2000, mission: -500 },
+    cyan: { contracts: contractsMoved.pink - contractsMoved.cyan, accusation: -2000, mission: 500 },
+  }
+  for (const team of ['pink', 'cyan']) expected[team].net = expected[team].contracts + expected[team].accusation + expected[team].mission
+  if (JSON.stringify(screenState.finale.bill) !== JSON.stringify(expected)) throw new Error(`The bill is wrong: ${JSON.stringify(screenState.finale.bill)} vs ${JSON.stringify(expected)}`)
+  if (crewScore('pink') !== beforeFinale.pink + expected.pink.net || crewScore('cyan') !== beforeFinale.cyan + expected.cyan.net) throw new Error('The totals after the bill are wrong')
+  if (crewScore('pink') + crewScore('cyan') !== beforeFinale.pink + beforeFinale.cyan) throw new Error('The sum of both crews changed')
+  void names
+  passed('moles part 2: votes and evidence, accusation right and wrong, covers, missions, the two beats, the bill')
+
+  function doneMoved(entries) {
+    const moved = { pink: 0, cyan: 0 }
+    for (const entry of entries) moved[entry.hidIn] = entry.jobs.filter((job) => job.done).length * 500 + (entry.jobs.length >= 3 && entry.jobs.every((job) => job.done) ? 500 : 0)
+    return moved
+  }
 
   // ---- Not enough players: no moles, and the host console says why. ----
   await resetToLobby('too few players')

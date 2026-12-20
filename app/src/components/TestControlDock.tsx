@@ -78,6 +78,11 @@ export function TestControlDock({ socket, state }: TestControlDockProps) {
         </p>
       )}
 
+      <div className="test-step-jumps">
+        <button onClick={() => socket.emit('host:test-step', 'vote')} type="button">Vote de suspicion</button>
+        <button onClick={() => socket.emit('host:test-step', 'accusation')} type="button">Accusation</button>
+      </div>
+
       <div className="test-dock-meta">
         <span>{connectedPlayers} joueur{connectedPlayers === 1 ? '' : 's'} en ligne</span>
         <span>{state.showFlow.currentIndex + 1}/{state.settings.sequence.length}</span>

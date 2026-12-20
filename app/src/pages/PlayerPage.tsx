@@ -16,6 +16,8 @@ import {
   AVATARS,
   type AnswerResult,
   type AvatarId,
+  type BallotResult,
+  type BallotState,
   type BarChoice,
   type BarVoteResult,
   type BuzzerBuzzResult,
@@ -78,6 +80,7 @@ export function PlayerPage() {
   const [safeClues, setSafeClues] = useState<string[] | null>(null)
   const [buyInBet, setBuyInBet] = useState<number | null>(null)
   const [dossier, setDossier] = useState<Dossier | null>(null)
+  const [ballot, setBallot] = useState<BallotState | null>(null)
   const resuming = useRef(false)
 
   useEffect(() => {
@@ -101,7 +104,12 @@ export function PlayerPage() {
       setDossier(value && typeof value === 'object' && 'role' in value ? value as Dossier : null)
     }
     socket.on('player:dossier', onDossier)
+    const onBallot = (value: unknown) => {
+      setBallot(value && typeof value === 'object' && 'sealed' in value ? value as BallotState : null)
+    }
+    socket.on('player:ballot', onBallot)
     return () => {
+      socket.off('player:ballot', onBallot)
       socket.off('player:dossier', onDossier)
       socket.off('player:heist-secret', onHeistSecret)
       socket.off('player:switch-bag', onSwitchBag)
@@ -229,6 +237,7 @@ export function PlayerPage() {
     setSafeClues(result.currentSafeClues)
     setBuyInBet(result.currentBuyInBet)
     setDossier(result.currentDossier)
+    setBallot(result.currentBallot)
     if (result.currentViceFmAnswer) {
       const key = fmAnswerKey(
         result.state.viceFm.runId,
@@ -542,6 +551,12 @@ export function PlayerPage() {
         buyInBet={buyInBet}
         onAlibiAnswer={sendAlibiAnswer}
         onBuyInBet={sendBuyInBet}
+        ballot={ballot}
+        onBallot={(target: string) => new Promise<BallotResult>((resolve) => {
+          socket.timeout(3_000).emit('player:ballot-cast', target, (timeoutError: Error | null, result?: BallotResult) => {
+            resolve(timeoutError || !result ? { ok: false, error: 'Connexion perdue. Réessaie.' } : result)
+          })
+        })}
         onSafeCode={sendSafeCode}
         onSwitchChoice={chooseSwitch}
         safeClues={safeClues}
@@ -657,7 +672,9 @@ function PlayerExperience({
   onPriceGuess,
   onStreetBuzz,
   buyInBet,
+  ballot,
   onAlibiAnswer,
+  onBallot,
   onBuyInBet,
   onSafeCode,
   onSwitchChoice,
@@ -673,6 +690,8 @@ function PlayerExperience({
   wantedAnswers,
   wantedDrafts,
 }: {
+  ballot: BallotState | null
+  onBallot: (target: string) => Promise<BallotResult>
   answerPending: boolean
   barVotes: Record<string, BarChoice>
   connected: boolean
@@ -722,6 +741,15 @@ function PlayerExperience({
   const fm = state.viceFm
 
   if (buyIn.status === 'payout' || buyIn.status === 'sealed') return <LookAtTv />
+
+  // Between games: a ballot (one screen for everybody), the TV prompt, then the dossier invitation.
+  if (state.step && state.step.phase === 'vote' && ballot && !ballot.sealed && player.team) {
+    return <BallotPhone connected={connected} key={`ballot-${state.step.startedAt}`} onBallot={onBallot} player={player} state={state} />
+  }
+  if (state.step && state.step.phase !== 'due') {
+    if (state.step.phase === 'sealed' && state.step.kind === 'accusation') return <DossierInvitePhone connected={connected} player={player} state={state} />
+    return <LookAtTv />
+  }
 
   if (buyIn.status === 'betting') {
     return (
@@ -850,7 +878,7 @@ function PlayerExperience({
     return <ViceFmScoreboardPhone connected={connected} player={player} state={state} />
   }
 
-  if (['ready', 'numbers', 'molePink', 'moleCyan', 'bill', 'take'].includes(state.finale.status)) return <LookAtTv />
+  if (['ready', 'numbers', 'accusePink', 'molePink', 'accuseCyan', 'moleCyan', 'bill', 'take'].includes(state.finale.status)) return <LookAtTv />
   if (state.finale.status === 'winner') {
     return <FinaleWinnerPhone connected={connected} player={player} state={state} />
   }
@@ -3007,6 +3035,69 @@ function TeamPhone({
             ? 'Regarde le grand écran.'
             : state.moles.inPlay ? 'Ton dossier t’attend. Ouvre-le, seul.' : 'Tout le butin ira à ton crew.'}
         </p>
+      </motion.section>
+    </main>
+  )
+}
+
+// The ballot: the other members of your crew, one tap to pick, one tap to seal. The same screen for everybody.
+function BallotPhone({ connected, onBallot, player, state }: {
+  connected: boolean
+  onBallot: (target: string) => Promise<BallotResult>
+  player: Player
+  state: RoomState
+}) {
+  const step = state.step!
+  const [picked, setPicked] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
+  const [message, setMessage] = useState('')
+  const remainingMs = useCountdown(step.startedAt, step.durationMs, true, state.serverNow)
+  const candidates = state.players.filter((candidate) => candidate.team === player.team && candidate.id !== player.id)
+  async function seal() {
+    if (!picked || pending) return
+    setPending(true)
+    setMessage('')
+    const result = await onBallot(picked)
+    setPending(false)
+    if (!result.ok) setMessage(result.error)
+  }
+  return (
+    <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label={step.kind === 'accusation' ? 'ACCUSATION' : 'VOTE'} />
+      <section className="ballot-card glass-panel">
+        <h1>{step.kind === 'accusation' ? 'Qui est la taupe ?' : 'Qui est suspect ?'}</h1>
+        <PhoneTimer durationMs={step.durationMs} remainingMs={remainingMs} />
+        <div className="ballot-list">
+          {candidates.map((candidate) => (
+            <button
+              aria-pressed={picked === candidate.id}
+              className={`ballot-choice ${picked === candidate.id ? 'is-picked' : ''}`}
+              key={candidate.id}
+              onClick={() => setPicked(candidate.id)}
+              type="button"
+            >
+              <PlayerAvatar avatar={candidate.avatar} size="small" />
+              <span>{candidate.nickname}</span>
+            </button>
+          ))}
+        </div>
+        <p className="ballot-message">{message}</p>
+        <button className="primary-button ballot-seal" disabled={!picked || pending} onClick={seal} type="button">SCELLER</button>
+      </section>
+    </main>
+  )
+}
+
+// After the accusation is sealed every phone shows this: the same words for everybody.
+function DossierInvitePhone({ connected, player, state }: { connected: boolean; player: Player; state: RoomState }) {
+  return (
+    <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label="ACCUSATION SCELLÉE" />
+      <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
+        <p className="eyebrow">{crewWord(state, true)} {teamName(state, player.team)}</p>
+        <p className="waiting-message">Ton dossier t’attend. Ouvre-le, seul.</p>
       </motion.section>
     </main>
   )

@@ -314,6 +314,10 @@ export function cuesForChange(prev: RoomState | null, next: RoomState): CueName[
   if (next.finale.status === 'numbers' && next.finale.numbers.length > prev.finale.numbers.length) found.add('tile')
   if (prev.finale.status !== 'take' && next.finale.status === 'take') found.add('count')
 
+  // A vote opens (the stinger); it seals (the vault).
+  if (prev.step?.phase !== 'vote' && next.step?.phase === 'vote') found.add('sting')
+  if (prev.step?.phase !== 'sealed' && next.step?.phase === 'sealed') found.add('vault')
+
   // A Blackout cuts a crew's clock. A mole is unmasked in the finale.
   if (!blackoutIsLive(prev) && blackoutIsLive(next)) found.add('signal')
   if (
