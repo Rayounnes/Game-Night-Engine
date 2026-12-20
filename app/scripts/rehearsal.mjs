@@ -2749,6 +2749,56 @@ try {
     return moved
   }
 
+  // ---- The Buy-In payout and a step in the same gap: the payout shows first. Vice FM is not played
+  // after the accusation in this show, so nobody gets a mission. ----
+  await saveMoleConfig('payout then step', (config) => {
+    config.sequence = ['quiz', 'buyin', 'wanted', 'switch']
+    for (const key of miniGameKeys) config.games[key].mini = false
+    config.games.wanted.mini = true
+    config.games.wanted.miniRounds = 1
+    config.moles = { enabled: true, contractPoints: 500, bonusPoints: 500, blackoutSeconds: 4, accusationBefore: 'switch', voteAfter: ['wanted'], voteSeconds: 10, accusationPoints: 1000, missionPoints: 500, missionGoal: 2 }
+  })
+  await dealUntil('buyin', () => true, 'payout then step')
+  host.emit('host:buyin-start')
+  await waitFor(() => state.buyIn.status === 'betting', 'payout show betting')
+  for (const team of ['pink', 'cyan']) {
+    const bet = await acknowledge(players[playerIds.indexOf(state.buyIn.bankerIds[team])], 'player:buyin-bet', 0)
+    if (!bet.ok) throw new Error(`A bet of nothing was refused: ${bet.error}`)
+  }
+  await waitFor(() => state.buyIn.status === 'sealed', 'payout show sealed')
+  host.emit('host:buyin-continue')
+  await waitFor(() => state.buyIn.status === 'pending' && state.showFlow.currentSegment === 'wanted', 'payout show pending')
+  host.emit('host:wanted-start')
+  await waitFor(() => state.mostWanted.status === 'round', 'payout show wanted', 12_000)
+  host.emit('host:wanted-reveal')
+  await waitFor(() => state.mostWanted.status === 'reveal', 'payout show wanted reveal')
+  host.emit('host:wanted-finish')
+  // Most Wanted is a vote game and the game before the accusation game: only the accusation is due.
+  await waitFor(
+    () => state.buyIn.status === 'payout' && state.step?.kind === 'accusation' && state.step.phase === 'due',
+    'the payout and the accusation in the same gap',
+  )
+  host.emit('host:step-start')
+  await sleep(100)
+  if (state.step.phase !== 'due' || screenState.step.evidence !== null) throw new Error('A step started before the Buy-In payout was closed')
+  host.emit('host:buyin-dismiss')
+  await waitFor(() => state.buyIn.status === 'idle' && state.step?.phase === 'due', 'the payout closed, the step still due')
+  host.emit('host:step-start')
+  await waitFor(() => state.step.phase === 'evidence', 'the step starts after the payout')
+  host.emit('host:step-open-vote')
+  await waitFor(() => state.step.phase === 'vote', 'payout show accusation open')
+  const payoutMole = indexOfPlayer(entryOf('pink').playerId)
+  for (const index of crewMembers('pink').filter((candidate) => candidate !== payoutMole)) await ballot(index, payoutMole)
+  host.emit('host:step-close')
+  await waitFor(() => state.step.phase === 'sealed' && dossiers.get(payoutMole)?.cover === 'burned', 'payout show accusation sealed')
+  // The caught mole is locked. Vice FM does not follow, so there is no mission to give.
+  if (dossiers.get(payoutMole).mission !== null || !dossiers.get(payoutMole).locked || state.moles.report.missions.length !== 0) {
+    throw new Error('A mission was given although Vice FM is not played after the accusation')
+  }
+  host.emit('host:step-continue')
+  await waitFor(() => state.step === null, 'payout show accusation done')
+  passed('moles part 2: the Buy-In payout comes before a step; no mission when Vice FM does not follow the accusation')
+
   // ---- Not enough players: no moles, and the host console says why. ----
   await resetToLobby('too few players')
   for (const index of [5, 6, 7]) {
@@ -2757,7 +2807,8 @@ try {
   }
   dossiers.clear()
   const beforeSmall = state.updatedAt
-  host.emit('host:test-select-segment', 'focus')
+  // The first game after the quiz, whatever show the block above left in place.
+  host.emit('host:test-select-segment', state.settings.sequence[1])
   await waitFor(() => state.updatedAt !== beforeSmall && state.quiz.status === 'teams', 'picker with five players')
   await sleep(150)
   if (state.moles.inPlay || state.moles.detail !== null || !state.moles.reason?.includes('trois joueurs')) {
