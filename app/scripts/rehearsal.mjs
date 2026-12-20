@@ -218,7 +218,7 @@ try {
     acceptedAnswers: ['test'],
     multiplier: 1,
   })
-  editedConfig.labels = { crew: 'Gang', ledger: 'Livre des comptes', fund: 'Caisse', take: 'Butin', topCrew: 'Roi du casse' }
+  editedConfig.labels = { dark: 'Comptes noirs', crew: 'Gang', ledger: 'Livre des comptes', fund: 'Caisse', take: 'Butin', topCrew: 'Roi du casse' }
   editedConfig.games.quiz.beat = 'Casting'
   editedConfig.games.safe.beat = ''
   editedConfig.games.emoji.topics.films.beat = 'Indice · Films'
@@ -283,6 +283,10 @@ try {
       state.settings.labels.ledger === 'Livre des comptes' &&
       state.settings.labels.fund === 'Caisse' &&
       state.settings.labels.take === 'Butin' &&
+      state.settings.labels.dark === 'Comptes noirs' &&
+      state.settings.ending.darkLedger === true &&
+      state.settings.ending.darkFrom === 'fm' &&
+      state.settings.ending.nightInNumbers === true &&
       state.settings.labels.topCrew === 'Roi du casse' &&
       state.settings.beats.quiz === 'Casting' &&
       state.settings.beats.safe === '' &&
@@ -306,6 +310,23 @@ try {
     expectedRevision: savedConfig.config.revision,
   })
   if (refusedBeat.ok) throw new Error('A beat longer than 40 characters was accepted')
+  // The end of the night: the settings are validated at the server.
+  for (const [label, change] of [
+    ['an unknown dark start game', (config) => { config.ending.darkFrom = 'nope' }],
+    ['the quiz as dark start game', (config) => { config.ending.darkFrom = 'quiz' }],
+    ['The Buy-In at or after the dark start', (config) => { config.ending.darkFrom = 'price' }],
+    ['an empty dark label', (config) => { config.labels.dark = '' }],
+    ['a non boolean night in numbers', (config) => { config.ending.nightInNumbers = 'oui' }],
+  ]) {
+    const bad = structuredClone(savedConfig.config)
+    change(bad)
+    const refused = await acknowledge(admin, 'admin:save-config', { config: bad, expectedRevision: savedConfig.config.revision })
+    if (refused.ok) throw new Error(`The admin accepted ${label}`)
+    if (label.includes('Buy-In') && !refused.errors.some((message) => message.includes('Buy-In') && message.includes('scellés'))) {
+      throw new Error('The Buy-In refusal has no French explanation')
+    }
+  }
+  passed('end of the night: settings in the public settings, validated')
   passed('heist theme: labels and beats in the public settings, validated')
 
   // Sound settings: the config sets the live starting values, the host changes them live,
@@ -414,6 +435,8 @@ try {
   const fullRunConfig = structuredClone(restoredConfig.config)
   for (const key of miniGameKeys) fullRunConfig.games[key].mini = false
   fullRunConfig.sequence = [...fullOrder]
+  // Dark from The Switch, so The Switch, Vice FM and the first finale steps are all dark.
+  fullRunConfig.ending.darkFrom = 'switch'
   const savedFullRun = await acknowledge(admin, 'admin:save-config', {
     config: fullRunConfig,
     expectedRevision: restoredConfig.config.revision,
@@ -503,6 +526,12 @@ try {
   if (state.viceFm.status !== 'idle' || state.quiz.status !== 'teams') {
     throw new Error('A game started after the show was finished')
   }
+  // Loaded from the picker there is no data: no numbers step. The ledger is dark, so the take comes before the winner.
+  if (JSON.stringify(state.finale.steps) !== JSON.stringify(['ready', 'take', 'winner'])) {
+    throw new Error(`Picker finale steps: ${state.finale.steps.join(', ')}`)
+  }
+  host.emit('host:finale-next')
+  await waitFor(() => state.finale.status === 'take' && !state.ledger.dark, 'picker finale take')
   host.emit('host:finale-next')
   await waitFor(() => state.finale.status === 'winner' && state.finale.winnerTeam === 'tie', 'picker final verdict reveal')
   host.emit('host:finale-next')
@@ -591,6 +620,32 @@ try {
   const crewIndexes = (team) => state.players
     .map((player) => (player.team === team ? playerIds.indexOf(player.id) : -1))
     .filter((index) => index >= 0)
+
+  // While dark, neither the TV nor a phone can add the state up to the real crew totals.
+  const sumFor = (view, team) => view.players
+    .filter((player) => player.team === team)
+    .reduce((total, player) => total + player.teamScore, 0)
+  function assertDark(label) {
+    const real = { pink: crewScore('pink'), cyan: crewScore('cyan') }
+    if (real.pink <= 0 && real.cyan <= 0) throw new Error(`${label}: no money to hide, the check proves nothing`)
+    const views = [['TV', screenState], ['phone 1', playerStates.get(0)], ['phone 5', playerStates.get(4)]]
+    for (const [name, view] of views) {
+      if (!view?.ledger.dark) throw new Error(`${label}: the ledger is not dark for the ${name}`)
+      if (sumFor(view, 'pink') === real.pink || sumFor(view, 'cyan') === real.cyan) {
+        throw new Error(`${label}: the ${name} state adds up to a real crew total`)
+      }
+      if (view.finale.numbers.length > 0 && view.finale.status !== 'numbers') throw new Error(`${label}: night tiles reached the ${name} too early`)
+    }
+    if (!state.ledger.dark || sumFor(state, 'pink') !== real.pink) throw new Error(`${label}: the host lost the real totals`)
+  }
+  function assertRevealed(label) {
+    const real = { pink: crewScore('pink'), cyan: crewScore('cyan') }
+    for (const [name, view] of [['TV', screenState], ['phone 1', playerStates.get(0)]]) {
+      if (view.ledger.dark || sumFor(view, 'pink') !== real.pink || sumFor(view, 'cyan') !== real.cyan) {
+        throw new Error(`${label}: the ${name} does not show the real totals`)
+      }
+    }
+  }
 
   async function playEmoji(topic) {
     host.emit('host:emoji-start', topic)
@@ -1324,6 +1379,8 @@ try {
     if (!holder || holder.teamScore !== (scoresBefore.get(holder.id) ?? 0) + 500) {
       throw new Error('Switch points were not awarded')
     }
+    await waitFor(() => screenState.theSwitch.status === 'result' && playerStates.get(0)?.theSwitch.status === 'result', 'switch result reached the TV and a phone')
+    if (roundIndex === 1) assertDark('The Switch')
     host.emit('host:switch-next')
   }
   await waitFor(() => state.theSwitch.status === 'scoreboard', 'switch scoreboard')
@@ -1364,6 +1421,10 @@ try {
     if (roundIndex === 9 && !state.viceFm.results.every((result) => result.points >= 200)) {
       throw new Error('Vice FM double-points finale failed')
     }
+    if (roundIndex === 4) {
+      await waitFor(() => screenState.viceFm.status === 'reveal' && playerStates.get(0)?.viceFm.status === 'reveal', 'fm reveal reached the TV and a phone')
+      assertDark('Vice FM')
+    }
     host.emit(roundIndex === 9 ? 'host:fm-scoreboard' : 'host:fm-next')
   }
   await waitFor(() => state.viceFm.status === 'scoreboard', 'fm scoreboard')
@@ -1389,11 +1450,36 @@ try {
   const expectedWinner = crewScore('pink') === crewScore('cyan')
     ? 'tie'
     : crewScore('pink') > crewScore('cyan') ? 'pink' : 'cyan'
+  // The finale of a full show: ready, numbers, take, winner. Everything is dark until the take.
+  if (JSON.stringify(state.finale.steps) !== JSON.stringify(['ready', 'numbers', 'take', 'winner'])) {
+    throw new Error(`Finale steps: ${state.finale.steps.join(', ')}`)
+  }
+  if (JSON.stringify(screenState.finale.steps) !== JSON.stringify(state.finale.steps)) throw new Error('The finale steps did not reach the TV')
+  if (state.finale.numbers.length < 5) throw new Error(`The host got ${state.finale.numbers.length} night tiles, expected at least five`)
+  if (screenState.finale.numbers.length !== 0 || playerStates.get(0).finale.numbers.length !== 0) {
+    throw new Error('Night tiles reached the TV or a phone before the numbers step')
+  }
+  if (JSON.stringify(screenState).includes('fastest-buzz') || JSON.stringify(playerStates.get(0)).includes('fastest-buzz')) {
+    throw new Error('Collector data is in a TV or phone state before the numbers step')
+  }
+  assertDark('finale ready')
+  host.emit('host:finale-next')
+  await waitFor(() => state.finale.status === 'numbers', 'finale numbers')
+  await waitFor(() => screenState.finale.numbers.length === state.finale.numbers.length, 'night tiles appear one by one', 20_000)
+  if (screenState.finale.numbers.length > 8) throw new Error('More than eight night tiles')
+  if (playerStates.get(0).finale.status !== 'numbers') await waitFor(() => playerStates.get(0).finale.status === 'numbers', 'phone on numbers')
+  assertDark('finale numbers')
+  host.emit('host:finale-next')
+  await waitFor(() => state.finale.status === 'take' && screenState.finale.status === 'take', 'finale take')
+  if (state.finale.takeStartedAt === null) throw new Error('The take did not start')
+  await waitFor(() => !screenState.ledger.dark && !playerStates.get(0).ledger.dark, 'the take reveals the totals')
+  assertRevealed('finale take')
   host.emit('host:finale-next')
   await waitFor(() => state.finale.status === 'winner', 'finale winner')
   if (state.finale.winnerTeam !== expectedWinner || screenState.finale.winnerTeam !== expectedWinner) {
     throw new Error('The finale winner is wrong')
   }
+  assertRevealed('finale winner')
   passed('Vice FM finishes without a winner step; the finale reveals the winner')
 
   // Buy-In on the last game: bets settle before Vice FM computes its winner.
@@ -1445,7 +1531,7 @@ try {
   const finalPinkBanker = playerIds.indexOf(state.buyIn.bankerIds.pink)
   const finalCyanBanker = playerIds.indexOf(state.buyIn.bankerIds.cyan)
   await acknowledge(players[finalPinkBanker], 'player:buyin-bet', 100)
-  await acknowledge(players[finalCyanBanker], 'player:buyin-bet', 0)
+  await acknowledge(players[finalCyanBanker], 'player:buyin-bet', 50)
   await waitFor(() => state.buyIn.status === 'sealed', 'final buyin sealed')
   host.emit('host:buyin-continue')
   await waitFor(() => state.buyIn.status === 'pending' && state.showFlow.currentSegment === 'fm', 'final buyin pending')
@@ -1462,15 +1548,37 @@ try {
   if (crewScore('pink') !== 200 || crewScore('cyan') !== 200) throw new Error('Final scenario setup is not a tie before the payout')
   host.emit('host:fm-finish')
   await waitFor(() => state.finale.status === 'ready' && state.buyIn.status === 'payout', 'final fm finish and payout')
-  if (crewScore('pink') !== 300 || crewScore('cyan') !== 200 || state.finale.winnerTeam !== null) {
+  if (crewScore('pink') !== 300 || crewScore('cyan') !== 150 || state.finale.winnerTeam !== null) {
     throw new Error('The Buy-In was not settled before the finale')
   }
-  if (state.buyIn.payout.pink.delta !== 100 || state.buyIn.payout.cyan.delta !== 0) throw new Error('Final Buy-In payout is wrong')
+  if (state.buyIn.payout.pink.delta !== 100 || state.buyIn.payout.cyan.delta !== -50) throw new Error('Final Buy-In payout is wrong')
   host.emit('host:finale-next')
   await sleep(100)
   if (state.finale.status !== 'ready') throw new Error('The finale moved on while the Buy-In payout was showing')
   host.emit('host:buyin-dismiss')
   await waitFor(() => state.buyIn.status === 'idle', 'final buyin dismiss')
+  // The start game of the dark ledger is not in this show: it never goes dark and there is no take.
+  if (JSON.stringify(state.finale.steps) !== JSON.stringify(['ready', 'numbers', 'winner']) || state.ledger.dark) {
+    throw new Error(`Short show finale: ${state.finale.steps.join(', ')} dark=${state.ledger.dark}`)
+  }
+  host.emit('host:finale-next')
+  await waitFor(() => state.finale.status === 'numbers', 'short show numbers')
+  const tileOf = (id) => state.finale.numbers.find((tile) => tile.id === id)
+  const nick = (index) => state.players.find((player) => player.id === playerIds[index]).nickname
+  const richest = tileOf('richest')
+  if (!richest || richest.who !== nick(crewIndexes('cyan')[0]) || richest.kind !== 'money' || richest.value !== 200) {
+    throw new Error(`Richest tile: ${JSON.stringify(richest)}`)
+  }
+  const loss = tileOf('biggest-loss')
+  if (!loss || loss.value !== -50 || !loss.who.includes('CITY') || loss.detail !== 'The Buy-In') {
+    throw new Error(`Biggest loss tile: ${JSON.stringify(loss)}`)
+  }
+  const fastest = tileOf('fastest-buzz')
+  const buzzers = [nick(crewIndexes('cyan')[0]), nick(crewIndexes('pink')[0])]
+  if (!fastest || !buzzers.includes(fastest.who) || fastest.kind !== 'time' || fastest.value <= 0 || fastest.value > 5_000) {
+    throw new Error(`Fastest buzz tile: ${JSON.stringify(fastest)}`)
+  }
+  if (state.finale.numbers.some((tile) => tile.id === 'best-bluff' || tile.id === 'red-hand')) throw new Error('A tile with no data was shown')
   host.emit('host:finale-next')
   await waitFor(() => state.finale.status === 'winner' && state.finale.winnerTeam === 'pink', 'final winner after the payout')
   passed('Buy-In on the last game is paid before the finale winner is computed')
@@ -1558,6 +1666,34 @@ try {
   host.emit('host:dye-finish')
   await waitFor(() => state.dyePack.completed && state.showFlow.currentSegment === 'fm', 'mini dye finish')
   passed('Mini events: no intro, capped rounds, no scoreboard')
+
+  // The finale is a list of steps that follows the settings.
+  for (const [label, ending, expectedSteps, expectDark] of [
+    ['dark ledger off', { darkLedger: false, darkFrom: 'fm', nightInNumbers: true }, ['ready', 'winner'], false],
+    ['night in numbers off', { darkLedger: true, darkFrom: 'fm', nightInNumbers: false }, ['ready', 'take', 'winner'], true],
+    ['both off', { darkLedger: false, darkFrom: 'fm', nightInNumbers: false }, ['ready', 'winner'], false],
+  ]) {
+    host.emit('host:quiz-reset')
+    await waitFor(() => state.showFlow.currentIndex === 0 && state.quiz.status === 'idle', `reset for finale variant: ${label}`)
+    const current = await acknowledgeOnly(admin, 'admin:get-config')
+    const variant = structuredClone(current.config)
+    variant.ending = ending
+    const savedVariant = await acknowledge(admin, 'admin:save-config', { config: variant, expectedRevision: current.config.revision })
+    if (!savedVariant.ok) throw new Error(`Finale variant save failed (${label}): ${savedVariant.errors.join(' ')}`)
+    await waitFor(() => state.settings.ending.darkLedger === ending.darkLedger && state.settings.ending.nightInNumbers === ending.nightInNumbers, `finale variant applied: ${label}`)
+    host.emit('host:test-select-segment', 'finale')
+    await waitFor(() => state.finale.status === 'ready' && state.showFlow.finished, `finale variant loaded: ${label}`)
+    if (JSON.stringify(state.finale.steps) !== JSON.stringify(expectedSteps)) {
+      throw new Error(`Finale steps with ${label}: ${state.finale.steps.join(', ')}`)
+    }
+    if (state.ledger.dark !== expectDark || screenState.ledger.dark !== expectDark) throw new Error(`Dark flag with ${label}`)
+    for (let index = 1; index < expectedSteps.length; index += 1) {
+      host.emit('host:finale-next')
+      await waitFor(() => state.finale.status === expectedSteps[index], `finale step ${expectedSteps[index]} with ${label}`)
+    }
+    if (state.finale.winnerTeam !== 'tie') throw new Error(`Finale winner with ${label}`)
+  }
+  passed('finale steps follow the settings: dark ledger off, night in numbers off, both off')
 
   console.log('\nPASS: complete show rehearsal')
 } finally {

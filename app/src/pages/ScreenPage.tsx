@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowLeftRight, BellRing, Bomb, BriefcaseBusiness, Check, Coins, Disc3, Droplets, Fingerprint, Flame, LockKeyhole, LockKeyholeOpen, Radio, ScanSearch, ThumbsDown, ThumbsUp, Trophy, Vault, Volume2, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
-import type { CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
 import { MiamiBackdrop } from '../components/MiamiBackdrop'
 import { PlayerAvatar } from '../components/PlayerAvatar'
@@ -9,8 +9,9 @@ import { PlayerIdCard } from '../components/PlayerIdCard'
 import { VicePriceIcon } from '../components/VicePriceIcon'
 import { formatPrice } from '../formatPrice'
 import { formatEventDate } from '../formatEventDate'
-import { crewTotalLabel, crewWord, formatMoney, formatMoneyDelta } from '../money'
-import type { Player, RoomState } from '../types'
+import { TAKE_COUNT_MS } from '../types'
+import { crewTotal, crewTotalLabel, crewTotalText, crewWord, formatMoney, formatMoneyDelta, ledgerTitle } from '../money'
+import type { NightTile, Player, RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
 import { useSound } from '../sound/useSound'
@@ -86,6 +87,10 @@ export function ScreenPage() {
           <BuyInSealedScreen key="buyin-sealed" state={state} />
         ) : state.finale.status === 'ready' ? (
           <FinaleReadyScreen key="finale-ready" state={state} />
+        ) : state.finale.status === 'numbers' ? (
+          <FinaleNumbersScreen key="finale-numbers" state={state} />
+        ) : state.finale.status === 'take' ? (
+          <FinaleTakeScreen key="finale-take" state={state} />
         ) : state.finale.status === 'winner' ? (
           <FinaleWinnerScreen key="finale-winner" state={state} />
         ) : state.alibi.status === 'transition' ? (
@@ -522,13 +527,13 @@ function TheSwitchScoreboard({ state }: { state: RoomState }) {
     >
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.switch.toUpperCase()} TERMINÉ</p>
-        <h1>{state.settings.labels.ledger}</h1>
+        <h1>{ledgerTitle(state)}</h1>
         <p>Prochaine étape : {state.theSwitch.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -667,13 +672,13 @@ function SafeCrackerScoreboard({ state }: { state: RoomState }) {
     >
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.safe.toUpperCase()} TERMINÉ</p>
-        <h1>{state.settings.labels.ledger}</h1>
+        <h1>{ledgerTitle(state)}</h1>
         <p>Prochaine étape : {state.safeCracker.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -751,13 +756,13 @@ function DyePackScoreboard({ state }: { state: RoomState }) {
     <motion.section className="screen-content teams-screen" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.dye.toUpperCase()} TERMINÉ</p>
-        <h1>{state.settings.labels.ledger}</h1>
+        <h1>{ledgerTitle(state)}</h1>
         <p>Prochaine étape : {state.dyePack.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -896,13 +901,13 @@ function AlibiScoreboard({ state }: { state: RoomState }) {
     <motion.section className="screen-content teams-screen" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.alibi.toUpperCase()} TERMINÉ</p>
-        <h1>{state.settings.labels.ledger}</h1>
+        <h1>{ledgerTitle(state)}</h1>
         <p>Prochaine étape : {state.alibi.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -1117,13 +1122,13 @@ function ViceFmScoreboard({ state }: { state: RoomState }) {
     >
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.fm.toUpperCase()} TERMINÉ</p>
-        <h1>{state.settings.labels.ledger}</h1>
+        <h1>{ledgerTitle(state)}</h1>
         <p>Les montants sont conservés.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -1149,14 +1154,97 @@ function FinaleReadyScreen({ state }: { state: RoomState }) {
   )
 }
 
+// 0,42 s: the value of a tile, written the French way.
+function formatSeconds(ms: number, digits: number): string {
+  return `${(ms / 1000).toFixed(digits).replace('.', ',')} s`
+}
+
+function formatTileValue(tile: NightTile): string {
+  switch (tile.kind) {
+    case 'time': return formatSeconds(tile.value, 2)
+    case 'crewTime': return formatSeconds(tile.value, 1)
+    case 'money': return formatMoney(tile.value)
+    case 'points': return `${tile.value} pts`
+    case 'duel': return `duel ${tile.value}`
+    default: return String(tile.value)
+  }
+}
+
+function FinaleNumbersScreen({ state }: { state: RoomState }) {
+  const tiles = state.finale.numbers
+  return (
+    <motion.section
+      className="screen-content finale-numbers-screen"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <p className="eyebrow">{state.settings.event.title}</p>
+      <h1>La soirée en chiffres</h1>
+      <div className="night-tiles">
+        {tiles.map((tile) => (
+          <motion.article
+            className={`night-tile night-tile-${tile.kind}`}
+            initial={{ opacity: 0, y: 24, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            key={tile.id}
+            transition={{ type: 'spring', stiffness: 240, damping: 22 }}
+          >
+            <span>{tile.label}</span>
+            <strong>{tile.who}</strong>
+            <b>{formatTileValue(tile)}</b>
+            {tile.detail && <small>{tile.detail}</small>}
+          </motion.article>
+        ))}
+      </div>
+    </motion.section>
+  )
+}
+
+// Both totals climb from zero at the same speed, so the smaller one stops first.
+function FinaleTakeScreen({ state }: { state: RoomState }) {
+  const totals = { pink: crewTotal(state, 'pink') ?? 0, cyan: crewTotal(state, 'cyan') ?? 0 }
+  const startedAt = state.finale.takeStartedAt
+  const serverNow = state.serverNow
+  const [progress, setProgress] = useState(0)
+
+  useEffect(() => {
+    if (startedAt === null) return
+    const offsetMs = serverNow - Date.now()
+    const update = () => setProgress(Math.min(1, Math.max(0, (Date.now() + offsetMs - startedAt) / TAKE_COUNT_MS)))
+    update()
+    const interval = window.setInterval(update, 40)
+    return () => window.clearInterval(interval)
+  }, [serverNow, startedAt])
+
+  const largest = Math.max(Math.abs(totals.pink), Math.abs(totals.cyan))
+  const shown = (total: number) => {
+    const climbed = Math.min(Math.abs(total), Math.round(largest * progress))
+    return total < 0 ? -climbed : climbed
+  }
+  return (
+    <motion.section
+      className="screen-content finale-take-screen"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <div className="take-crews">
+        <div className="take-crew take-pink">
+          <span>{crewWord(state, true)} {state.settings.teams.pink.name}</span>
+          <strong>{formatMoney(shown(totals.pink))}</strong>
+        </div>
+        <div className="take-crew take-cyan">
+          <span>{crewWord(state, true)} {state.settings.teams.cyan.name}</span>
+          <strong>{formatMoney(shown(totals.cyan))}</strong>
+        </div>
+      </div>
+    </motion.section>
+  )
+}
+
 function FinaleWinnerScreen({ state }: { state: RoomState }) {
   const fm = state.finale
-  const viceScore = state.players
-    .filter((player) => player.team === 'pink')
-    .reduce((total, player) => total + player.teamScore, 0)
-  const cityScore = state.players
-    .filter((player) => player.team === 'cyan')
-    .reduce((total, player) => total + player.teamScore, 0)
   const tie = fm.winnerTeam === 'tie'
   const winnerName = fm.winnerTeam === 'pink'
     ? state.settings.teams.pink.name
@@ -1178,9 +1266,9 @@ function FinaleWinnerScreen({ state }: { state: RoomState }) {
       <h1>{tie ? 'ÉGALITÉ' : `${state.settings.labels.topCrew.toUpperCase()} ${winnerName}`}</h1>
       <h2>{tie ? 'TOUT LE MONDE GAGNE' : 'GAGNE LA VILLE'}</h2>
       <div className="fm-final-score">
-        <span>{state.settings.teams.pink.name} <strong>{formatMoney(viceScore)}</strong></span>
+        <span>{state.settings.teams.pink.name} <strong>{crewTotalText(state, 'pink')}</strong></span>
         <i>—</i>
-        <span><strong>{formatMoney(cityScore)}</strong> {state.settings.teams.cyan.name}</span>
+        <span><strong>{crewTotalText(state, 'cyan')}</strong> {state.settings.teams.cyan.name}</span>
       </div>
       <div className="fm-winner-players">
         {winners.map((player) => (
@@ -1288,13 +1376,13 @@ function FocusScoreboard({ state }: { state: RoomState }) {
     <motion.section className="screen-content teams-screen" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.focus.toUpperCase()} TERMINÉ</p>
-        <h1>{state.settings.labels.ledger}</h1>
+        <h1>{ledgerTitle(state)}</h1>
         <p>Prochaine étape : {state.focus.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -1440,13 +1528,13 @@ function TheHeistScoreboard({ state }: { state: RoomState }) {
     >
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.heist.toUpperCase()} TERMINÉ</p>
-        <h1>{state.settings.labels.ledger}</h1>
+        <h1>{ledgerTitle(state)}</h1>
         <p>Prochaine étape : {state.theHeist.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -1565,13 +1653,13 @@ function BarScoreboard({ state }: { state: RoomState }) {
     <motion.section className="screen-content teams-screen" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.bar.toUpperCase()} TERMINÉ</p>
-        <h1>{state.settings.labels.ledger}</h1>
+        <h1>{ledgerTitle(state)}</h1>
         <p>Prochaine étape : {state.barOuPasBar.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -1695,13 +1783,13 @@ function MostWantedScoreboard({ state }: { state: RoomState }) {
     >
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.wanted.toUpperCase()} TERMINÉ</p>
-        <h1>{state.settings.labels.ledger}</h1>
+        <h1>{ledgerTitle(state)}</h1>
         <p>Prochaine étape : {state.mostWanted.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -1878,13 +1966,13 @@ function VicePriceScoreboard({ state }: { state: RoomState }) {
     >
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.price.toUpperCase()} TERMINÉ</p>
-        <h1>{state.settings.labels.ledger}</h1>
+        <h1>{ledgerTitle(state)}</h1>
         <p>Prochaine étape : {state.vicePrice.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -2005,13 +2093,13 @@ function StreetScrambleScoreboard({ state }: { state: RoomState }) {
     >
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.street.toUpperCase()} TERMINÉ</p>
-        <h1>{state.settings.labels.ledger}</h1>
+        <h1>{ledgerTitle(state)}</h1>
         <p>Prochaine étape : {state.streetScramble.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -2153,13 +2241,13 @@ function EmojiGangScoreboard({ state }: { state: RoomState }) {
     >
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.emoji.toUpperCase()} TERMINÉ</p>
-        <h1>{state.settings.labels.ledger}</h1>
+        <h1>{ledgerTitle(state)}</h1>
         <p>Prochain jeu : {state.emojiGang.nextGame}.</p>
       </div>
       <div className="teams-grid">
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
@@ -2223,19 +2311,11 @@ function getTeamGain(
 }
 
 function TeamScoresBar({ state }: { state: RoomState }) {
-  const players = state.players
-  const viceScore = players
-    .filter((player) => player.team === 'pink')
-    .reduce((total, player) => total + player.teamScore, 0)
-  const cityScore = players
-    .filter((player) => player.team === 'cyan')
-    .reduce((total, player) => total + player.teamScore, 0)
-
   return (
     <div className="team-scores-bar">
-      <div className="score-vice"><span>{state.settings.teams.pink.name}</span><strong>{formatMoney(viceScore)}</strong></div>
+      <div className="score-vice"><span>{state.settings.teams.pink.name}</span><strong>{crewTotalText(state, 'pink')}</strong></div>
       <small className="team-scores-label">{crewTotalLabel(state)}</small>
-      <div className="score-city"><strong>{formatMoney(cityScore)}</strong><span>{state.settings.teams.cyan.name}</span></div>
+      <div className="score-city"><strong>{crewTotalText(state, 'cyan')}</strong><span>{state.settings.teams.cyan.name}</span></div>
     </div>
   )
 }
@@ -2283,6 +2363,8 @@ function TeamsScreen({ state }: { state: RoomState }) {
   const afterIntermission = state.showFlow.currentIndex > 1
   const nextSegment = segmentName(state, state.showFlow.currentSegment)
   const nextBeat = beatForSegment(state, state.showFlow.currentSegment)
+  // The ledger goes dark on the screen that introduces its first game: say so, once.
+  const announcesDark = afterIntermission && state.ledger.dark && state.showFlow.currentSegment === state.settings.ending.darkFrom
 
   return (
     <motion.section
@@ -2295,26 +2377,27 @@ function TeamsScreen({ state }: { state: RoomState }) {
         {afterIntermission && nextBeat && <p className="beat-line">{nextBeat}</p>}
         <h1>{afterIntermission ? nextSegment : `Les ${state.settings.labels.crew}s`}</h1>
         <p>
-          {afterIntermission
-            ? 'Les montants sont conservés.'
-            : 'Les montants repartent à zéro.'}
+          {announcesDark
+            ? 'À partir de maintenant, les comptes sont scellés.'
+            : afterIntermission
+              ? 'Les montants sont conservés.'
+              : 'Les montants repartent à zéro.'}
         </p>
       </div>
       <div className="teams-grid">
-        <TeamCard cards={afterIntermission ? undefined : { date: state.settings.event.date, word: crewWord(state, true), crewName: state.settings.teams.pink.name }} name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <TeamCard state={state} cards={afterIntermission ? undefined : { date: state.settings.event.date, word: crewWord(state, true), crewName: state.settings.teams.pink.name }} name={`${crewWord(state, true)} ${state.settings.teams.pink.name}`} players={pink} team="pink" />
         <div className="versus-mark">VS</div>
-        <TeamCard cards={afterIntermission ? undefined : { date: state.settings.event.date, word: crewWord(state, true), crewName: state.settings.teams.cyan.name }} name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+        <TeamCard state={state} cards={afterIntermission ? undefined : { date: state.settings.event.date, word: crewWord(state, true), crewName: state.settings.teams.cyan.name }} name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
   )
 }
 
-function TeamCard({ cards, name, players, team }: { cards?: { date: string; word: string; crewName: string }; name: string; players: Player[]; team: 'pink' | 'cyan' }) {
-  const score = players.reduce((total, player) => total + player.teamScore, 0)
+function TeamCard({ cards, name, players, state, team }: { state: RoomState; cards?: { date: string; word: string; crewName: string }; name: string; players: Player[]; team: 'pink' | 'cyan' }) {
   return (
     <article className={`team-card team-${team}`}>
       <span>{name}</span>
-      <strong>{formatMoney(score)}</strong>
+      <strong>{crewTotalText(state, team)}</strong>
       {cards ? (
         <div className="team-id-cards">
           {players.map((player) => (

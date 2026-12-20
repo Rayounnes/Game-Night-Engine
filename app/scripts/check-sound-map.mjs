@@ -218,4 +218,34 @@ check('at most two cues per change, the most important first', () => {
   assert.equal(new Set(cues).size, cues.length)
 })
 
+check('dark ledger: a gain still plays cash; going dark and the reveal play nothing', () => {
+  const lit = next(base(), (s) => { s.players.push(player('a', 'pink', 900), player('b', 'cyan', 400)) })
+  // The server sends amounts relative to the moment it went dark: back to zero.
+  const dark = next(lit, (s) => { s.ledger.dark = true; s.players[0].teamScore = 0; s.players[1].teamScore = 0 })
+  assert.deepEqual(cuesForChange(lit, dark), [], 'going dark must not sound like a loss')
+  const gain = next(dark, (s) => { s.players[0].teamScore = 150 })
+  assert.deepEqual(cuesForChange(dark, gain), ['cash'])
+  const loss = next(gain, (s) => { s.players[1].teamScore = -250 })
+  assert.deepEqual(cuesForChange(gain, loss), ['thud'])
+  const revealed = next(loss, (s) => { s.ledger.dark = false; s.players[0].teamScore = 1050; s.players[1].teamScore = 150 })
+  assert.deepEqual(cuesForChange(loss, revealed), [], 'the reveal must not sound like a gain')
+})
+
+check('night in numbers: one cue per new tile; the take has the count-up cue', () => {
+  const ready = next(base(), (s) => { s.finale.status = 'ready'; s.finale.steps = ['ready', 'numbers', 'take', 'winner'] })
+  const numbers = next(ready, (s) => { s.finale.status = 'numbers' })
+  assert.deepEqual(cuesForChange(ready, numbers), [])
+  const tile = { id: 'a', label: 'x', who: 'y', kind: 'count', value: 1, detail: null }
+  const first = next(numbers, (s) => { s.finale.numbers = [tile] })
+  assert.deepEqual(cuesForChange(numbers, first), ['tile'])
+  const second = next(first, (s) => { s.finale.numbers = [tile, { ...tile, id: 'b' }] })
+  assert.deepEqual(cuesForChange(first, second), ['tile'])
+  const take = next(second, (s) => { s.finale.status = 'take'; s.ledger.dark = false })
+  assert.deepEqual(cuesForChange(second, take), ['count'])
+  const winner = next(take, (s) => { s.finale.status = 'winner' })
+  assert.deepEqual(cuesForChange(take, winner), ['jingle'])
+  assert.deepEqual(activeLoops(numbers), [])
+  assert.deepEqual(activeLoops(take), [])
+})
+
 console.log(`PASS: sound mapping (${passed} checks)`)

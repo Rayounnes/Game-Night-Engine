@@ -512,7 +512,14 @@ export type SegmentId =
   | 'fm'
 
 // The five words of the heist theme, editable in the admin.
+export type EndingSettings = {
+  darkLedger: boolean
+  darkFrom: SegmentId
+  nightInNumbers: boolean
+}
+
 export type LabelSettings = {
+  dark: string
   crew: string
   ledger: string
   fund: string
@@ -547,6 +554,7 @@ export type PublicShowSettings = {
   }
   buzzer: { points: number }
   labels: LabelSettings
+  ending: EndingSettings
   beats: Record<
     'quiz' | 'emoji' | 'street' | 'price' | 'bar' | 'wanted' | 'focus' | 'heist' | 'safe' | 'dye' | 'alibi' | 'buyin' | 'switch' | 'fm',
     string
@@ -588,14 +596,42 @@ export type ShowFlowState = {
   finished: boolean
 }
 
-// Steps of the final verdict, in order. Adding a step means adding an id here.
-export const FINALE_STEPS = ['ready', 'winner'] as const
+// Every step the final verdict can have, in order. A finale runs the ones that are switched on
+// (see `steps` in the state). Adding a step: add its id here, a handler in the server, a screen on
+// the TV and a label on the host console.
+export const FINALE_STEPS = ['ready', 'numbers', 'take', 'winner'] as const
 export type FinaleStep = (typeof FINALE_STEPS)[number]
+
+// How the take count-up runs: both crews climb at the same speed and the smaller one stops first.
+export const TAKE_COUNT_MS = 4_000
+
+export type NightTileKind = 'time' | 'money' | 'points' | 'count' | 'duel' | 'crewTime'
+
+// One number of the night. `value` depends on `kind`: milliseconds, points of money, quiz points,
+// a count, a duel number (1 based) or milliseconds for a crew.
+export type NightTile = {
+  id: string
+  label: string
+  who: string
+  kind: NightTileKind
+  value: number
+  detail: string | null
+}
 
 export type FinaleState = {
   status: 'idle' | FinaleStep
   steps: FinaleStep[]
   winnerTeam: CrewId | 'tie' | null
+  // Tiles shown so far. The host console gets every tile as soon as the finale starts.
+  numbers: NightTile[]
+  // Server time when the count-up of the take started.
+  takeStartedAt: number | null
+}
+
+// While the ledger is dark, `teamScore` of each player is relative to the moment it went dark,
+// so no crew total can be computed from the state. The host state keeps the real values.
+export type LedgerState = {
+  dark: boolean
 }
 
 export type TestSegmentId = SegmentId | 'finale'
@@ -624,6 +660,7 @@ export type RoomState = {
   theSwitch: TheSwitchState
   viceFm: ViceFmState
   finale: FinaleState
+  ledger: LedgerState
   sound: LiveSoundState
   updatedAt: number
   serverNow: number

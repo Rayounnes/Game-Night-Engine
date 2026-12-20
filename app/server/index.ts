@@ -18,6 +18,7 @@ import {
   type EmojiGangTopicId,
   FINALE_STEPS,
   type FinaleStep,
+  type NightTile,
   type JoinRequest,
   type JoinResult,
   type MostWantedAnswerResult,
@@ -158,6 +159,7 @@ const state: RoomState = {
   theSwitch: createEmptyTheSwitchState(),
   viceFm: createEmptyViceFmState(),
   finale: createEmptyFinaleState(),
+  ledger: { dark: false },
   sound: { muted: !showConfig.sound.enabled, volume: showConfig.sound.volume },
   updatedAt: Date.now(),
   serverNow: Date.now(),
@@ -786,6 +788,8 @@ function canOpenBuzzer(): boolean {
     state.viceFm.status === 'idle'
 }
 
+let buzzerOpenedAt = 0
+
 function openBuzzer() {
   if (!canOpenBuzzer() || !state.players.some((player) => player.connected)) return
   state.buzzer = {
@@ -794,6 +798,7 @@ function openBuzzer() {
     context: 'free',
     runId: randomUUID(),
   }
+  buzzerOpenedAt = Date.now()
   updateState()
 }
 
@@ -808,6 +813,7 @@ function recordBuzzer(playerId: string | undefined): BuzzerBuzzResult {
   if (state.buzzer.lockedPlayerIds.includes(player.id)) {
     return { ok: false, error: 'Tu as déjà tenté cette question.' }
   }
+  recordBuzzTime(player.id, Date.now() - (state.buzzer.context === 'emoji' ? (state.emojiGang.startedAt ?? Date.now()) : buzzerOpenedAt))
   state.buzzer.status = 'buzzed'
   state.buzzer.buzzedPlayerId = player.id
   if (state.buzzer.context === 'emoji') clearEmojiGangTimer()
@@ -824,6 +830,8 @@ function resolveBuzzerWrong() {
     state.buzzer.lockedPlayerIds = [...state.buzzer.lockedPlayerIds, playerId]
   }
   state.buzzer.buzzedPlayerId = null
+  recordWrongBuzz(playerId)
+  buzzerOpenedAt = Date.now()
   const eligiblePlayers = state.players.filter(
     (player) => player.connected && !state.buzzer.lockedPlayerIds.includes(player.id),
   )
@@ -841,7 +849,7 @@ function resolveBuzzerCorrect() {
   )
   if (!player) return
   const points = showConfig.buzzer.points
-  if (player.team) player.teamScore += points
+  if (player.team) creditPlayer(player, points)
   else player.quizScore += points
   state.buzzer.status = 'correct'
   state.buzzer.winnerPlayerId = player.id
@@ -856,6 +864,7 @@ function closeBuzzer() {
 }
 
 function startQuiz() {
+  if (state.quiz.status === 'idle') resetNightStats()
   if (
     state.quiz.status !== 'idle' ||
     !canStartSegment('quiz') ||
@@ -1008,6 +1017,7 @@ function showLeaderboard() {
 function formTeams() {
   if (state.quiz.status !== 'leaderboard') return
   const ranking = getRanking()
+  recordQuizTop(ranking[0])
   const splitIndex = Math.ceil(ranking.length / 2)
   const pinkTeam = new Set(ranking.slice(0, splitIndex))
 
@@ -1059,6 +1069,7 @@ function selectTestSegment(value: unknown) {
 }
 
 function resetShowState(target: TestSegmentId) {
+  resetNightStats()
   const toFinale = target === 'finale'
   const segment: SegmentId = toFinale ? showConfig.sequence.at(-1)! : target
   clearQuizTimer()
@@ -1285,7 +1296,7 @@ function resolveEmojiGangBuzz(action: 'award' | 'deduct' | 'retry') {
 
   if (action === 'award') {
     const points = showConfig.games.emoji.scoring.award
-    player.teamScore += points
+    creditPlayer(player, points)
     state.emojiGang.results = [
       ...state.emojiGang.results,
       { playerId: player.id, points },
@@ -1297,7 +1308,8 @@ function resolveEmojiGangBuzz(action: 'award' | 'deduct' | 'retry') {
 
   if (action === 'deduct') {
     const points = showConfig.games.emoji.scoring.deduct
-    player.teamScore -= points
+    creditPlayer(player, -points)
+    recordWrongBuzz(player.id)
     state.emojiGang.results = [
       ...state.emojiGang.results,
       { playerId: player.id, points: -points },
@@ -1626,6 +1638,7 @@ function recordStreetBuzz(playerId: string | undefined): FocusBuzzResult {
     revealStreetScramble()
     return { ok: false, error: 'Le temps est écoulé.' }
   }
+  recordBuzzTime(player.id, elapsedMs)
   clearStreetScrambleTimer()
   state.streetScramble.status = 'buzzed'
   state.streetScramble.startedAt = null
@@ -1647,7 +1660,7 @@ function resolveStreetCorrect() {
     : 0
   const points = showConfig.games.street.scoring.base +
     Math.round(showConfig.games.street.scoring.speedBonus * remainingRatio)
-  player.teamScore += points
+  creditPlayer(player, points)
   state.streetScramble.status = 'reveal'
   state.streetScramble.startedAt = null
   state.streetScramble.correctPlayerId = player.id
@@ -1662,6 +1675,7 @@ function resolveStreetWrong() {
   if (!state.streetScramble.lockedPlayerIds.includes(wrongPlayerId)) {
     state.streetScramble.lockedPlayerIds = [...state.streetScramble.lockedPlayerIds, wrongPlayerId]
   }
+  recordWrongBuzz(wrongPlayerId)
   const everyoneLocked = state.players
     .filter((player) => player.connected && player.team)
     .every((player) => state.streetScramble.lockedPlayerIds.includes(player.id))
@@ -1897,7 +1911,7 @@ function revealVicePrice() {
         ? showConfig.games.price.scoring.exact
         : showConfig.games.price.scoring.first
       : rank === 2 ? showConfig.games.price.scoring.second : 0
-    player.teamScore += points
+    creditPlayer(player, points)
     return {
       playerId: player.id,
       submitted: true,
@@ -2131,7 +2145,7 @@ function revealBarOuPasBar() {
     )
     const points = showConfig.games.bar.scoring.base +
       Math.round(showConfig.games.bar.scoring.speedBonus * remainingRatio)
-    player.teamScore += points
+    creditPlayer(player, points)
     return { playerId: player.id, choice: vote.choice, points }
   })
   state.barOuPasBar.status = 'reveal'
@@ -2350,7 +2364,7 @@ function revealMostWanted() {
     )
     const points = showConfig.games.wanted.scoring.base +
       Math.round(showConfig.games.wanted.scoring.speedBonus * remainingRatio)
-    player.teamScore += points
+    creditPlayer(player, points)
     return { playerId: player.id, points }
   })
 
@@ -2522,6 +2536,7 @@ function recordFocusBuzz(playerId: string | undefined): FocusBuzzResult {
     revealFocus()
     return { ok: false, error: 'Le temps est écoulé.' }
   }
+  recordBuzzTime(player.id, elapsedMs)
   clearFocusTimer()
   state.focus.status = 'buzzed'
   state.focus.startedAt = null
@@ -2543,7 +2558,7 @@ function resolveFocusCorrect() {
     : 0
   const points = showConfig.games.focus.scoring.base +
     Math.round(showConfig.games.focus.scoring.speedBonus * remainingRatio)
-  player.teamScore += points
+  creditPlayer(player, points)
   state.focus.status = 'reveal'
   state.focus.startedAt = null
   state.focus.correctPlayerId = player.id
@@ -2558,6 +2573,7 @@ function resolveFocusWrong() {
   if (!state.focus.lockedPlayerIds.includes(wrongPlayerId)) {
     state.focus.lockedPlayerIds = [...state.focus.lockedPlayerIds, wrongPlayerId]
   }
+  recordWrongBuzz(wrongPlayerId)
   if (state.players.every((player) => state.focus.lockedPlayerIds.includes(player.id))) {
     revealFocus()
     return
@@ -2738,7 +2754,7 @@ function resolveTheHeistWord(outcome: 'correct' | 'passed') {
     const clueGiver = state.players.find(
       (player) => player.id === state.theHeist.clueGiverId,
     )
-    if (clueGiver) clueGiver.teamScore += showConfig.games.heist.pointsPerWord
+    if (clueGiver) creditPlayer(clueGiver, showConfig.games.heist.pointsPerWord)
     state.theHeist.correctCount += 1
   } else {
     state.theHeist.passedCount += 1
@@ -2766,6 +2782,7 @@ function resolveTheHeistWord(outcome: 'correct' | 'passed') {
 function endTheHeistTurn() {
   if (state.theHeist.status !== 'turn') return
   clearTheHeistTimer()
+  recordHeistTurn(state.theHeist.clueGiverId, state.theHeist.correctCount)
   state.theHeist.status = 'summary'
   state.theHeist.startedAt = null
   state.theHeist.secretWord = null
@@ -2962,7 +2979,8 @@ function resolveTheSwitchChoice(
   const moneyHolder = state.players.find((player) => player.id === moneyHolderId)
   if (!moneyHolder?.team) return { ok: false, error: 'Joueur introuvable.' }
 
-  moneyHolder.teamScore += showConfig.games.switch.points
+  creditPlayer(moneyHolder, showConfig.games.switch.points)
+  recordSwitchResult(moneyHolder.id, insiderStartsWithMoney, moneyHolderId === state.theSwitch.insiderId)
   state.theSwitch.status = 'result'
   state.theSwitch.choice = rawChoice
   state.theSwitch.moneyHolderId = moneyHolderId
@@ -3182,7 +3200,8 @@ function recordSafeCode(playerId: string | undefined, rawCode: unknown): SafeCod
   crew.openedAfterMs = now - (state.safeCracker.startedAt ?? now)
   crew.points = points
   crew.lockedAt = null
-  addCrewPoints(team, points, player.id)
+  addCrewPoints(team, points, player.id, { attribute: true })
+  recordSafeOpening(team, crew.openedAfterMs ?? 0)
   updateState()
   if (Object.values(state.safeCracker.crews).every((candidate) => !candidate.hasPlayers || candidate.open)) {
     revealSafeCracker()
@@ -3371,6 +3390,7 @@ function explodeDyeBag() {
   clearDyeTimer()
   const penalty = showConfig.games.dye.penalty
   addCrewPoints(state.dyePack.holderTeam, -penalty, state.dyePack.holderId)
+  recordDyeCaught(state.dyePack.holderId)
   state.dyePack.status = 'boom'
   state.dyePack.boomTeam = state.dyePack.holderTeam
   state.dyePack.penalty = penalty
@@ -3615,6 +3635,7 @@ function judgeAlibi(matched: boolean) {
     addCrewPoints(state.alibi.team, points, state.alibi.suspectIds[0])
     state.alibi.turnPoints += points
   }
+  if (matched) recordAlibiMatch(state.alibi.suspectIds)
   state.alibi.status = 'verdict'
   state.alibi.matched = matched
   state.alibi.turnResults = [
@@ -3790,7 +3811,7 @@ function settleBuyIn() {
   const result = (team: CrewId) => {
     const bet = buyInBets[team] ?? 0
     const delta = winner === 'tie' ? 0 : winner === team ? bet : (-bet || 0)
-    if (delta !== 0) addCrewPoints(team, delta)
+    if (delta !== 0) addCrewPoints(team, delta, null, { source: 'buyin' })
     return { gain: gains[team], bet, delta }
   }
   const payout = { pink: result('pink'), cyan: result('cyan'), winner }
@@ -3852,8 +3873,21 @@ function createEmptyViceFmState(completed = false): RoomState['viceFm'] {
   }
 }
 
+// The steps of a finale are fixed when it starts: the ones that are switched on and have something to show.
 function createFinaleState(status: 'idle' | FinaleStep, winnerTeam: RoomState['finale']['winnerTeam'] = null): RoomState['finale'] {
-  return { status, steps: [...FINALE_STEPS], winnerTeam }
+  let steps: FinaleStep[] = ['ready', 'winner']
+  if (status !== 'idle') {
+    finaleTiles = showConfig.ending.nightInNumbers ? computeNightTiles() : []
+    const hasDarkLedger = showConfig.ending.darkLedger && showConfig.sequence.includes(showConfig.ending.darkFrom)
+    const included: Record<FinaleStep, boolean> = {
+      ready: true,
+      numbers: finaleTiles.length > 0,
+      take: hasDarkLedger,
+      winner: true,
+    }
+    steps = FINALE_STEPS.filter((step) => included[step])
+  }
+  return { status, steps, winnerTeam, numbers: [], takeStartedAt: null }
 }
 
 function createEmptyFinaleState(): RoomState['finale'] {
@@ -3863,7 +3897,25 @@ function createEmptyFinaleState(): RoomState['finale'] {
 // Each finale step runs when the host moves to it. Later steps get a handler here.
 const finaleStepHandlers: Record<FinaleStep, () => void> = {
   ready: () => {},
+  numbers: () => {
+    // The tiles appear one after the other, a short beat apart.
+    clearFinaleTileTimer()
+    state.finale.numbers = []
+    finaleTileTimer = setInterval(() => {
+      if (state.finale.status !== 'numbers' || state.finale.numbers.length >= finaleTiles.length) {
+        clearFinaleTileTimer()
+        return
+      }
+      state.finale.numbers = finaleTiles.slice(0, state.finale.numbers.length + 1)
+      updateState()
+    }, NUMBERS_TILE_BEAT_MS)
+  },
+  take: () => {
+    clearFinaleTileTimer()
+    state.finale.takeStartedAt = Date.now()
+  },
   winner: () => {
+    clearFinaleTileTimer()
     const viceScore = getTeamScoreById('pink')
     const cityScore = getTeamScoreById('cyan')
     state.finale.winnerTeam = viceScore === cityScore
@@ -3871,6 +3923,8 @@ const finaleStepHandlers: Record<FinaleStep, () => void> = {
       : viceScore > cityScore ? 'pink' : 'cyan'
   },
 }
+
+const NUMBERS_TILE_BEAT_MS = 1_600
 
 function nextFinaleStep() {
   if (!state.showFlow.finished || state.buyIn.status === 'payout') return
@@ -4004,7 +4058,7 @@ function revealViceFm() {
       showConfig.games.fm.scoring.base +
       Math.round(showConfig.games.fm.scoring.speedBonus * remainingRatio)
     ) * round.multiplier
-    player.teamScore += points
+    creditPlayer(player, points)
     return { playerId: player.id, points }
   })
 
@@ -4080,10 +4134,221 @@ function toPublicViceFmRound(round: ViceFmRoundDefinition): PublicViceFmRound {
   }
 }
 
-function addCrewPoints(team: CrewId, points: number, preferredPlayerId?: string | null) {
+function addCrewPoints(
+  team: CrewId,
+  points: number,
+  preferredPlayerId?: string | null,
+  options: { source?: GameKey; attribute?: boolean } = {},
+) {
   const members = state.players.filter((player) => player.team === team)
   const target = members.find((player) => player.id === preferredPlayerId) ?? members[0]
-  if (target) target.teamScore += points
+  // Crew level money (a penalty, a bet) lands on one member but is not that player's merit.
+  if (target) creditPlayer(target, points, options.source, options.attribute ?? false)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Night in numbers. The collector is fed by the events the server already handles and stays on the
+// server until the finale step that shows it.
+// ---------------------------------------------------------------------------------------------
+
+type GameKey = keyof RoomState['settings']['beats']
+
+type NightStats = {
+  fastestBuzz: { playerId: string; ms: number } | null
+  earned: Map<string, number>
+  biggestLoss: { team: CrewId; points: number; source: GameKey } | null
+  wrongBuzzes: Map<string, number>
+  dyeCaught: Map<string, number>
+  bluff: { insiderId: string; deciderId: string; duel: number } | null
+  anyInsiderWin: { insiderId: string; deciderId: string; duel: number } | null
+  quizTop: { playerId: string; score: number } | null
+  bestGuide: { playerId: string; words: number } | null
+  fastestSafe: { team: CrewId; ms: number } | null
+  alibiPairs: Map<string, number>
+}
+
+function createNightStats(): NightStats {
+  return {
+    fastestBuzz: null,
+    earned: new Map(),
+    biggestLoss: null,
+    wrongBuzzes: new Map(),
+    dyeCaught: new Map(),
+    bluff: null,
+    anyInsiderWin: null,
+    quizTop: null,
+    bestGuide: null,
+    fastestSafe: null,
+    alibiPairs: new Map(),
+  }
+}
+
+let nightStats = createNightStats()
+let finaleTiles: NightTile[] = []
+let finaleTileTimer: ReturnType<typeof setInterval> | undefined
+
+function resetNightStats() {
+  darkBaseline = null
+  nightStats = createNightStats()
+  finaleTiles = []
+  clearFinaleTileTimer()
+}
+
+function clearFinaleTileTimer() {
+  if (finaleTileTimer) clearInterval(finaleTileTimer)
+  finaleTileTimer = undefined
+}
+
+function gameKeyForSegment(segment: string): GameKey {
+  return (segment.startsWith('emoji-') ? 'emoji' : segment) as GameKey
+}
+
+// Every change of a crew's money goes through here, so the totals and the stats cannot drift apart.
+function creditPlayer(player: Player, points: number, source?: GameKey, attribute = true) {
+  if (!points) return
+  player.teamScore += points
+  if (points > 0 && attribute) {
+    nightStats.earned.set(player.id, (nightStats.earned.get(player.id) ?? 0) + points)
+  }
+  if (points < 0 && player.team) {
+    const loss = nightStats.biggestLoss
+    if (!loss || points < loss.points) {
+      nightStats.biggestLoss = {
+        team: player.team,
+        points,
+        source: source ?? gameKeyForSegment(state.showFlow.currentSegment),
+      }
+    }
+  }
+}
+
+function recordBuzzTime(playerId: string, ms: number) {
+  if (!Number.isFinite(ms) || ms < 0) return
+  if (!nightStats.fastestBuzz || ms < nightStats.fastestBuzz.ms) nightStats.fastestBuzz = { playerId, ms }
+}
+
+function recordWrongBuzz(playerId: string) {
+  nightStats.wrongBuzzes.set(playerId, (nightStats.wrongBuzzes.get(playerId) ?? 0) + 1)
+}
+
+function recordDyeCaught(playerId: string | null) {
+  if (playerId) nightStats.dyeCaught.set(playerId, (nightStats.dyeCaught.get(playerId) ?? 0) + 1)
+}
+
+function recordSwitchResult(moneyHolderId: string, insiderStartedWithMoney: boolean, insiderEndedWithMoney: boolean) {
+  const insiderId = state.theSwitch.insiderId
+  const deciderId = state.theSwitch.deciderId
+  if (!insiderId || !deciderId || !insiderEndedWithMoney || moneyHolderId !== insiderId) return
+  const entry = { insiderId, deciderId, duel: state.theSwitch.roundIndex + 1 }
+  // A real bluff: the insider had the empty bag and still left with the money.
+  if (!insiderStartedWithMoney && !nightStats.bluff) nightStats.bluff = entry
+  if (!nightStats.anyInsiderWin) nightStats.anyInsiderWin = entry
+}
+
+function recordQuizTop(playerId: string | undefined) {
+  const player = playerId ? state.players.find((candidate) => candidate.id === playerId) : undefined
+  if (player && player.quizScore > 0) nightStats.quizTop = { playerId: player.id, score: player.quizScore }
+}
+
+function recordHeistTurn(guideId: string | null, words: number) {
+  if (!guideId || words <= 0) return
+  if (!nightStats.bestGuide || words > nightStats.bestGuide.words) nightStats.bestGuide = { playerId: guideId, words }
+}
+
+function recordSafeOpening(team: CrewId, ms: number) {
+  if (!nightStats.fastestSafe || ms < nightStats.fastestSafe.ms) nightStats.fastestSafe = { team, ms }
+}
+
+function recordAlibiMatch(suspectIds: string[]) {
+  if (suspectIds.length < 2) return
+  const key = [...suspectIds].sort().join('|')
+  nightStats.alibiPairs.set(key, (nightStats.alibiPairs.get(key) ?? 0) + 1)
+}
+
+function topEntry(map: Map<string, number>): { id: string; value: number } | null {
+  let best: { id: string; value: number } | null = null
+  // Ties go to whoever got there first: Map keeps insertion order and only a strictly bigger value wins.
+  for (const [id, value] of map) {
+    if (!best || value > best.value) best = { id, value }
+  }
+  return best
+}
+
+const MAX_NIGHT_TILES = 8
+
+function computeNightTiles(): NightTile[] {
+  const nickname = (id: string) => state.players.find((player) => player.id === id)?.nickname ?? '?'
+  const crewName = (team: CrewId) => `${showConfig.labels.crew} ${showConfig.teams[team].name}`
+  const gameName = (key: GameKey) => showConfig.games[key].name
+  const tiles: NightTile[] = []
+  const add = (tile: NightTile) => tiles.push(tile)
+
+  if (nightStats.fastestBuzz) {
+    add({ id: 'fastest-buzz', label: 'Gâchette la plus rapide', who: nickname(nightStats.fastestBuzz.playerId), kind: 'time', value: nightStats.fastestBuzz.ms, detail: null })
+  }
+  const richest = topEntry(nightStats.earned)
+  if (richest && richest.value > 0) {
+    add({ id: 'richest', label: 'Plus gros butin', who: nickname(richest.id), kind: 'money', value: richest.value, detail: null })
+  }
+  if (nightStats.biggestLoss) {
+    add({ id: 'biggest-loss', label: 'Plus grosse perte', who: crewName(nightStats.biggestLoss.team), kind: 'money', value: nightStats.biggestLoss.points, detail: gameName(nightStats.biggestLoss.source) })
+  }
+  const bluff = nightStats.bluff ?? nightStats.anyInsiderWin
+  if (bluff) {
+    add({ id: 'best-bluff', label: 'Meilleur bluff', who: nickname(bluff.insiderId), kind: 'duel', value: bluff.duel, detail: `face à ${nickname(bluff.deciderId)}` })
+  }
+  if (nightStats.quizTop) {
+    add({ id: 'quiz-brain', label: 'Cerveau du quiz', who: nickname(nightStats.quizTop.playerId), kind: 'points', value: nightStats.quizTop.score, detail: null })
+  }
+  const wrong = topEntry(nightStats.wrongBuzzes)
+  if (wrong) add({ id: 'empty-buzz', label: 'Buzz dans le vide', who: nickname(wrong.id), kind: 'count', value: wrong.value, detail: null })
+  const caught = topEntry(nightStats.dyeCaught)
+  if (caught) add({ id: 'red-hand', label: 'Main rouge', who: nickname(caught.id), kind: 'count', value: caught.value, detail: null })
+  if (nightStats.bestGuide) {
+    add({ id: 'best-guide', label: 'Meilleur guide', who: nickname(nightStats.bestGuide.playerId), kind: 'count', value: nightStats.bestGuide.words, detail: 'mots en une manche' })
+  }
+  if (nightStats.fastestSafe) {
+    add({ id: 'safe-cracker', label: 'Perceur de coffre', who: crewName(nightStats.fastestSafe.team), kind: 'crewTime', value: nightStats.fastestSafe.ms, detail: null })
+  }
+  const pair = topEntry(nightStats.alibiPairs)
+  if (pair) {
+    const names = pair.id.split('|').map(nickname)
+    add({ id: 'alibi', label: 'Alibi en béton', who: names.join(' et '), kind: 'count', value: pair.value, detail: 'versions qui collent' })
+  }
+  return tiles.slice(0, MAX_NIGHT_TILES)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Dark ledger. While dark, the state sent to the TV and the phones carries each player's
+// `teamScore` relative to the moment the ledger went dark: changes still show, totals cannot be
+// computed. The host state keeps the real values.
+// ---------------------------------------------------------------------------------------------
+
+let darkBaseline: Map<string, number> | null = null
+
+function ledgerIsDark(): boolean {
+  const ending = showConfig.ending
+  if (!ending.darkLedger) return false
+  const darkIndex = showConfig.sequence.indexOf(ending.darkFrom)
+  if (darkIndex < 0) return false
+  const reached = state.showFlow.finished || state.showFlow.currentIndex >= darkIndex
+  // The take step reveals the totals and ends the dark ledger.
+  return reached && state.finale.status !== 'take' && state.finale.status !== 'winner'
+}
+
+function syncLedger() {
+  const dark = ledgerIsDark()
+  if (dark && !darkBaseline) {
+    darkBaseline = new Map(state.players.map((player) => [player.id, player.teamScore]))
+  }
+  if (!dark) darkBaseline = null
+  state.ledger = { dark }
+}
+
+function playersFor(real: boolean): Player[] {
+  if (real || !darkBaseline) return state.players.map((player) => ({ ...player }))
+  const baseline = darkBaseline
+  return state.players.map((player) => ({ ...player, teamScore: player.teamScore - (baseline.get(player.id) ?? 0) }))
 }
 
 function getTeamScoreById(team: 'pink' | 'cyan'): number {
@@ -4251,6 +4516,7 @@ function canEditShowConfiguration(): boolean {
 }
 
 function applyShowConfig(nextConfig: ShowConfig) {
+  resetNightStats()
   showConfig = nextConfig
   roomCode = (process.env.ROOM_CODE ?? showConfig.event.roomCode).toUpperCase()
   quizQuestions = showConfig.games.quiz.questions
@@ -4339,6 +4605,7 @@ function applyShowConfig(nextConfig: ShowConfig) {
 function updateState(patch: Partial<RoomState> = {}) {
   const now = Date.now()
   Object.assign(state, patch, { updatedAt: now, serverNow: now })
+  syncLedger()
   for (const socket of hostIo.sockets.sockets.values()) {
     const includeHeistSecret = socket.handshake.auth?.role === 'host'
     socket.emit('room:state', hostState(includeHeistSecret))
@@ -4350,6 +4617,12 @@ function hostState(includeHostSecrets: boolean): RoomState {
   return {
     ...state,
     serverNow: Date.now(),
+    // Only the host console sees real crew totals and every night tile while the ledger is dark.
+    players: playersFor(includeHostSecrets),
+    finale: {
+      ...state.finale,
+      numbers: includeHostSecrets && state.finale.status !== 'idle' ? [...finaleTiles] : [...state.finale.numbers],
+    },
     buzzer: {
       ...state.buzzer,
       lockedPlayerIds: [...state.buzzer.lockedPlayerIds],
@@ -4384,7 +4657,8 @@ function publicState(): RoomState {
   return {
     ...state,
     serverNow: Date.now(),
-    players: state.players.map((player) => ({ ...player })),
+    players: playersFor(false),
+    finale: { ...state.finale, numbers: [...state.finale.numbers] },
     buzzer: {
       ...state.buzzer,
       lockedPlayerIds: [...state.buzzer.lockedPlayerIds],

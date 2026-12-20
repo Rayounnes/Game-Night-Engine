@@ -38,16 +38,34 @@ export function thousandsToPoints(thousands: number): number {
   return Math.round((thousands * 1000) / DOLLARS_PER_POINT)
 }
 
-export function crewTotal(state: RoomState, crew: CrewId): number {
+// What a sealed total looks like: the footprint of an amount, so nothing jumps when it is revealed.
+export const SEALED_MARK = '$•••'
+
+// The one way a screen a player can see gets a crew total. While the ledger is dark the server only
+// sends amounts relative to the moment it went dark, so this returns null instead of a wrong total.
+export function crewTotal(state: RoomState, crew: CrewId): number | null {
+  if (state.ledger.dark) return null
   return state.players
     .filter((player) => player.team === crew)
     .reduce((total, player) => total + player.teamScore, 0)
+}
+
+export function crewTotalText(state: RoomState, crew: CrewId | null): string {
+  if (!crew) return SEALED_MARK
+  const total = crewTotal(state, crew)
+  return total === null ? SEALED_MARK : formatMoney(total)
+}
+
+// Heading of a ledger screen: the dark word while the totals are sealed.
+export function ledgerTitle(state: RoomState): string {
+  return state.ledger.dark ? state.settings.labels.dark : state.settings.labels.ledger
 }
 
 // "Heist Fund" until The Heist is finished, "Final Take" after. Without The Heist in the
 // show order, the fund runs until the finale.
 export function crewTotalLabel(state: RoomState): string {
   const { labels, sequence } = state.settings
+  if (state.ledger.dark) return labels.dark
   if (state.finale.status !== 'idle' || state.showFlow.finished) return labels.take
   const heistIndex = sequence.indexOf('heist')
   if (heistIndex < 0) return labels.fund

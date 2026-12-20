@@ -2,7 +2,7 @@ import type { Socket } from 'socket.io-client'
 import { PlayerAvatar } from '../components/PlayerAvatar'
 import { SoundControl } from '../components/SoundControl'
 import { crewWord, formatMoney, formatMoneyDelta } from '../money'
-import type { FinaleStep, RoomState } from '../types'
+import type { FinaleStep, NightTile, RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
 
@@ -237,6 +237,15 @@ export function HostPage() {
             <div><dt>Adresse joueurs</dt><dd>{state.guestUrl || 'Chargement…'}</dd></div>
             <div><dt>Joueurs</dt><dd>{state.players.length}/8</dd></div>
             <div><dt>Étape</dt><dd>{showLabel(state)}</dd></div>
+            {state.players.some((player) => player.team) && (
+              <div>
+                <dt>Totaux</dt>
+                <dd>
+                  {state.settings.teams.pink.name} {formatMoney(hostCrewTotal(state, 'pink'))} · {state.settings.teams.cyan.name} {formatMoney(hostCrewTotal(state, 'cyan'))}
+                  {state.ledger.dark ? ` · ${state.settings.labels.dark} : les joueurs ne les voient pas` : ''}
+                </dd>
+              </div>
+            )}
           </dl>
           <div className="host-page-links">
             <a className="primary-button" href="/test" target="_blank">Ouvrir le mode test</a>
@@ -1317,9 +1326,29 @@ export function HostPage() {
   )
 }
 
+// One label per finale step: the button that moves to the step.
 const finaleStepLabels: Record<FinaleStep, string> = {
   ready: 'Verdict prêt',
+  numbers: 'Montrer la soirée en chiffres',
+  take: 'Révéler les comptes',
   winner: 'Révéler le crew gagnant',
+}
+
+// The host console always gets the real values from the server, even while the ledger is dark.
+function hostCrewTotal(state: RoomState, crew: 'pink' | 'cyan'): number {
+  return state.players.filter((player) => player.team === crew).reduce((total, player) => total + player.teamScore, 0)
+}
+
+function formatTileText(tile: NightTile): string {
+  const seconds = (ms: number, digits: number) => `${(ms / 1000).toFixed(digits).replace('.', ',')} s`
+  switch (tile.kind) {
+    case 'time': return seconds(tile.value, 2)
+    case 'crewTime': return seconds(tile.value, 1)
+    case 'money': return formatMoney(tile.value)
+    case 'points': return `${tile.value} pts`
+    case 'duel': return `duel ${tile.value}`
+    default: return String(tile.value)
+  }
 }
 
 function FinalePanel({ socket, state }: { socket: Socket; state: RoomState }) {
@@ -1327,6 +1356,8 @@ function FinalePanel({ socket, state }: { socket: Socket; state: RoomState }) {
   const index = finale.steps.indexOf(finale.status as FinaleStep)
   const next = index >= 0 ? finale.steps[index + 1] : undefined
   const payoutOpen = state.buyIn.status === 'payout'
+  const pinkTotal = hostCrewTotal(state, 'pink')
+  const cyanTotal = hostCrewTotal(state, 'cyan')
   const winnerName = finale.winnerTeam && finale.winnerTeam !== 'tie'
     ? state.settings.teams[finale.winnerTeam].name
     : null
@@ -1337,6 +1368,19 @@ function FinalePanel({ socket, state }: { socket: Socket; state: RoomState }) {
         <span>{finale.status === 'idle' ? 'En attente' : finaleStepLabels[finale.status]}</span>
       </div>
       {finale.status === 'idle' && <p className="host-note">Disponible après le dernier jeu.</p>}
+      {finale.status !== 'idle' && (
+        <p className="host-note">Étapes : {finale.steps.map((step) => (step === finale.status ? `[${finaleStepLabels[step]}]` : finaleStepLabels[step])).join(' → ')}</p>
+      )}
+      {state.ledger.dark && finale.status !== 'idle' && (
+        <p className="host-note">Les comptes sont scellés : les joueurs ne voient pas les totaux. Total {state.settings.teams.pink.name} {formatMoney(pinkTotal)} · {state.settings.teams.cyan.name} {formatMoney(cyanTotal)}.</p>
+      )}
+      {finale.status !== 'idle' && finale.numbers.length > 0 && (
+        <ul className="host-note host-night-list">
+          {finale.numbers.map((tile) => (
+            <li key={tile.id}>{tile.label} : {tile.who} · {formatTileText(tile)}{tile.detail ? ` (${tile.detail})` : ''}</li>
+          ))}
+        </ul>
+      )}
       {payoutOpen && finale.status !== 'idle' && <p className="host-note">Ferme d’abord le résultat des mises.</p>}
       {next && (
         <button

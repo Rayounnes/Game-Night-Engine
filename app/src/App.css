@@ -5679,3 +5679,50 @@ body {
 .vice-id-stamp-pink { color: #d4167f; }
 .vice-id-stamp-cyan { color: #07918f; }
 .team-id-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+
+/* Finale: the night in numbers and the take. */
+.finale-numbers-screen {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 18px;
+  text-align: center;
+}
+.finale-numbers-screen h1 { margin: 0; font-size: clamp(2.6rem, 5vw, 5rem); }
+.night-tiles {
+  width: min(1500px, 100%);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 8px;
+}
+.night-tile {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-height: 190px;
+  padding: 18px 20px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 16px;
+  background: rgba(8, 7, 14, 0.62);
+  text-align: left;
+}
+.night-tile span { color: rgba(255, 255, 255, 0.62); font-size: 0.78rem; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; }
+.night-tile strong { font-size: clamp(1.3rem, 2vw, 2rem); overflow-wrap: anywhere; }
+.night-tile b { color: #ffb347; font-family: var(--vice-display, inherit); font-size: clamp(2rem, 3.4vw, 3.4rem); line-height: 1.05; }
+.night-tile small { color: rgba(255, 255, 255, 0.6); font-size: 0.9rem; }
+
+.finale-take-screen { display: grid; align-content: center; }
+.take-crews { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: center; }
+.take-crew { display: grid; justify-items: center; gap: 10px; }
+.take-crew span { font-size: clamp(1.2rem, 2vw, 2rem); font-weight: 900; letter-spacing: 0.2em; }
+.take-crew strong {
+  font-family: var(--vice-display, inherit);
+  font-size: clamp(5rem, 10vw, 11rem);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.take-pink span, .take-pink strong { color: #ff5fc7; }
+.take-cyan span, .take-cyan strong { color: #3be8e0; }
+
+.host-night-list { margin: 6px 0 0; padding-left: 18px; }

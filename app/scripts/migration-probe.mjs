@@ -10,6 +10,7 @@ const summary = () => ({
   schemaVersion: config.schemaVersion,
   sound: config.sound,
   labels: config.labels,
+  ending: config.ending,
   beats: Object.fromEntries(['quiz', 'emoji', 'street', 'price', 'bar', 'wanted', 'focus', 'heist', 'safe', 'dye', 'alibi', 'buyin', 'switch', 'fm']
     .map((key) => [key, config.games[key].beat])),
   topicBeats: Object.fromEntries(Object.entries(config.games.emoji.topics).map(([id, topic]) => [id, topic.beat])),

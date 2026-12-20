@@ -24,6 +24,8 @@ export const CUE_NAMES = [
   'vault',
   'swell',
   'jingle',
+  'tile',
+  'count',
 ] as const
 
 export type CueName = (typeof CUE_NAMES)[number]
@@ -36,6 +38,8 @@ export type LoopName = (typeof LOOP_NAMES)[number]
 // When several cues fall on one change, the first ones in this list are kept.
 const PRIORITY: CueName[] = [
   'jingle',
+  'count',
+  'tile',
   'boom',
   'siren',
   'verdict-mismatch',
@@ -274,7 +278,8 @@ export function cuesForChange(prev: RoomState | null, next: RoomState): CueName[
   if (revealEntered(prev, next)) found.add('reveal')
 
   // Crew totals move.
-  const delta = crewDelta(prev, next)
+  // Going dark and the reveal swap real amounts for relative ones (and back): not a change of money.
+  const delta = prev.ledger.dark === next.ledger.dark ? crewDelta(prev, next) : { up: false, down: false }
   if (delta.up) found.add('cash')
   if (delta.down) found.add('thud')
 
@@ -299,6 +304,10 @@ export function cuesForChange(prev: RoomState | null, next: RoomState): CueName[
 
   // The Switch: time to decide.
   if (prev.theSwitch.status !== 'decision' && next.theSwitch.status === 'decision') found.add('swell')
+
+  // Night in numbers: one soft cue per tile. The take: the count-up cue.
+  if (next.finale.status === 'numbers' && next.finale.numbers.length > prev.finale.numbers.length) found.add('tile')
+  if (prev.finale.status !== 'take' && next.finale.status === 'take') found.add('count')
 
   // Final verdict: the drum roll is a loop; the winner gets the jingle.
   if (prev.finale.status !== 'winner' && next.finale.status === 'winner') found.add('jingle')

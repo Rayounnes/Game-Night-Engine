@@ -76,7 +76,15 @@ export const SEGMENT_IDS = [
 
 export type SegmentId = (typeof SEGMENT_IDS)[number]
 
+export type EndingConfig = {
+  // Crew totals are hidden from the TV and phones from `darkFrom` until the finale reveal.
+  darkLedger: boolean
+  darkFrom: SegmentId
+  nightInNumbers: boolean
+}
+
 export type LabelsConfig = {
+  dark: string
   crew: string
   ledger: string
   fund: string
@@ -110,8 +118,10 @@ export type ShowConfig = {
   buzzer: {
     points: number
   }
-  // The five words of the heist theme.
+  // The six words of the heist theme.
   labels: LabelsConfig
+  // The end of the night: dark ledger and night in numbers.
+  ending: EndingConfig
   // TV sound. enabled/volume are the starting values of the live mute and volume.
   sound: SoundConfig
   sequence: SegmentId[]
@@ -268,7 +278,7 @@ export type ShowConfig = {
   }
 }
 
-export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' | 'sound' | 'labels' | 'sequence' | 'revision'> & {
+export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' | 'sound' | 'labels' | 'ending' | 'sequence' | 'revision'> & {
   gameNames: {
     quiz: string
     emoji: string
@@ -325,11 +335,17 @@ export const defaultShowConfig: ShowConfig = {
     points: 100,
   },
   labels: {
+    dark: 'Dark ledger',
     crew: 'Crew',
     ledger: 'Crew ledger',
     fund: 'Heist Fund',
     take: 'Final Take',
     topCrew: 'Top crew',
+  },
+  ending: {
+    darkLedger: true,
+    darkFrom: 'fm',
+    nightInNumbers: true,
   },
   sound: {
     enabled: true,
@@ -514,6 +530,7 @@ export function getPublicShowSettings(): PublicShowSettings {
     buzzer: structuredClone(currentConfig.buzzer),
     sound: structuredClone(currentConfig.sound),
     labels: structuredClone(currentConfig.labels),
+    ending: structuredClone(currentConfig.ending),
     sequence: [...currentConfig.sequence],
     gameNames: {
       quiz: currentConfig.games.quiz.name,
@@ -800,7 +817,7 @@ export function validateShowConfig(value: unknown): string[] {
   if (!labels) {
     errors.push('labels est obligatoire.')
   } else {
-    for (const key of ['crew', 'ledger', 'fund', 'take', 'topCrew']) {
+    for (const key of ['dark', 'crew', 'ledger', 'fund', 'take', 'topCrew']) {
       validateText(labels[key], `labels.${key}`, 1, 24, errors)
     }
   }
@@ -826,6 +843,26 @@ export function validateShowConfig(value: unknown): string[] {
     const unknown = sequence.filter((segment) => !SEGMENT_IDS.includes(segment as SegmentId))
     if (unknown.length > 0) errors.push(`Segments inconnus : ${unknown.join(', ')}.`)
     if (new Set(sequence).size !== sequence.length) errors.push('Chaque segment ne peut apparaître qu’une fois.')
+  }
+
+  const ending = isRecord(value.ending) ? value.ending : null
+  if (!ending) {
+    errors.push('ending est obligatoire.')
+  } else {
+    if (typeof ending.darkLedger !== 'boolean') errors.push('ending.darkLedger doit être vrai ou faux.')
+    if (typeof ending.nightInNumbers !== 'boolean') errors.push('ending.nightInNumbers doit être vrai ou faux.')
+    if (typeof ending.darkFrom !== 'string' || !SEGMENT_IDS.includes(ending.darkFrom as SegmentId)) {
+      errors.push('ending.darkFrom doit être un jeu de la soirée.')
+    } else if (ending.darkFrom === 'quiz') {
+      errors.push('Les comptes ne peuvent pas être scellés dès Vice Quiz.')
+    } else if (ending.darkLedger === true && Array.isArray(value.sequence)) {
+      const darkIndex = value.sequence.indexOf(ending.darkFrom)
+      // A start game that is not in the show order is allowed: the ledger simply never goes dark.
+      const buyInIndex = value.sequence.indexOf('buyin')
+      if (darkIndex >= 0 && buyInIndex >= 0 && buyInIndex >= darkIndex) {
+        errors.push('The Buy-In ne peut pas être joué quand les comptes sont déjà scellés : sa mise dépend du total du crew.')
+      }
+    }
   }
 
   const games = isRecord(value.games) ? value.games : null
@@ -1158,6 +1195,14 @@ function migrateShowConfig(value: unknown): unknown {
   if (!isRecord(value) || !isRecord(value.games)) return value
   const migrated = structuredClone(value)
   if (!isRecord(migrated.buzzer)) migrated.buzzer = structuredClone(defaultShowConfig.buzzer)
+  // Field-level fill: saved shows from before the ending have no dark ledger settings.
+  const savedEnding = isRecord(migrated.ending) ? migrated.ending : {}
+  const endingDefaults = defaultShowConfig.ending
+  migrated.ending = {
+    darkLedger: typeof savedEnding.darkLedger === 'boolean' ? savedEnding.darkLedger : endingDefaults.darkLedger,
+    darkFrom: typeof savedEnding.darkFrom === 'string' ? savedEnding.darkFrom : endingDefaults.darkFrom,
+    nightInNumbers: typeof savedEnding.nightInNumbers === 'boolean' ? savedEnding.nightInNumbers : endingDefaults.nightInNumbers,
+  }
   // Field-level fill: saved shows from before the heist theme have no labels or beats.
   const savedLabels = isRecord(migrated.labels) ? migrated.labels : {}
   const labelDefaults = defaultShowConfig.labels

@@ -126,7 +126,7 @@ const expectedTopicBeats = {
   films: 'Intel Drop · Codenames', places: 'Intel Drop · Locations', people: 'Intel Drop · Persons',
   songs: 'Intel Drop · Frequencies', memes: 'Intel Drop · Memes',
 }
-const expectedLabels = { crew: 'Crew', ledger: 'Crew ledger', fund: 'Heist Fund', take: 'Final Take', topCrew: 'Top crew' }
+const expectedLabels = { dark: 'Dark ledger', crew: 'Crew', ledger: 'Crew ledger', fund: 'Heist Fund', take: 'Final Take', topCrew: 'Top crew' }
 const withoutTheme = structuredClone(defaultShowConfig)
 delete withoutTheme.labels
 for (const game of Object.values(withoutTheme.games)) delete game.beat
@@ -145,6 +145,24 @@ assert(kept2.beats.quiz === '' && kept2.beats.heist === 'Vault Breach', 'an empt
 assert(kept2.topicBeats.songs === 'Ondes' && kept2.topicBeats.films === expectedTopicBeats.films, 'topic beats were not filled field by field')
 assert(JSON.stringify(probe('load', version1Config()).labels) === JSON.stringify(expectedLabels), 'a version 1 file did not get the label defaults')
 console.log('✓ saved files without labels or beats load with the defaults')
+
+// (b6) Saved files without the ending settings get the defaults, field by field.
+const expectedEnding = { darkLedger: true, darkFrom: 'fm', nightInNumbers: true }
+const withoutEnding = structuredClone(defaultShowConfig)
+delete withoutEnding.ending
+delete withoutEnding.labels.dark
+const endingLoaded = probe('load', withoutEnding)
+assert(JSON.stringify(endingLoaded.ending) === JSON.stringify(expectedEnding), `ending was not defaulted: ${JSON.stringify(endingLoaded.ending)}`)
+assert(endingLoaded.labels.dark === 'Dark ledger', 'labels.dark was not defaulted')
+const halfEnding = structuredClone(defaultShowConfig)
+halfEnding.ending = { darkLedger: false }
+const halfLoaded = probe('load', halfEnding)
+assert(JSON.stringify(halfLoaded.ending) === JSON.stringify({ ...expectedEnding, darkLedger: false }), `partial ending was not filled field by field: ${JSON.stringify(halfLoaded.ending)}`)
+const noFm = structuredClone(defaultShowConfig)
+noFm.sequence = noFm.sequence.filter((segment) => segment !== 'fm')
+delete noFm.ending
+assert(probe('load', noFm).title === defaultShowConfig.event.title, 'a saved show without Vice FM was rejected by the ending defaults')
+console.log('✓ saved files without ending settings load with the defaults')
 
 // (c) Backup restore still works, for version 2 and version 1 backups.
 const restored = probe('restore', structuredClone(defaultShowConfig), { LEGACY_CONFIG: JSON.stringify(version1Config()) })

@@ -378,6 +378,21 @@ export function renderCue(ctx: BaseAudioContext, chain: Chain, cue: CueName | 'd
       }
       return
     }
+    case 'tile':
+      pluck(ctx, chain, t, NOTE.E5, 0.26 * tones, 0.05, 0.16, 0.3)
+      voice(ctx, chain, { type: 'sine', freq: NOTE.A5, t: t + 0.05, dur: 0.03, gain: 0.14 * tones, attack: 0.003, release: 0.14, echo: 0.2 })
+      return
+    case 'count': {
+      // 16 ticks climbing the pentatonic scale over the count-up, then a bell when the larger total lands.
+      const scale = [NOTE.A3, NOTE.C4, NOTE.D4, NOTE.E4, NOTE.G4, NOTE.A4, NOTE.C5, NOTE.D5, NOTE.E5, NOTE.G5, NOTE.A5, NOTE.C6]
+      for (let step = 0; step < 16; step += 1) {
+        const freq = scale[Math.min(scale.length - 1, Math.floor((step / 15) * (scale.length - 1)))]!
+        voice(ctx, chain, { type: 'triangle', freq, t: t + step * 0.23, dur: 0.02, gain: (0.16 + step * 0.008) * LEVELS.tick * 1.6, attack: 0.003, release: 0.07 })
+      }
+      bell(ctx, chain, t + 3.8, NOTE.E6, 0.3 * tones)
+      bell(ctx, chain, t + 3.88, NOTE.A6, 0.22 * tones)
+      return
+    }
     case 'dye-tick':
       dyeTickAt(ctx, chain, t)
       return
@@ -393,7 +408,7 @@ export function renderCue(ctx: BaseAudioContext, chain: Chain, cue: CueName | 'd
 export const ALL_RENDERABLE: Array<CueName | LoopName> = [
   'pop', 'sting', 'go', 'tick', 'tick-high', 'buzzer', 'buzz', 'chime', 'siren', 'skip', 'reveal',
   'cash', 'thud', 'alarm', 'clunk', 'boom', 'verdict-match', 'verdict-mismatch', 'vault', 'swell',
-  'jingle', 'dye-tick', 'drumroll',
+  'jingle', 'tile', 'count', 'dye-tick', 'drumroll',
 ]
 
 // Expected length of each cue, in seconds, measured down to near silence. The offline
@@ -420,6 +435,8 @@ export const CUE_LENGTH_RANGE: Record<CueName | LoopName, [number, number]> = {
   vault: [0.3, 1.2],
   swell: [0.6, 1.6],
   jingle: [1.8, 3.0],
+  tile: [0.1, 0.6],
+  count: [3.0, 4.6],
   'dye-tick': [0.01, 0.2],
   drumroll: [0.8, 1.5],
 }

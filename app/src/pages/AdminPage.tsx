@@ -965,7 +965,21 @@ export function AdminPage() {
               <label><span>Gagnant final</span><input maxLength={24} value={config.labels.topCrew} onChange={(event) => updateText(['labels', 'topCrew'], event.target.value)} /></label>
               <label><span>Total avant The Heist</span><input maxLength={24} value={config.labels.fund} onChange={(event) => updateText(['labels', 'fund'], event.target.value)} /></label>
               <label><span>Total après The Heist</span><input maxLength={24} value={config.labels.take} onChange={(event) => updateText(['labels', 'take'], event.target.value)} /></label>
+              <label><span>Comptes scellés</span><input maxLength={24} value={config.labels.dark} onChange={(event) => updateText(['labels', 'dark'], event.target.value)} /></label>
             </div>
+            {config.ending && (
+              <>
+                <div className="admin-section-heading admin-subheading">
+                  <div><h2>La fin de la soirée</h2></div>
+                  <p>Les totaux des crews sont cachés sur la télé et les téléphones jusqu’à la révélation finale.</p>
+                </div>
+                <div className="admin-fields-grid">
+                  <label className="admin-switch-field"><span>Comptes scellés</span><input checked={Boolean(config.ending.darkLedger)} onChange={(event) => updateConfig((draft) => setAtPath(draft, ['ending', 'darkLedger'], event.target.checked))} type="checkbox" /></label>
+                  <label><span>Scellés à partir de</span><select value={config.ending.darkFrom} onChange={(event) => updateText(['ending', 'darkFrom'], event.target.value)}>{config.sequence.filter((segment: string) => segment !== 'quiz').map((segment: string) => <option key={segment} value={segment}>{segmentDisplayName(config, segment)}</option>)}</select></label>
+                  <label className="admin-switch-field"><span>La soirée en chiffres</span><input checked={Boolean(config.ending.nightInNumbers)} onChange={(event) => updateConfig((draft) => setAtPath(draft, ['ending', 'nightInNumbers'], event.target.checked))} type="checkbox" /></label>
+                </div>
+              </>
+            )}
           </>
         )}
         {config.sound && (
