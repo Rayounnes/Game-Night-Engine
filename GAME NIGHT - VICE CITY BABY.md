@@ -2,250 +2,242 @@
 
 # GAME NIGHT - VICE CITY BABY
 
-**Status:** Planning  
+**Status:** Built. Needs one full test night.  
 **Event date:** January 1, 2027  
-**Last updated:** December 10, 2026  
+**Last updated:** December 20, 2026  
 **Language:** French  
 **Format:** Local interactive team game
 
 ## 1. Event Summary
 
-GAME NIGHT - VICE CITY BABY is an adults-only game night for eight players and one host. The game runs on a host Mac and appears on a large television. Players use their phones to join, answer, and interact.
+GAME NIGHT - VICE CITY BABY is an adults-only game night for eight players and one host. The game runs on a host Mac and appears on a large television. Players use their phones to join, answer, buzz and bet.
 
-The visual direction is an original modern Miami style inspired by GTA VI. It uses bright sunsets, beaches, palms, towers, neon nightlife, luxury cars, social media elements, and cinematic transitions. It must not copy GTA logos, characters, maps, or artwork.
+The night tells one story: two rival crews pull a heist and fight over the money. Every game is a beat of that heist. Scores are shown as money, and 1 point is $100.
 
-The planned show lasts about 110 minutes.
+The visual direction is an original modern Miami style inspired by GTA VI. It must not copy GTA logos, characters, maps, or artwork.
 
-## 2. Players and Teams
+The show should last about 85 minutes. That figure is an estimate. Nobody has timed a full night yet.
+
+## 2. Players and Crews
 
 - **Host:** 1
-- **Players:** 8
-- **Teams:** 2 teams of 4
+- **Players:** up to 8
+- **Crews:** 2, named VICE (pink) and CITY (cyan) by default
 - **Starting format:** Individual
-- **Main format:** Team competition
+- **Main format:** Crew against crew
 
-### Team Formation
+### Crew Formation
 
-Vice Quiz begins before teams exist.
+1. Vice Quiz is played individually.
+2. Players are ranked after the last question.
+3. The top half of the ranking forms Crew VICE. The bottom half forms Crew CITY.
+4. Quiz points are erased. Both crews start at $0.
+5. Every later amount belongs to a crew.
+6. At that moment the game secretly deals the moles, the side jobs and the police raids.
 
-1. All eight players compete individually.
-2. Each player earns an individual Quiz score.
-3. Players are ranked after the final question.
-4. The four highest-ranked players form Team One.
-5. The four lowest-ranked players form Team Two.
-6. All Quiz points are erased.
-7. Both teams begin the main competition at zero.
-8. Every later point belongs only to the player's team.
-
-The Quiz decides teams but does not affect the final score.
-
-This method deliberately creates one stronger and one weaker team.
+This method deliberately creates one stronger and one weaker crew.
 
 ## 3. Show Order
 
-| Order | Segment | Format | Planned Time |
-|---:|---|---|---:|
-| 1 | Vice Quiz | Individual team-selection game | 15 minutes |
-| 2 | Emoji Gang: Films | Team intermission | 3 minutes |
-| 3 | Street Scramble | Team game | 10 minutes |
-| 4 | Emoji Gang: Places | Team intermission | 3 minutes |
-| 5 | Vice Price | Team game | 15 minutes |
-| 6 | Emoji Gang: Famous People | Team intermission | 3 minutes |
-| 7 | Most Wanted | Team game | 15 minutes |
-| 8 | Emoji Gang: Songs | Team intermission | 3 minutes |
-| 9 | The Heist | Team game | 20 minutes |
-| 10 | Emoji Gang: Memes | Team intermission | 3 minutes |
-| 11 | Vice FM | Team finale | 20 minutes |
+| # | Game | Heist beat | Format | Length |
+|---:|---|---|---|---|
+| 1 | Vice Quiz | Recruitment | Individual, on phones | 10 questions |
+| 2 | Emoji Gang: Films | Intel Drop | Buzzer, mini event | 2 clues |
+| 3 | Most Wanted | The Mark | Typed answers | 8 pictures |
+| 4 | Vice Focus | Surveillance | Buzzer, mini event | 2 pictures |
+| 5 | Vice Price | The Fence | Typed prices | 6 products |
+| 6 | Street Scramble | Crack the Cipher | Buzzer, mini event | 2 words |
+| 7 | The Alibi | Cover Story | Two suspects per crew | 2 turns of 3 questions |
+| 8 | Safe Cracker | Vault Door | Crew race | 3 safes |
+| 9 | The Buy-In | The Bet | Secret bet on the next game | 1 bet per crew |
+| 10 | The Heist | Vault Breach | One guide, the crew guesses | 4 turns of 60 seconds |
+| 11 | Dye Pack | Rigged Bag | Hot potato, mini event | 2 bags |
+| 12 | Vice FM | The Getaway | Typed answers, music | 10 songs |
+| 13 | The Switch | The Split | Bluff duels | 4 duels with eight players |
+| | Final reveal | | Host-paced steps | |
 
-## 4. Game Specifications
+A mini event has no intro and no scoreboard, and plays 2 rounds.
+
+Bar ou pas Bar (Go or No-Go) and the Emoji Gang topics Places, Famous People, Songs and Memes are not in this order. They stay in the app and can be added back in the admin.
+
+The order, the mini switches and every round count are settings.
+
+## 4. Game Rules
+
+Amounts below are the defaults. All of them are settings.
 
 ### 4.1 Vice Quiz
 
-**Purpose:** Rank players and form teams.
-
 - The television shows one question and four answers.
-- Every player answers using their phone.
-- Correct answers earn individual points.
-- Faster answers receive a small bonus.
-- The television reveals the answer and player ranking.
-- The game contains 10–12 questions.
-- Each question lasts 15–20 seconds.
-- Quiz points are erased after teams form.
+- Every player answers on their phone within 20 seconds.
+- A right answer earns 100 points, plus up to 50 for speed.
+- The ranking forms the crews. Then the points are erased.
 
-**Possible topics:**
+### 4.2 Emoji Gang
 
-- General knowledge
-- Music
-- Films
-- Geography
-- Science
-- Group history
-- Funny personal questions
+- The television shows emojis that describe a film.
+- Players buzz on their phone and answer out loud.
+- The host judges. Right: +$5K. Wrong: −$2.5K.
 
-**Scoring:** TBD
+### 4.3 Most Wanted
 
-**Content:** TBD
+- The television shows an altered picture of a person.
+- Players type the name within 30 seconds.
+- Right: $5K, plus up to $5K for speed.
+- The original picture appears at the reveal.
 
-### 4.2 Street Scramble
+### 4.4 Vice Focus
 
-**Previous name:** Khalota
+- A blurred picture slowly becomes sharp.
+- Players buzz and answer out loud. The host judges.
+- A wrong answer locks that player for the picture.
+- Right: $10K, plus up to $20K for speed.
 
-- The television shows a scrambled word or name.
-- Players type the correct answer.
-- Accepted spelling variants are prepared beforehand.
-- The game contains 10 words.
-- Each word lasts up to 30 seconds.
-- All points go to the player's team.
-
-**Possible topics:**
-
-- Celebrities
-- Cities
-- Artists
-- Brands
-- Films
-- Guests attending the party
-
-**Scoring:** TBD
-
-**Content:** TBD
-
-### 4.3 Vice Price
-
-**Previous name:** Price Jack
+### 4.5 Vice Price
 
 - The television shows one product.
-- Players enter their price estimate.
-- Estimates above the real price are eliminated.
-- The closest valid estimate wins.
-- An exact answer receives a bonus.
-- The game contains six products.
-- Results appear as markers on a price line.
-- Products become stranger and more expensive each round.
+- Players type a price within 30 seconds.
+- A guess above the real price is out.
+- Exact: $25K. Closest: $20K. Second closest: $10K.
+- The reveal places every guess on a price line.
 
-**Scoring:** TBD
+### 4.6 Street Scramble
 
-**Products:** TBD
+- The television shows a scrambled word.
+- Buzzers are live as soon as the word shows. The first buzz stops the clock.
+- The player answers out loud and the host judges.
+- A wrong answer locks that player for the word, and the clock resumes.
+- Right: $5K, plus up to $5K for speed.
 
-### 4.4 Most Wanted
+### 4.7 The Alibi
 
-**Previous name:** Who's Who
+- Two suspects from one crew get 45 seconds to agree on a story.
+- Each then answers the same questions on their own phone, without seeing the other's answer.
+- The television shows both answers. The host says whether they match.
+- Each match pays the crew $15K. Each crew takes a turn.
 
-- The television shows an altered or face-swapped picture.
-- Players submit the person's name.
-- Correct answers earn team points.
-- Faster correct answers receive a small bonus.
-- The original picture appears during the reveal.
-- The game contains 8–10 people.
-- Final rounds should feature guests attending the party.
+### 4.8 Safe Cracker
 
-**Scoring:** TBD
+- Each crew has its own safe with a four-digit code.
+- Each phone shows one private clue, so the crew has to talk.
+- Both crews race for 90 seconds. A wrong code locks the keypad for 5 seconds.
+- First crew to open: $30K. Second: $15K.
 
-**People and pictures:** TBD
+### 4.9 The Buy-In
 
-### 4.5 The Heist
+- One banker per crew secretly bets part of the crew's money, up to $100K.
+- The bet rides on the next game, The Heist.
+- The crew that gains more in that game wins its bet. The other loses its bet. A tie returns both.
 
-**Previous name:** Pyramide
+### 4.10 The Heist
 
-- Teams take turns.
-- One player becomes the clue giver.
-- Their phone shows the secret word.
-- The clue giver describes it without saying the word.
-- Their team guesses before time expires.
-- The host confirms each correct answer.
-- Each turn lasts 60–90 seconds.
-- Every team receives the same number of turns.
-- The television shows a vault opening with each answer.
+- Crews take turns. One player is the guide.
+- The guide's phone shows a secret word. The guide describes it without saying it.
+- The host confirms each word found. Each word pays $10K.
+- A turn lasts 60 seconds and holds up to 10 words.
 
-**Scoring:** TBD
+### 4.11 Dye Pack
 
-**Words:** At least 40 required.
+- The bag hides an ink bomb on a secret timer of 20 to 45 seconds.
+- The television shows a theme. The player holding the bag gives one answer out loud.
+- The host accepts it, and the bag jumps to the rival crew.
+- The crew holding the bag when it blows loses $25K.
 
-### 4.6 Vice FM
+### 4.12 Vice FM
 
-**Previous games combined:** SicMu, Googled, and Le Casse-Couilles
+- Ten music rounds of up to 60 seconds.
+- Players type the answer on their phone.
+- Right: $10K, plus up to $5K for speed. A round can count double.
+- The crews' totals are hidden from the start of this game.
 
-- The game contains 10 music rounds.
-- Each audio clip can last up to 60 seconds.
-- A round may end earlier after both teams answer.
-- Players answer with the title, artist, or both.
-- The final round awards double points.
-- All clips load before the game begins.
+### 4.13 The Switch
 
-**Possible round types:**
+- Two rivals face each other. One is the insider, the other the decider.
+- The insider knows which bag holds $50K and bluffs for 20 seconds.
+- The decider keeps the bags as they are, or switches them.
+- Whoever ends up with the money wins it for their crew.
 
-1. Reversed song
-2. One-second opening
-3. Instrumental only
-4. Spoken lyrics
-5. Badly translated lyrics
-6. Missing lyrics
-7. Artist from emojis
-8. Distorted audio
-9. Cover version
-10. Final song medley
+### 4.14 Bar ou pas Bar (not in the default order)
 
-**Scoring:** TBD
+- The television shows a punchline.
+- Players vote BAR or PAS BAR on their phone before the verdict.
+- Right: $5K, plus up to $5K for speed.
 
-**Songs and audio:** TBD
+## 5. Around the Games
 
-## 5. Emoji Gang Intermissions
+### Loading screens
 
-Emoji Gang runs between every main game. Each intermission contains two fast clues.
+After every game except the quiz, the television shows the next game, one joke tip and the crews' money. There are 26 tips. A tip can name a random player with `{joueur}`.
 
-| Intermission | Topic | Clues |
-|---:|---|---:|
-| 1 | Films | 2 |
-| 2 | Places | 2 |
-| 3 | Famous people | 2 |
-| 4 | Songs | 2 |
-| 5 | Memes | 2 |
+### Police raids
 
-### Intermission Flow
+- Three raids per night, at random gaps between games.
+- The television shouts « DESCENTE DE POLICE ». Everyone must touch their phone.
+- The slowest player costs their crew $10K. A player who never touches is caught first.
+- A raid lasts at most 8 seconds. The host can cancel one or start an extra one.
 
-1. A city transition begins.
-2. Emojis appear on a street billboard.
-3. Players type their answers.
-4. The answer appears after 20 seconds.
-5. Team scores update.
-6. The next main game begins.
+### Crowd bets
 
-**Scoring:** TBD
+- During a duel in The Switch or a turn of The Alibi, everyone outside the duel can bet.
+- One tap, final. A player may bet against their own crew.
+- Right: the crew gains $5K. Wrong: the crew loses $5K.
 
-**Emoji clues:** TBD
+## 6. Secret Roles
 
-## 6. Scoring Principles
+### Moles
 
-Exact values will be decided game by game.
+- Each crew holds one mole who secretly plays for the rivals. Moles are dealt after Vice Quiz.
+- A mole gets up to three secret contracts. Each one done moves $50K to the rivals. All three add a $50K bonus.
+- A mole holds one Blackout card. It cuts 5 seconds from a round. The television shows SIGNAL COMPROMISED with no name.
+- Two silent suspicion votes happen during the night. They change nothing and show nothing.
+- Before Vice FM each crew makes one final accusation.
+  - Right: the crew recovers $100K.
+  - Wrong: the crew gives $100K to the rivals.
+  - A tie means no arrest.
+- Nothing is revealed until the final reveal. A caught mole keeps playing with their powers locked.
+- Missions after the accusation: a caught mole (Burned Agent) or a wrongly accused player (Prove Yourself) can win $50K back with two right answers in Vice FM.
+- A mole who is never caught is the Ghost Operative.
+- Nobody is ever excluded from the game.
 
-The current proposal uses these rules:
+### Side jobs
 
-- Correct answers earn base points.
-- Faster answers may receive bonus points.
-- Individual points stop after Vice Quiz.
-- Every later point goes directly to a team.
-- Vice Price rewards exact answers.
-- Vice FM's final round awards double points.
-- A sudden-death Emoji Gang clue resolves a final tie.
-- Only team scores appear on the television after team formation.
+- Every player who is not a mole gets one secret side job.
+- Examples: answer right three times in Most Wanted, win a crowd bet, be the fastest in a raid.
+- Each side job done pays the player's crew $25K in the final reveal.
 
-## 7. Visual Direction
+The game only deals a contract or a side job that the night's rounds allow to finish.
+
+## 7. Money and the Dark Ledger
+
+- 1 point is $100. The quiz stays in points.
+- The crews' total is the Heist Fund. The last total is the Final Take.
+- Dark ledger: from the start of Vice FM, the television and the phones hide the totals. The host console still shows them.
+
+## 8. Final Reveal
+
+The host moves through these steps:
+
+1. Verdict final
+2. The night in numbers (up to eight tiles, such as fastest buzz and biggest loss)
+3. Crew VICE: who it accused, then the truth about its mole
+4. Crew CITY: the same
+5. The moles' bill
+6. The side jobs
+7. The take: both totals count up
+8. The winning crew
+
+## 9. Sound
+
+- All sound is made in code and plays on the television page only. Phones stay silent.
+- There are no audio files and no copyrighted music.
+- The host has a mute button and a volume control.
+- Nobody has listened to the sounds yet.
+
+## 10. Visual Direction
 
 ### Theme
 
 Original modern Miami nightlife inspired by GTA VI.
-
-### World
-
-- Modern beach city
-- Palm trees and towers
-- Boats and luxury cars
-- Bright sunsets
-- Neon nightlife
-- Wet street reflections
-- Social media posts
-- Police lights
-- Highway and aerial city shots
 
 ### Color Palette
 
@@ -258,86 +250,40 @@ Original modern Miami nightlife inspired by GTA VI.
 | Night navy | `#08142B` | Main background |
 | Sunset gold | `#FFB347` | Scores and rewards |
 
-### Motion
+### Television
 
-- Fast cinematic cuts
-- Phone-camera flashes
-- City flyovers
-- Neon light sweeps
-- VHS noise
-- Heat haze
-- Score celebrations
-- Police-light effects for wrong answers
+- 16:9, full screen, checked at 1920 by 1080.
+- Text a player must read is set at 20 pixels or more at that size.
+- Every screen fits without scrolling, also with long first names.
+- The lobby QR code is 269 pixels wide at that size. That is about 17 cm on a 55-inch television.
+- A timer is a number with a ring or a bar.
 
-### Television Layout
+### Phones
 
-- 16:9 presentation
-- Large text readable across the room
-- Strong contrast behind every question
-- Timer always visible
-- Team scores in one fixed area
-- Media loaded before each round
-- No small buttons or detailed menus
+- Portrait mode, one main action per screen.
+- An idle phone shows « Regarde la TV. » on the whole screen.
+- No layout jump between screens.
+- Each player has a Vice County ID card with their crew stamp.
 
-### Phone Layout
+## 11. Screens
 
-- Portrait mode
-- One main action per screen
-- Large answer buttons
-- Clear connection status
-- Team color around every page
-- Vibration for correct answers
-- Short winner effects
-- Automatic reconnection
+| Screen | Address on the Mac | Use |
+|---|---|---|
+| Host console | http://127.0.0.1:4173/host | Runs the night |
+| Television | http://127.0.0.1:4173/screen | Shown to the room |
+| Admin | http://127.0.0.1:4173/admin | Edits content, order and settings |
+| Test mode | http://127.0.0.1:4173/test | Plays any game alone, or the final reveal |
+| Phone simulator | http://127.0.0.1:4174/play | A phone on the Mac, for testing |
 
-## 8. Screen Roles
+Players join by scanning the QR code on the television.
 
-### Host Screen
+The admin keeps a version history. Any saved version can be restored.
 
-The host can:
-
-- Open and close the room
-- Start each segment
-- Pause timers
-- Skip a question
-- Accept The Heist answers
-- Correct scores
-- Remove a player
-- Move players between teams
-- Replay audio
-- End the show
-
-### Television Screen
-
-The television shows:
-
-- QR lobby
-- Questions
-- Images
-- Audio status
-- Timers
-- Answer reveals
-- Team scores
-- City transitions
-- Final winner sequence
-
-### Player Phone
-
-Players can:
-
-- Join with a nickname
-- Choose a profile picture
-- Submit answers
-- Enter prices
-- Buzz
-- View secret words
-- See personal answer results
-
-## 9. Local Hosting
+## 12. Local Hosting
 
 This is a strictly local personal project. No code, content, media, or event data may be uploaded, published, deployed, or pushed to a remote service.
 
-One host Mac runs the complete game.
+One host Mac runs the complete game. Start it with `Start Game Night.command`.
 
 ```text
 Host Mac
@@ -349,97 +295,73 @@ Host Mac
 
 - The television connects through HDMI or AirPlay.
 - Player phones join the same Wi-Fi.
-- The television shows a QR code.
-- The QR code opens the player page.
 - All questions, pictures, and audio remain on the Mac.
-- The game needs no internet after startup.
-- The host page remains available only on the Mac.
-- Only the player page is visible across the local Wi-Fi.
-- Anyone using that Wi-Fi could reach the player page.
-- A room code prevents unwanted players from joining.
+- The host console, the television page, the admin and the test mode answer only on the Mac.
+- Only the player page is visible across the private Wi-Fi.
+- Anyone using that Wi-Fi could open the player page and join, up to the eight-player limit.
 
-## 10. Player Profiles
-
-Each player creates a temporary local profile containing:
-
-- Nickname
-- Profile picture
-- Team
-- Connection status
-- Answers
-- Temporary scores
-
-Profile pictures remain on the host Mac. Uploaded pictures are removed after the event.
-
-## 11. Content Rating
+## 13. Content Rating
 
 The event is adults-only. There are no children or sensitive guests.
 
-Allowed content includes:
+Explicit lyrics, sexual jokes, dark humor, alcohol references, strong language and personal jokes between guests are all allowed. No child-safe version is required.
 
-- Explicit lyrics
-- Sexual jokes
-- Dark humor
-- Alcohol references
-- Strong language
-- Personal jokes between guests
-- Mature images
+Tone of the content: fun, recent, party and internet culture.
 
-No child-safe version is required.
+## 14. Content Checklist
 
-## 12. Content Checklist
+Every game has content in the show file. The owner still has to read it and replace what does not fit.
 
-| Game | Required content | Status |
+| Game | In the show file | To review |
 |---|---|---|
-| Vice Quiz | 10–12 questions | Not started |
-| Emoji Gang | 10 emoji clues | Not started |
-| Street Scramble | 10 scrambled answers | Not started |
-| Vice Price | 6 products, images, and prices | Not started |
-| Most Wanted | 8–10 altered and original images | Not started |
-| The Heist | At least 40 secret words | Not started |
-| Vice FM | 10 audio clips and accepted answers | Not started |
+| Vice Quiz | 10 questions | Questions and answers |
+| Emoji Gang | 2 clues per topic, 5 topics | Clues |
+| Most Wanted | 8 pictures | Pictures and names |
+| Vice Focus | 8 pictures | Pictures and names |
+| Vice Price | 6 products | Products and prices |
+| Street Scramble | 10 words | Words |
+| The Alibi | 4 stories | Stories and questions |
+| Safe Cracker | 3 safes | Clues |
+| The Heist | 40 words | Words |
+| Dye Pack | 5 themes | Themes |
+| Vice FM | 10 songs | Songs and audio |
+| Bar ou pas Bar | 12 punchlines | Punchlines |
+| Loading screens | 26 tips | Tips |
 
-## 13. Decisions Still Needed
+## 15. Open Questions for the Owner
 
-- Exact scoring for every game
-- Final questions and answers
-- Final media and audio
-- Team names and colors
-- Final avatar set
-- Final transition sounds
-- Final winner sequence
-- Browser and device testing plan
+- The two suspicion votes come after games 4 and 6 of 13. Should the second move to after The Heist?
+- Listen to the sounds in Test mode and say what to change.
+- Read the safe clues, the alibi stories and the loading tips.
+- Should the host console show only the current game's panel?
 
-## 14. Implementation Status
+## 16. Implementation Status
 
-### Foundation complete
+Everything in this document is built. The app is checked by:
 
-- Local host console
-- Big-screen lobby
-- QR code for guest phones
-- French guest join form
-- Eight-player limit
-- Live player list
-- Preset avatar selection
-- Private Wi-Fi guest access
-- Host and television routes limited to the Mac
-- Loopback-only iOS Simulator phone endpoint
-- Successful simulator join and live host synchronization
-- Cross-platform vector profile icons
+- a scripted rehearsal that plays a complete show, with moles, votes, raids, bets and side jobs;
+- separate checks for money, moles, side jobs and saved shows from older versions;
+- a walk of every television screen at 1920 by 1080, with the real content and long first names.
 
-### Next milestone
+Still to do:
 
-- Vice Quiz question model
-- Phone answer controls
-- Timer and answer reveal
-- Individual Quiz leaderboard
-- Automatic team formation
-- Clean score reset after team formation
+- Play one full test night with real people.
+- Time the night.
+- Listen to the sounds.
 
-## 15. Change Log
+## 17. Change Log
 
 | Date | Change |
 |---|---|
 | December 10, 2026 | Created the first editable event brief. |
 | December 10, 2026 | Built the local lobby, host console, phone join flow, and live player sync. |
 | December 10, 2026 | Added and validated the loopback iOS Simulator phone flow. |
+| December 2026 | Built Vice Quiz, Emoji Gang, Street Scramble, Vice Price, Most Wanted, The Heist and Vice FM. |
+| December 2026 | Added the admin editor, media import, Bar ou pas Bar, Vice Focus and buzzers. |
+| December 2026 | Reworked the look: GTA VI inspired style, ID cards, full-screen television prompt, test mode. |
+| December 2026 | Added The Switch, the tabbed admin and the editable bluff time. |
+| December 20, 2026 | Added Safe Cracker, Dye Pack, The Alibi and The Buy-In. |
+| December 20, 2026 | New show order, mini events, Street Scramble as a buzzer game. |
+| December 20, 2026 | Added sound, the money theme, the dark ledger and the night in numbers. |
+| December 20, 2026 | Added the mole system, crowd bets, loading screens, police raids and side jobs. |
+| December 20, 2026 | Final pass: television readability and fit, larger lobby QR code, no impossible secret job. |
