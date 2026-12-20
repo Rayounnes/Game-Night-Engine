@@ -32,10 +32,47 @@ child.stderr.on('data', (chunk) => { output += chunk })
 const sockets = []
 const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms))
 
+// One update leaves the server as one message per connection: the host, then the TV, then the
+// phones. A check on one view can pass before the same update has reached the others, and the
+// lines after a wait compare views. So a wait ends only when every connected view shows the same
+// update and the burst of messages is over.
+const trackedViews = new Map()
+let lastStateAt = 0
+const QUIET_MS = 8
+
+function track(socket) {
+  socket.on('room:state', (next) => {
+    trackedViews.set(socket, next)
+    lastStateAt = performance.now()
+  })
+}
+
+function viewsInStep() {
+  let stamp = null
+  for (const [socket, view] of trackedViews) {
+    if (!socket.connected) continue
+    if (stamp === null) stamp = view.updatedAt
+    else if (view.updatedAt !== stamp) return false
+  }
+  return performance.now() - lastStateAt >= QUIET_MS
+}
+
+// An update that never reaches a connected screen is a server fault, so this fails rather than waits.
+async function settle(label) {
+  const end = Date.now() + 2_000
+  while (!viewsInStep()) {
+    if (Date.now() > end) throw new Error(`Views out of step: ${label}\n${output}`)
+    await sleep(2)
+  }
+}
+
 async function waitFor(check, label, timeout = 8_000) {
   const end = Date.now() + timeout
   while (Date.now() < end) {
-    if (check()) return
+    if (check()) {
+      await settle(label)
+      return
+    }
     await sleep(20)
   }
   throw new Error(`Timeout: ${label}\n${output}`)
@@ -82,6 +119,8 @@ try {
   let screenState
   host.on('room:state', (next) => { state = next })
   screen.on('room:state', (next) => { screenState = next })
+  track(host)
+  track(screen)
   await waitFor(() => state?.roomCode === 'VICE27', 'host state')
 
   const admin = io(hostUrl, {
@@ -481,6 +520,7 @@ try {
   for (let index = 0; index < 8; index += 1) {
     const socket = io(playerUrl)
     socket.on('room:state', (next) => { playerStates.set(index, next) })
+    track(socket)
     socket.on('player:heist-secret', (secret) => { playerSecrets.set(index, secret) })
     socket.on('player:switch-bag', (bag) => { playerSwitchBags.set(index, bag) })
     socket.on('player:safe-clues', (clues) => { playerSafeClues.set(index, clues) })
@@ -1037,6 +1077,7 @@ try {
       players[clueGiverIndex].disconnect()
       const replacement = io(playerUrl)
       replacement.on('room:state', (next) => { playerStates.set(clueGiverIndex, next) })
+      track(replacement)
       replacement.on('player:heist-secret', (secret) => {
         playerSecrets.set(clueGiverIndex, secret)
       })
