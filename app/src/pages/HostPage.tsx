@@ -1330,6 +1330,7 @@ export function HostPage() {
         {/* An extra the host may never use: with the night's other panels, not where the first button of the page is. */}
         <RaidLauncher socket={socket} state={state} />
         <MolesPanel state={state} />
+        <SideJobsPanel state={state} />
         <FinalePanel socket={socket} state={state} />
       </section>
     </main>
@@ -1345,6 +1346,7 @@ const finaleStepLabels: Record<FinaleStep, string> = {
   accuseCyan: 'Révéler qui le second crew a accusé',
   moleCyan: 'Dire la vérité sur le second crew',
   bill: 'Régler la note des taupes',
+  sideJobs: 'Montrer les jobs annexes',
   take: 'Révéler les comptes',
   winner: 'Révéler le crew gagnant',
 }
@@ -1524,6 +1526,34 @@ function MolesPanel({ state }: { state: RoomState }) {
             ))}
           </HoldToReveal>
         </>
+      )}
+    </article>
+  )
+}
+
+// One held area for every side job dealt, like the moles. Hidden until the host holds.
+function SideJobsPanel({ state }: { state: RoomState }) {
+  const detail = state.sideJobs.detail
+  const crewName = (crew: 'pink' | 'cyan') => `${state.settings.labels.crew} ${state.settings.teams[crew].name}`
+  if (!state.settings.sideJobs.enabled) return null
+  return (
+    <article className="host-panel side-jobs-panel">
+      <div className="panel-title-row">
+        <h2>Jobs annexes</h2>
+        <span>{detail && detail.length > 0 ? `${detail.length} en jeu` : 'Aucun'}</span>
+      </div>
+      {(!detail || detail.length === 0) && (
+        <p className="host-note">Distribués quand les crews sont formés, un par joueur loyal.</p>
+      )}
+      {detail && detail.length > 0 && (
+        <HoldToReveal className="side-jobs-hold" hint="Maintiens pour lire">
+          {detail.map((entry) => (
+            <div className="moles-entry" key={entry.playerId}>
+              <strong>{entry.nickname} · {crewName(entry.crew)} · {entry.job.title}</strong>
+              <span>{entry.job.done ? 'Rempli' : `${entry.job.progress}/${entry.job.goal}`} · {entry.job.text}</span>
+            </div>
+          ))}
+        </HoldToReveal>
       )}
     </article>
   )

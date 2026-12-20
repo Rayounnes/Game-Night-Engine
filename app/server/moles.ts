@@ -19,6 +19,15 @@ export type JobKind =
   | 'bad-bet'
   // A mission: a correct answer in Vice FM (The Getaway).
   | 'getaway-answer'
+  // Side jobs: good for the crew, never a sabotage.
+  | 'buzzer-right'
+  | 'wanted-right'
+  | 'price-scored'
+  | 'safe-opened'
+  | 'dye-passed'
+  | 'fm-right'
+  | 'crowd-bet-won'
+  | 'raid-fastest'
 
 export type SecretJob = {
   id: string
@@ -131,6 +140,126 @@ export const CONTRACT_TYPES: ContractType[] = [
 ]
 
 export const CONTRACTS_PER_MOLE = 3
+
+// ---------------------------------------------------------------------------------------------
+// Side jobs: one per loyal player (every player when no mole is in play), dealt on the same
+// engine. Never a sabotage: each type is completed by something good for the crew.
+// ---------------------------------------------------------------------------------------------
+
+export type SideJobNames = GameNames & { fm: string }
+
+type SideJobType = {
+  kind: JobKind
+  title: string
+  goal: number
+  // The games (segments) where the type can be done. A type is drawn only if one of them is in the window.
+  segments: (segment: SegmentId) => boolean
+  text: (names: SideJobNames) => string
+  // Extra gate beyond the game being in the order (crowd bets or raids switched on).
+  requires?: (flags: { crowdBetsOn: boolean; raidsOn: boolean }) => boolean
+}
+
+export const SIDE_JOB_TYPES: SideJobType[] = [
+  {
+    kind: 'buzzer-right',
+    title: 'Coup double',
+    goal: 2,
+    segments: isBuzzerSegment,
+    // The brief's wording ("sois jugé juste") agrees with nobody in particular: this phrasing avoids the participle.
+    text: () => 'Buzze juste, deux fois, dans un jeu de buzzer.',
+  },
+  {
+    kind: 'wanted-right',
+    title: 'Œil de lynx',
+    goal: 3,
+    segments: (segment) => segment === 'wanted',
+    text: (names) => `Trouve trois cibles dans ${names.wanted}.`,
+  },
+  {
+    kind: 'price-scored',
+    title: 'Bon œil',
+    goal: 2,
+    segments: (segment) => segment === 'price',
+    text: (names) => `Marque dans deux manches de ${names.price}.`,
+  },
+  {
+    kind: 'safe-opened',
+    title: 'Sésame',
+    goal: 1,
+    segments: (segment) => segment === 'safe',
+    text: (names) => `Tape le code qui ouvre un coffre dans ${names.safe}.`,
+  },
+  {
+    kind: 'dye-passed',
+    title: 'Passe-passe',
+    goal: 3,
+    segments: (segment) => segment === 'dye',
+    text: (names) => `Passe le sac trois fois dans ${names.dye}.`,
+  },
+  {
+    kind: 'fm-right',
+    title: 'Oreille absolue',
+    goal: 2,
+    segments: (segment) => segment === 'fm',
+    text: (names) => `Donne deux bonnes réponses dans ${names.fm}.`,
+  },
+  {
+    kind: 'crowd-bet-won',
+    title: 'Flambeur',
+    goal: 2,
+    // A crowd bet needs a duel game (The Switch or The Alibi) in the order.
+    segments: (segment) => segment === 'switch' || segment === 'alibi',
+    text: () => 'Gagne deux paris du public.',
+    requires: (flags) => flags.crowdBetsOn,
+  },
+  {
+    kind: 'raid-fastest',
+    title: 'Réflexes',
+    goal: 1,
+    segments: () => true,
+    text: () => 'Sois le plus rapide lors d’une descente de police.',
+    requires: (flags) => flags.raidsOn,
+  },
+]
+
+// Types whose game is played tonight, after the quiz, and whose extra gate, if any, is open. Unlike a
+// mole's contracts a side job has the whole night: the accusation does not close it.
+export function availableSideJobTypes(
+  sequence: SegmentId[],
+  flags: { crowdBetsOn: boolean; raidsOn: boolean },
+): SideJobType[] {
+  const games = sequence.slice(1)
+  return SIDE_JOB_TYPES.filter((type) => games.some(type.segments) && (!type.requires || type.requires(flags)))
+}
+
+// One side job per owner, picking a type no other player of the same crew already has when another
+// is free. `taken` holds the kinds already dealt to the owner's crew.
+export function drawSideJob(
+  ownerId: string,
+  pool: SideJobType[],
+  taken: Set<JobKind>,
+  names: SideJobNames,
+  random: (max: number) => number,
+): SecretJob | null {
+  const free = pool.filter((type) => !taken.has(type.kind))
+  const candidates = free.length > 0 ? free : pool
+  if (candidates.length === 0) return null
+  const type = candidates[random(candidates.length)]!
+  return {
+    id: `${ownerId}:side:${type.kind}`,
+    ownerId,
+    kind: type.kind,
+    title: type.title,
+    text: type.text(names),
+    goal: type.goal,
+    progress: 0,
+    done: false,
+    doneAt: null,
+    locked: false,
+    evidence: null,
+    evidenceText: '',
+  }
+}
 
 // Types whose game is in the window: after the quiz and before the accusation game.
 export function availableContractTypes(sequence: SegmentId[], accusationBefore: SegmentId): ContractType[] {

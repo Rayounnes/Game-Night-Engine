@@ -98,6 +98,8 @@ export function ScreenPage() {
           <FinaleMoleScreen key={`finale-${state.finale.status}`} state={state} />
         ) : state.finale.status === 'bill' ? (
           <FinaleBillScreen key="finale-bill" state={state} />
+        ) : state.finale.status === 'sideJobs' ? (
+          <FinaleSideJobsScreen key="finale-side-jobs" state={state} />
         ) : state.finale.status === 'take' ? (
           <FinaleTakeScreen key="finale-take" state={state} />
         ) : state.finale.status === 'winner' ? (
@@ -678,7 +680,8 @@ function SafeCrackerTransitionScreen({ state }: { state: RoomState }) {
       <p className="eyebrow">PROCHAIN JEU</p>
       <BeatLine game="safe" state={state} />
       <h1>{state.settings.gameNames.safe}</h1>
-      <div className="transition-topic">UN CODE. QUATRE INDICES.</div>
+      {/* A safe has two to six clues: the count is not stated. */}
+      <div className="transition-topic">UN CODE. DES INDICES CACHÉS.</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
       <p>Chaque joueur cache un indice. Ouvrez le coffre avant l’autre crew.</p>
     </motion.section>
@@ -1488,6 +1491,42 @@ function FinaleBillScreen({ state }: { state: RoomState }) {
               <p key={key}>{label} <b>{bill[team][key] === 0 ? '$0' : formatMoney(bill[team][key], { sign: true })}</b></p>
             ))}
             <p className="bill-net">Net <b>{bill[team].net === 0 ? '$0' : formatMoney(bill[team].net, { sign: true })}</b></p>
+          </div>
+        ))}
+      </div>
+    </motion.section>
+  )
+}
+
+// Every side job: the player, the title, done or not, in two columns by crew, and what the done
+// ones brought their crew. With the ledger dark, what moved, never a total.
+function FinaleSideJobsScreen({ state }: { state: RoomState }) {
+  const jobs = state.finale.sideJobs
+  if (jobs.length === 0) return null
+  const crewGain = (team: 'pink' | 'cyan') => jobs.filter((job) => job.crew === team).reduce((sum, job) => sum + job.moved, 0)
+  return (
+    <motion.section
+      className="screen-content finale-bill-screen finale-side-jobs-screen"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <p className="eyebrow">Les jobs annexes</p>
+      <div className="bill-crews">
+        {(['pink', 'cyan'] as const).map((team) => (
+          <div className={`bill-crew bill-${team}`} key={team}>
+            <h2>{crewWord(state, true)} {state.settings.teams[team].name}</h2>
+            <ul className="side-jobs-list">
+              {jobs.filter((job) => job.crew === team).map((job) => (
+                <li className={job.done ? 'is-done' : 'is-missed'} key={job.playerId}>
+                  {job.done ? <Check aria-hidden="true" /> : <X aria-hidden="true" />}
+                  <span>{job.nickname} · {job.title}</span>
+                  {job.moved > 0 && <b>{formatMoneyDelta(job.moved)}</b>}
+                </li>
+              ))}
+            </ul>
+            {/* What the done ones bring the crew: what moved, never a total. */}
+            <p className="bill-net">Jobs remplis <b>{crewGain(team) === 0 ? '$0' : formatMoneyDelta(crewGain(team))}</b></p>
           </div>
         ))}
       </div>

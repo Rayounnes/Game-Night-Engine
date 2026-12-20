@@ -94,6 +94,18 @@ export function DossierLayer({
                   <p className="dossier-crew">{crewName(dossier.crew)}</p>
                   <p className="dossier-text">Une taupe se cache dans ton crew. Elle travaille pour l’autre crew.</p>
                   {dossier.cover && <p className="dossier-cover">{COVER_LINES[dossier.cover]}</p>}
+                  {dossier.sideJob && (
+                    <div className={`dossier-mission dossier-side-job ${dossier.sideJob.done ? 'is-done' : ''}`}>
+                      <span className="dossier-job-title">
+                        {dossier.sideJob.title}
+                        <b>{dossier.sideJob.done ? <Check aria-label="Rempli" /> : `${dossier.sideJob.progress}/${dossier.sideJob.goal}`}</b>
+                      </span>
+                      <span className="dossier-job-text">{dossier.sideJob.text}</span>
+                      {typeof dossier.sideJobPoints === 'number' && (
+                        <span className="dossier-pay">Rempli : {formatMoney(dossier.sideJobPoints)} pour {crewName(dossier.crew)}.</span>
+                      )}
+                    </div>
+                  )}
                   {dossier.mission && <MissionBlock mission={dossier.mission} />}
                 </div>
               ) : (

@@ -933,7 +933,7 @@ function PlayerExperience({
     return <ViceFmScoreboardPhone connected={connected} player={player} state={state} />
   }
 
-  if (['ready', 'numbers', 'accusePink', 'molePink', 'accuseCyan', 'moleCyan', 'bill', 'take'].includes(state.finale.status)) return <LookAtTv />
+  if (['ready', 'numbers', 'accusePink', 'molePink', 'accuseCyan', 'moleCyan', 'bill', 'sideJobs', 'take'].includes(state.finale.status)) return <LookAtTv />
   if (state.finale.status === 'winner') {
     return <FinaleWinnerPhone connected={connected} player={player} state={state} />
   }

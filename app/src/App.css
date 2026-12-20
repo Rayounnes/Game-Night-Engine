@@ -5892,6 +5892,15 @@ body {
 .bill-crew b { display: block; font-family: var(--vice-display, inherit); font-size: clamp(3.2rem, 6vw, 7rem); line-height: 1.05; }
 .bill-pink h2 { color: #ff5fc7; }
 .bill-cyan h2 { color: #3be8e0; }
+.side-jobs-list { display: grid; gap: 0.6vw; margin: 0; padding: 0; list-style: none; text-align: left; width: 100%; }
+.side-jobs-list li { display: flex; align-items: center; gap: 0.7vw; font-size: max(1.5vw, 24px); font-weight: 700; }
+.side-jobs-list li svg { width: 1.4vw; height: 1.4vw; min-width: 20px; min-height: 20px; flex: none; }
+.side-jobs-list li.is-done { color: #3be8e0; }
+.side-jobs-list li.is-missed { color: rgba(255, 255, 255, 0.6); }
+/* `.bill-crew b` makes an amount a block of its own in very large type: right for the crew's line, not for a row. */
+.side-jobs-list li b { display: inline; margin-left: auto; color: #ffb347; font-family: var(--vice-display, inherit); font-size: 1.15em; line-height: 1; white-space: nowrap; }
+.finale-side-jobs-screen .bill-crew { justify-items: stretch; }
+.finale-side-jobs-screen .bill-crew h2, .finale-side-jobs-screen .bill-net { text-align: center; }
 
 /* Host and test dock. */
 .moles-hold { min-height: 120px; }
@@ -5931,6 +5940,7 @@ body {
 .dossier-cover { font-weight: 800; color: #ffb347; }
 .dossier-mission { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid rgba(255, 179, 71, 0.6); border-radius: 10px; }
 .dossier-mission.is-done { border-color: rgba(59, 232, 224, 0.7); }
+.dossier-side-job .dossier-pay { display: block; margin-top: 2px; }
 .test-step-jumps { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
 .test-step-jumps button { min-height: 32px; font: inherit; font-size: 0.8rem; }
 /* The step sits at the top of the host console and stays in view while the host scrolls: the next

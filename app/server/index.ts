@@ -50,6 +50,8 @@ import {
   type CrowdBetPlaceResult,
   type CrowdBetState,
   type RoomState,
+  type SideJobHostEntry,
+  type SideJobReveal,
   type SafeCodeResult,
   type SwitchBagContent,
   type SwitchChoiceResult,
@@ -61,9 +63,11 @@ import {
 } from '../src/types.ts'
 import {
   accusedOf,
+  availableSideJobTypes,
   computeBill,
   dueStep,
   drawContracts,
+  drawSideJob,
   feedJobs,
   settleMole,
   verdictFor,
@@ -71,6 +75,7 @@ import {
   type JobKind,
   type MoleRecord,
   type SecretJob,
+  type SideJobNames,
 } from './moles.ts'
 import { pickLoadingTip } from './loadingTips.ts'
 import { drawRaidGaps, pickCaught, pickFastest, qualifyingGaps } from './raids.ts'
@@ -195,6 +200,7 @@ const state: RoomState = {
   viceFm: createEmptyViceFmState(),
   finale: createEmptyFinaleState(),
   moles: { inPlay: false, reason: null, detail: null, report: null },
+  sideJobs: { detail: null },
   step: null,
   crowdBet: createEmptyCrowdBet(),
   loading: { active: false, tip: null },
@@ -948,6 +954,7 @@ function resolveBuzzerCorrect() {
   const points = showConfig.buzzer.points
   if (player.team) creditPlayer(player, points)
   else player.quizScore += points
+  feedSideJob('buzzer-right', player.id)
   state.buzzer.status = 'correct'
   state.buzzer.winnerPlayerId = player.id
   state.buzzer.pointsAwarded = points
@@ -1404,6 +1411,7 @@ function resolveEmojiGangBuzz(action: 'award' | 'deduct' | 'retry') {
   if (action === 'award') {
     const points = showConfig.games.emoji.scoring.award
     creditPlayer(player, points)
+    feedSideJob('buzzer-right', player.id)
     state.emojiGang.results = [
       ...state.emojiGang.results,
       { playerId: player.id, points },
@@ -1800,6 +1808,7 @@ function resolveStreetCorrect() {
   const points = showConfig.games.street.scoring.base +
     Math.round(showConfig.games.street.scoring.speedBonus * remainingRatio)
   creditPlayer(player, points)
+  feedSideJob('buzzer-right', player.id)
   state.streetScramble.status = 'reveal'
   state.streetScramble.startedAt = null
   state.streetScramble.correctPlayerId = player.id
@@ -2053,6 +2062,7 @@ function revealVicePrice() {
         : showConfig.games.price.scoring.first
       : rank === 2 ? showConfig.games.price.scoring.second : 0
     creditPlayer(player, points)
+    if (points > 0) feedSideJob('price-scored', player.id)
     return {
       playerId: player.id,
       submitted: true,
@@ -2510,6 +2520,7 @@ function revealMostWanted() {
     const points = showConfig.games.wanted.scoring.base +
       Math.round(showConfig.games.wanted.scoring.speedBonus * remainingRatio)
     creditPlayer(player, points)
+    feedSideJob('wanted-right', player.id)
     return { playerId: player.id, points }
   })
 
@@ -2704,6 +2715,7 @@ function resolveFocusCorrect() {
   const points = showConfig.games.focus.scoring.base +
     Math.round(showConfig.games.focus.scoring.speedBonus * remainingRatio)
   creditPlayer(player, points)
+  feedSideJob('buzzer-right', player.id)
   state.focus.status = 'reveal'
   state.focus.startedAt = null
   state.focus.correctPlayerId = player.id
@@ -3361,6 +3373,7 @@ function recordSafeCode(playerId: string | undefined, rawCode: unknown): SafeCod
   crew.points = points
   crew.lockedAt = null
   addCrewPoints(team, points, player.id, { attribute: true })
+  feedSideJob('safe-opened', player.id)
   recordSafeOpening(team, crew.openedAfterMs ?? 0)
   updateState()
   if (Object.values(state.safeCracker.crews).every((candidate) => !candidate.hasPlayers || candidate.open)) {
@@ -3535,6 +3548,7 @@ function launchDyeBag() {
 
 function acceptDyeAnswer() {
   if (state.dyePack.status !== 'live' || !state.dyePack.holderTeam) return
+  const passerId = state.dyePack.holderId
   const rival: CrewId = state.dyePack.holderTeam === 'pink' ? 'cyan' : 'pink'
   // Pass to the rival crew; with nobody there (solo testing), pass within the same crew.
   const next = nextDyeHolder(rival) ?? nextDyeHolder(state.dyePack.holderTeam)
@@ -3542,6 +3556,7 @@ function acceptDyeAnswer() {
   state.dyePack.holderId = next.id
   state.dyePack.holderTeam = next.team
   state.dyePack.passCount += 1
+  feedSideJob('dye-passed', passerId)
   updateState()
 }
 
@@ -4058,12 +4073,14 @@ function createFinaleState(status: 'idle' | FinaleStep, winnerTeam: RoomState['f
       accuseCyan: hidesMole('cyan'),
       moleCyan: hidesMole('cyan'),
       bill: withMoles,
+      // After the moles are unmasked (accusations and bill, when they exist) and before the take.
+      sideJobs: sideJobRegistry.size > 0,
       take: hasDarkLedger,
       winner: true,
     }
     steps = FINALE_STEPS.filter((step) => included[step])
   }
-  return { status, steps, moleReveals: [], accusations: [], bill: null, winnerTeam, numbers: [], takeStartedAt: null }
+  return { status, steps, moleReveals: [], accusations: [], bill: null, winnerTeam, numbers: [], takeStartedAt: null, sideJobs: [] }
 }
 
 function createEmptyFinaleState(): RoomState['finale'] {
@@ -4091,6 +4108,7 @@ const finaleStepHandlers: Record<FinaleStep, () => void> = {
   accuseCyan: () => revealAccusation('cyan'),
   moleCyan: () => revealMole('cyan'),
   bill: () => settleMoles(),
+  sideJobs: () => settleSideJobs(),
   take: () => {
     clearFinaleTileTimer()
     state.finale.takeStartedAt = Date.now()
@@ -4242,6 +4260,7 @@ function revealViceFm() {
     ) * round.multiplier
     creditPlayer(player, points)
     feedMoleJobs('getaway-answer', player.id)
+    feedSideJob('fm-right', player.id)
     return { playerId: player.id, points }
   })
 
@@ -4340,6 +4359,67 @@ const moleRegistry = new Map<string, MoleRecord>()
 // The same words for every refusal a loyal player can trigger: they tell nothing about the roles.
 const MOLE_REFUSAL = 'Action impossible pour le moment.'
 
+// ---------------------------------------------------------------------------------------------
+// Side jobs: one per loyal player (everyone, with no moles in play), dealt the same moment the
+// moles are. Secret until the finale step that shows it, which never exists without a deal.
+// ---------------------------------------------------------------------------------------------
+
+const sideJobRegistry = new Map<string, SecretJob>()
+
+function clearSideJobs() {
+  sideJobRegistry.clear()
+  state.sideJobs = { detail: null }
+}
+
+function sideJobGameNames(): SideJobNames {
+  return { ...moleGameNames(), fm: showConfig.games.fm.name }
+}
+
+// Dealt the moment the crews are formed, right after the moles. A player who joins later gets none.
+function dealSideJobs() {
+  sideJobRegistry.clear()
+  if (!showConfig.sideJobs.enabled) {
+    state.sideJobs = { detail: null }
+    return
+  }
+  const eligible = state.players.filter((player) => player.team && !moleRegistry.has(player.id))
+  const pool = availableSideJobTypes(showConfig.sequence, {
+    crowdBetsOn: showConfig.crowdBets.enabled,
+    raidsOn: showConfig.raids.enabled,
+  })
+  const names = sideJobGameNames()
+  // Two players of one crew do not get the same type when another is free: tracked per crew.
+  const takenByCrew: Record<CrewId, Set<JobKind>> = { pink: new Set(), cyan: new Set() }
+  for (const player of eligible) {
+    if (!player.team) continue
+    const job = drawSideJob(player.id, pool, takenByCrew[player.team], names, randomInt)
+    if (!job) continue
+    sideJobRegistry.set(player.id, job)
+    takenByCrew[player.team].add(job.kind as JobKind)
+  }
+  state.sideJobs = { detail: null }
+}
+
+function sideJobHostDetail(): SideJobHostEntry[] | null {
+  if (sideJobRegistry.size === 0) return null
+  const nickname = (id: string) => state.players.find((player) => player.id === id)?.nickname ?? '?'
+  return [...sideJobRegistry.values()].map((job) => ({
+    playerId: job.ownerId,
+    nickname: nickname(job.ownerId),
+    crew: state.players.find((player) => player.id === job.ownerId)?.team ?? 'pink',
+    job: jobView(job),
+  }))
+}
+
+// Every game event that can advance a side job comes through here.
+function feedSideJob(kind: JobKind, playerId: string | null | undefined, amount = 1) {
+  if (!playerId) return
+  const job = sideJobRegistry.get(playerId)
+  if (!job) return
+  feedJobs([job], kind, playerId, amount)
+  emitDossierTo(playerId)
+}
+
 function moleGameNames(): GameNames {
   return {
     wanted: showConfig.games.wanted.name,
@@ -4355,6 +4435,7 @@ function clearMoles() {
   resetSteps()
   state.moles = { inPlay: false, reason: null, detail: null, report: null }
   state.blackout = null
+  clearSideJobs()
   emitDossiers()
   emitBallots()
 }
@@ -4386,13 +4467,19 @@ function dealMoles() {
     }
   }
   state.moles = { inPlay: moleRegistry.size > 0, reason, detail: null, report: null }
+  dealSideJobs()
   emitDossiers()
   emitBallots()
 }
 
 function dossierFor(playerId: string | undefined): Dossier | null {
   const player = playerId ? state.players.find((candidate) => candidate.id === playerId) : undefined
-  if (!player?.team || !state.moles.inPlay) return null
+  if (!player?.team) return null
+  const sideJob = sideJobRegistry.get(player.id)
+  if (!state.moles.inPlay) {
+    // With no mole dealt at all, a loyal dossier still exists if a side job was.
+    return sideJob ? { role: 'loyal', crew: player.team, sideJob: jobView(sideJob), sideJobPoints: showConfig.sideJobs.points } : null
+  }
   const record = moleRegistry.get(player.id)
   const cover = coverOf.get(player.id)
   const mission = missionJobs.find((job) => job.ownerId === player.id)
@@ -4400,7 +4487,14 @@ function dossierFor(playerId: string | undefined): Dossier | null {
   const afterAccusation = cover
     ? { cover, mission: mission ? jobView(mission) : null, missionPoints: showConfig.moles.missionPoints }
     : {}
-  if (!record) return { role: 'loyal', crew: player.team, ...afterAccusation }
+  if (!record) {
+    return {
+      role: 'loyal',
+      crew: player.team,
+      ...afterAccusation,
+      ...(sideJob ? { sideJob: jobView(sideJob), sideJobPoints: showConfig.sideJobs.points } : {}),
+    }
+  }
   return {
     role: 'mole',
     crew: record.hidIn,
@@ -4558,6 +4652,27 @@ function settleMoles() {
     if (bill[team].net !== 0) addCrewPoints(team, bill[team].net, null, { attribute: false })
   }
   state.finale.bill = bill
+}
+
+// The money moves here and nowhere else: a done side job pays its owner's crew, exactly once.
+function settleSideJobs() {
+  const reveals: SideJobReveal[] = []
+  for (const job of sideJobRegistry.values()) {
+    const player = state.players.find((candidate) => candidate.id === job.ownerId)
+    if (!player?.team) continue
+    const moved = job.done ? showConfig.sideJobs.points : 0
+    if (moved > 0) creditPlayer(player, moved, undefined, false)
+    reveals.push({
+      playerId: player.id,
+      nickname: player.nickname,
+      avatar: player.avatar,
+      crew: player.team,
+      title: job.title,
+      done: job.done,
+      moved,
+    })
+  }
+  state.finale.sideJobs = reveals
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -5134,8 +5249,10 @@ function settleCrowdBet(truth: CrowdBetChoice) {
   for (const [playerId, choice] of crowdPicks) {
     const player = state.players.find((candidate) => candidate.id === playerId)
     if (!player?.team) continue
-    const change = choice === truth ? stake : -stake
+    const won = choice === truth
+    const change = won ? stake : -stake
     creditPlayer(player, change, 'crowdBet')
+    if (won) feedSideJob('crowd-bet-won', player.id)
     delta[player.team] += change
     picks.push({ playerId, choice })
   }
@@ -5281,10 +5398,12 @@ function resolveRaid() {
   }
   const fine = showConfig.raids.finePoints
   creditPlayer(caught, -fine, 'raid')
+  const fastestId = pickFastest(touches)
+  if (fastestId) feedSideJob('raid-fastest', fastestId)
   step.voted = raidCounts()
   step.phase = 'result'
   step.startedAt = null
-  step.raid = { caughtId, fastestId: pickFastest(touches), fine, touched: raidTouches.has(caughtId) }
+  step.raid = { caughtId, fastestId, fine, touched: raidTouches.has(caughtId) }
   raidTouches.clear()
   raidTimer = setTimeout(finishRaid, RAID_RESULT_MS)
   updateState()
@@ -5633,6 +5752,7 @@ function hostState(includeHostSecrets: boolean): RoomState {
     // Only the host console sees real crew totals and every night tile while the ledger is dark.
     players: playersFor(includeHostSecrets),
     moles: { ...state.moles, detail: includeHostSecrets ? moleHostDetail() : null, report: includeHostSecrets ? moleReport() : null },
+    sideJobs: { detail: includeHostSecrets ? sideJobHostDetail() : null },
     finale: {
       ...state.finale,
       numbers: includeHostSecrets && state.finale.status !== 'idle' ? [...finaleTiles] : [...state.finale.numbers],
@@ -5675,6 +5795,7 @@ function publicState(): RoomState {
     serverNow: Date.now(),
     players: playersFor(false),
     moles: { ...state.moles, detail: null, report: null },
+    sideJobs: { detail: null },
     finale: { ...state.finale, numbers: [...state.finale.numbers] },
     buzzer: {
       ...state.buzzer,

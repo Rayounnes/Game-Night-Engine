@@ -1073,6 +1073,18 @@ export function AdminPage() {
             </div>
           </>
         )}
+        {config.sideJobs && (
+          <>
+            <div className="admin-section-heading admin-subheading">
+              <div><h2>Jobs annexes</h2></div>
+              <p>Un petit objectif secret pour chaque joueur loyal, révélé au verdict final.</p>
+            </div>
+            <div className="admin-fields-grid">
+              <label className="admin-switch-field"><span>Jobs annexes</span><input checked={Boolean(config.sideJobs.enabled)} onChange={(event) => updateConfig((draft) => setAtPath(draft, ['sideJobs', 'enabled'], event.target.checked))} type="checkbox" /></label>
+              <label><span>Gain d’un job rempli (K$)</span><input min="0" max="200" step="0.5" type="number" value={config.sideJobs.points / 10} onChange={(event) => updateNumber(['sideJobs', 'points'], event.target.value, 10)} /></label>
+            </div>
+          </>
+        )}
         {config.sound && (
           <>
             <div className="admin-section-heading admin-subheading">

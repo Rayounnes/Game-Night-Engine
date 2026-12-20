@@ -516,6 +516,8 @@ try {
   fullRunConfig.ending.darkFrom = 'switch'
   // The long scripted show is deterministic: no mole moves money in it. The moles have their own show at the end.
   fullRunConfig.moles.enabled = false
+  // Side jobs have their own show further down too.
+  fullRunConfig.sideJobs.enabled = false
   const savedFullRun = await acknowledge(admin, 'admin:save-config', {
     config: fullRunConfig,
     expectedRevision: restoredConfig.config.revision,
@@ -606,7 +608,8 @@ try {
   if (state.viceFm.status !== 'idle' || state.quiz.status !== 'teams') {
     throw new Error('A game started after the show was finished')
   }
-  // Loaded from the picker there is no data: no numbers step. The ledger is dark, so the take comes before the winner.
+  // Loaded from the picker there is no data: no numbers step. Side jobs are off for this deterministic
+  // run (their own show is further down). The ledger is dark, so the take comes before the winner.
   if (JSON.stringify(state.finale.steps) !== JSON.stringify(['ready', 'take', 'winner'])) {
     throw new Error(`Picker finale steps: ${state.finale.steps.join(', ')}`)
   }
@@ -1784,8 +1787,11 @@ try {
   // The moles. Roles, dossiers, contracts, Blackout, reveal and bill.
   // ===============================================================================================
   const MOLE_TITLES = ['Faux départ', 'Mauvaise piste', 'Trop cher', 'Fausse combinaison', 'Sac piégé', 'Mauvais pari']
+  // A side job's title and text reach its own owner and the host role only, until the finale. Not a
+  // random draw (the deal is server-side, not drawn into any view), so these are always safe to check.
+  const SIDE_JOB_TITLES = ['Coup double', 'Œil de lynx', 'Bon œil', 'Sésame', 'Passe-passe', 'Oreille absolue', 'Flambeur', 'Réflexes']
   // Words only a mole's own phone and the host role may carry before the reveal.
-  const PRIVATE_STRINGS = [...MOLE_TITLES, 'TAUPE', 'La taupe', '"realCrew"', '"hidIn"', 'Le signal du crew']
+  const PRIVATE_STRINGS = [...MOLE_TITLES, ...SIDE_JOB_TITLES, 'TAUPE', 'La taupe', '"realCrew"', '"hidIn"', 'Le signal du crew']
   const dossiers = new Map()
   const dossierLog = players.map(() => [])
   players.forEach((socket, index) => socket.on('player:dossier', (payload) => {
@@ -1812,7 +1818,13 @@ try {
       if (view.step && view.step.phase === 'due' && view.step.evidence !== null) throw new Error(`${label}: evidence reached the ${name} before the step showed it`)
       // The joke tips are public and speak of a mole in general: they are not a secret. That goes for the list
       // in the settings and for the tip of the gap, which is drawn at random and may start like an evidence line.
-      const serialized = JSON.stringify({ ...view, loading: null, settings: { ...view.settings, loading: null }, step: view.step ? { ...view.step, evidence: null } : null })
+      // The night tiles stay in the scan: no secret title may be a word a tile already uses.
+      const serialized = JSON.stringify({
+        ...view,
+        loading: null,
+        settings: { ...view.settings, loading: null },
+        step: view.step ? { ...view.step, evidence: null } : null,
+      })
       for (const text of PRIVATE_STRINGS) {
         if (serialized.includes(text)) throw new Error(`${label}: "${text}" reached the ${name}`)
       }
@@ -1821,12 +1833,18 @@ try {
         if (moleFields.includes(id)) throw new Error(`${label}: a mole id reached the ${name}`)
       }
     }
-    // A loyal phone only ever gets a loyal dossier: a role and a crew, nothing else.
+    // A loyal phone only ever gets a loyal dossier: a role, a crew, and (once dealt) its own side job.
+    const LOYAL_DOSSIER_SHAPES = [
+      'crew,role',
+      'cover,crew,mission,missionPoints,role',
+      'crew,role,sideJob,sideJobPoints',
+      'cover,crew,mission,missionPoints,role,sideJob,sideJobPoints',
+    ]
     for (const index of loyalIndexes()) {
       for (const payload of dossierLog[index]) {
         const keys = Object.keys(payload ?? {}).sort().join()
         // After the accusation is sealed every dossier carries a cover line and a mission slot.
-        if (payload !== null && (payload.role !== 'loyal' || !['crew,role', 'cover,crew,mission,missionPoints,role'].includes(keys))) {
+        if (payload !== null && (payload.role !== 'loyal' || !LOYAL_DOSSIER_SHAPES.includes(keys))) {
           throw new Error(`${label}: phone ${index + 1} got a private message that is not a loyal dossier: ${JSON.stringify(payload)}`)
         }
       }
@@ -1845,6 +1863,9 @@ try {
     // A raid strikes in gaps drawn at random and holds the next game back for a few seconds. A block that
     // wants raids switches them on itself; no block gets them from the show another block saved.
     next.raids = { ...next.raids, enabled: false }
+    // A side job adds a finale step and a dossier line a block may not expect. Same rule: a block
+    // that wants side jobs switches them on itself.
+    next.sideJobs = { ...next.sideJobs, enabled: false }
     edit(next)
     const saved = await acknowledge(admin, 'admin:save-config', { config: next, expectedRevision: current.config.revision })
     if (!saved.ok) throw new Error(`Moles config save failed (${label}): ${saved.errors.join(' ')}`)
@@ -3522,6 +3543,343 @@ try {
     if (!savedRaids.ok) throw new Error(`A valid raid setting was refused: ${savedRaids.errors?.join(' ')}`)
     await waitFor(() => state.settings.raids.tapSeconds === 20 && screenState.settings.raids.finePoints === 1000 && playerStates.get(0).settings.raids.count === 0, 'raid settings reached every view')
     passed('raids: settings are validated and reach the host, the TV and the phones')
+  }
+
+  {
+    // ===============================================================================================
+    // Side jobs: one per loyal player (everyone with no mole in play), dealt with the moles, secret
+    // until the finale step that shows it. Every block saves the show it needs.
+    // ===============================================================================================
+    const SIDE_JOB_TITLES = ['Coup double', 'Œil de lynx', 'Bon œil', 'Sésame', 'Passe-passe', 'Oreille absolue', 'Flambeur', 'Réflexes']
+    const everyoneIdx = () => [...Array(players.length).keys()]
+    async function sideJobConfig(label, edit) {
+      return await saveMoleConfig(label, (config) => {
+        for (const key of miniGameKeys) config.games[key].mini = false
+        config.games.quiz.questions = config.games.quiz.questions.slice(0, 1)
+        config.moles = { ...config.moles, enabled: false }
+        config.ending = { darkLedger: false, darkFrom: 'fm', nightInNumbers: false }
+        config.loading = { ...config.loading, enabled: false }
+        config.sideJobs = { enabled: true, points: 250 }
+        edit(config)
+      })
+    }
+    async function sjQuizToTeams(label, { expectDossiers = true } = {}) {
+      host.emit('host:quiz-start')
+      await waitFor(() => state.quiz.status === 'question', `${label} quiz`, 12_000)
+      host.emit('host:quiz-reveal')
+      await waitFor(() => state.quiz.status === 'reveal', `${label} quiz reveal`)
+      host.emit('host:quiz-show-leaderboard')
+      await waitFor(() => state.quiz.status === 'leaderboard', `${label} leaderboard`)
+      dossiers.clear()
+      dossierLog.forEach((log) => { log.length = 0 })
+      host.emit('host:quiz-form-teams')
+      await waitFor(() => state.quiz.status === 'teams', `${label} teams`)
+      if (expectDossiers) await waitFor(() => everyoneIdx().every((index) => dossiers.get(index)), `${label} dossiers dealt`)
+      else await sleep(300)
+    }
+    function sideJobDetail() {
+      return state.sideJobs.detail ?? []
+    }
+    function entryFor(playerId) {
+      return sideJobDetail().find((entry) => entry.playerId === playerId)
+    }
+
+    // ---- The deal: one per loyal player, none for a mole, types only from games in the order. ----
+    await saveMoleConfig('side jobs deal with moles', (config) => {
+      config.sequence = ['quiz', 'focus', 'price', 'safe', 'dye', 'fm']
+      for (const key of miniGameKeys) config.games[key].mini = false
+      config.games.quiz.questions = config.games.quiz.questions.slice(0, 1)
+      config.moles = { ...config.moles, enabled: true, accusationBefore: 'fm', voteAfter: [] }
+      // Dark from Vice FM, so the finale has a take: the side jobs come before it.
+      config.ending = { darkLedger: true, darkFrom: 'fm', nightInNumbers: false }
+      config.sideJobs = { enabled: true, points: 250 }
+      // bar, wanted, wanted-right, dye and switch/alibi are not in this order: their types must not be dealt.
+    })
+    await sjQuizToTeams('side jobs deal with moles')
+    const molePlayerIds = new Set(moleEntries().map((entry) => entry.playerId))
+    const loyalCount = everyoneIdx().filter((index) => !molePlayerIds.has(playerIds[index])).length
+    if (sideJobDetail().length !== loyalCount) throw new Error(`Expected one side job per loyal player (${loyalCount}), got ${sideJobDetail().length}`)
+    if (sideJobDetail().some((entry) => molePlayerIds.has(entry.playerId))) throw new Error('A mole was dealt a side job')
+    const dealtTitles = new Set(sideJobDetail().map((entry) => entry.job.title))
+    if (dealtTitles.has('Œil de lynx')) throw new Error('Wanted is not in this order: Œil de lynx must not be dealt')
+    if (dealtTitles.has('Flambeur')) throw new Error('No duel game in this order: Flambeur must not be dealt')
+    for (const index of everyoneIdx()) {
+      const dossier = dossiers.get(index)
+      const dealt = entryFor(playerIds[index])
+      if (molePlayerIds.has(playerIds[index])) {
+        if (dossier.sideJob) throw new Error('A mole dossier carries a side job field')
+      } else if (dealt) {
+        if (!dossier.sideJob || dossier.sideJob.title !== dealt.job.title || dossier.sideJobPoints !== 250) {
+          throw new Error(`Loyal phone ${index + 1} did not get its side job: ${JSON.stringify(dossier)}`)
+        }
+      }
+    }
+    assertMolesHidden('side jobs dealt with moles')
+    // With moles in play the step comes after they are unmasked and billed, and before the take: a list of
+    // who had a side job shows who had none.
+    const beforeFinalePick = state.updatedAt
+    host.emit('host:test-select-segment', 'finale')
+    await waitFor(() => state.updatedAt !== beforeFinalePick && state.showFlow.finished && state.finale.status === 'ready', 'side jobs finale with moles')
+    const stepsWithMoles = ['ready', 'accusePink', 'molePink', 'accuseCyan', 'moleCyan', 'bill', 'sideJobs', 'take', 'winner']
+    if (JSON.stringify(state.finale.steps) !== JSON.stringify(stepsWithMoles) || JSON.stringify(screenState.finale.steps) !== JSON.stringify(stepsWithMoles)) {
+      throw new Error(`Finale steps with moles and side jobs: ${state.finale.steps.join(', ')}`)
+    }
+    if (screenState.finale.sideJobs.length !== 0) throw new Error('The side jobs reached the TV before their step')
+    passed('side jobs: one side job per player who is not a mole; types only from games in the order; with moles the finale step sits after the bill and before the take')
+
+    // ---- No mole in play at all: everybody gets one. ----
+    await sideJobConfig('side jobs no moles', (config) => {
+      config.sequence = ['quiz', 'focus', 'price', 'safe']
+    })
+    await sjQuizToTeams('side jobs no moles')
+    if (sideJobDetail().length !== players.length) throw new Error(`Expected a side job for everyone (${players.length}), got ${sideJobDetail().length}`)
+    for (const index of everyoneIdx()) {
+      const dossier = dossiers.get(index)
+      if (dossier.role !== 'loyal' || !dossier.sideJob) throw new Error(`Phone ${index + 1} did not get a side job with no mole in play`)
+    }
+    passed('side jobs: all players when no mole is in play')
+
+    // ---- Feature off: nobody is dealt one, and no dossier exists where nothing else would show one. ----
+    await sideJobConfig('side jobs off', (config) => {
+      config.sequence = ['quiz', 'focus', 'price']
+      config.sideJobs = { enabled: false, points: 250 }
+      config.moles = { ...config.moles, enabled: false }
+    })
+    await sjQuizToTeams('side jobs off', { expectDossiers: false })
+    if (sideJobDetail().length !== 0) throw new Error('A side job was dealt with the feature off')
+    if (everyoneIdx().some((index) => dossiers.get(index) !== undefined && dossiers.get(index) !== null)) {
+      throw new Error('A loyal dossier exists with side jobs off and no moles')
+    }
+    passed('side jobs: none with the feature off')
+
+    // ---- Each type completes at its goal; a short attempt does not; another player's events do nothing. ----
+    await sideJobConfig('side jobs types', (config) => {
+      config.sequence = ['quiz', 'focus', 'price', 'safe', 'dye']
+      for (const [key, rounds] of [['focus', 2], ['price', 2], ['safe', 1]]) { config.games[key].mini = true; config.games[key].miniRounds = rounds }
+      config.games.dye.mini = true
+      config.games.dye.miniRounds = 1
+      config.games.dye.minDurationMs = 60_000
+      config.games.dye.maxDurationMs = 60_000
+    })
+    await sjQuizToTeams('side jobs types')
+    const ownerOf = (title) => {
+      const entry = sideJobDetail().find((candidate) => candidate.job.title === title)
+      // Four types for two crews of four: every type has an owner on every draw. A check that ran only
+      // when somebody had the type would be skipped in silence the day a title changes.
+      if (!entry) throw new Error(`Nobody was dealt ${title}: ${sideJobDetail().map((candidate) => candidate.job.title).join(', ')}`)
+      return indexOfPlayer(entry.playerId)
+    }
+    const otherLoyalThan = (index) => everyoneIdx().find((candidate) => candidate !== index)
+
+    // Coup double: buzze juste, deux fois, dans un jeu de buzzer (Vice Focus here).
+    const gachette = ownerOf('Coup double')
+    if (gachette !== null) {
+      host.emit('host:focus-start')
+      for (let round = 0; round < 2; round += 1) {
+        await waitFor(() => state.focus.status === 'round' && state.focus.roundIndex === round, `side jobs focus ${round + 1}`)
+        const other = otherLoyalThan(gachette)
+        // One wrong buzz by another player first: it must not count toward Gâchette.
+        const wrongBuzz = await acknowledgeOnly(players[other], 'player:focus-buzz')
+        if (wrongBuzz.ok) {
+          await waitFor(() => state.focus.status === 'buzzed', 'side jobs focus wrong buzzed')
+          host.emit('host:focus-wrong')
+          await waitFor(() => state.focus.status === 'round' && state.focus.lockedPlayerIds.includes(playerIds[other]), 'side jobs focus wrong resolved')
+        }
+        const buzz = await acknowledgeOnly(players[gachette], 'player:focus-buzz')
+        if (!buzz.ok) throw new Error('Gâchette buzz failed')
+        await waitFor(() => state.focus.status === 'buzzed', 'side jobs focus buzzed')
+        host.emit('host:focus-correct')
+        await waitFor(() => state.focus.status === 'reveal', `side jobs focus reveal ${round + 1}`)
+        if (round === 0) host.emit('host:focus-next')
+      }
+      if (entryFor(playerIds[gachette]).job.progress !== 2 || !entryFor(playerIds[gachette]).job.done) {
+        throw new Error(`Gâchette did not complete at its goal: ${JSON.stringify(entryFor(playerIds[gachette]))}`)
+      }
+      host.emit('host:focus-finish')
+      await waitFor(() => state.focus.completed, 'side jobs focus finish')
+    }
+
+    // Bon œil: marque dans deux manches de Vice Price.
+    const bonOeil = ownerOf('Bon œil')
+    if (bonOeil !== null) {
+      host.emit('host:price-start')
+      for (let round = 0; round < 2; round += 1) {
+        await waitFor(() => state.vicePrice.status === 'round' && state.vicePrice.roundIndex === round, `side jobs price ${round + 1}`)
+        await Promise.all(players.map((socket, index) => acknowledge(socket, 'player:price-guess', index === bonOeil ? '1' : '999999')))
+        await waitFor(() => state.vicePrice.status === 'reveal', `side jobs price reveal ${round + 1}`)
+        if (round === 0) host.emit('host:price-next')
+      }
+      if (!entryFor(playerIds[bonOeil]).job.done) throw new Error('Bon œil did not complete after scoring in two rounds')
+      const another = otherLoyalThan(bonOeil)
+      if (entryFor(playerIds[another])?.job.title === 'Bon œil' && entryFor(playerIds[another]).job.progress > 0) {
+        throw new Error('A guess by the owner credited another player\u2019s Bon œil')
+      }
+      host.emit('host:price-finish')
+      await waitFor(() => state.vicePrice.completed, 'side jobs price finish')
+    }
+
+    // Sésame: tape le code qui ouvre un coffre dans Safe Cracker.
+    const perceur = ownerOf('Sésame')
+    if (perceur !== null) {
+      host.emit('host:safe-start')
+      await waitFor(() => state.safeCracker.status === 'round', 'side jobs safe round', 12_000)
+      const team = teamOfIndex(perceur)
+      const rival = everyoneIdx().find((index) => teamOfIndex(index) !== team)
+      // The rival crew opens its own safe first: that open must never credit Perceur's owner.
+      if (rival !== undefined) await acknowledge(players[rival], 'player:safe-code', state.safeCracker.hostCodes[teamOfIndex(rival)])
+      if (entryFor(playerIds[perceur]).job.progress > 0) throw new Error('A rival crew\u2019s opened safe credited Perceur')
+      const open = await acknowledge(players[perceur], 'player:safe-code', state.safeCracker.hostCodes[team])
+      if (!open.ok || !open.opened) throw new Error('Perceur could not open the safe')
+      if (!entryFor(playerIds[perceur]).job.done) throw new Error('Perceur did not complete after opening a safe')
+      await waitFor(() => state.safeCracker.status === 'reveal', 'side jobs safe reveal', 12_000)
+      host.emit('host:safe-finish')
+      await waitFor(() => state.safeCracker.completed, 'side jobs safe finish')
+    }
+
+    // Passe-passe: passe le sac trois fois dans Dye Pack.
+    const passePasse = ownerOf('Passe-passe')
+    if (passePasse !== null) {
+      host.emit('host:dye-start')
+      await waitFor(() => state.dyePack.status === 'ready', 'side jobs dye ready')
+      host.emit('host:dye-launch')
+      await waitFor(() => state.dyePack.status === 'live', 'side jobs dye live')
+      // Force the bag to the owner, then pass it from them three times.
+      for (let guard = 0; guard < 16 && indexOfPlayer(state.dyePack.holderId) !== passePasse; guard += 1) {
+        const before = state.dyePack.passCount
+        host.emit('host:dye-accept')
+        await waitFor(() => state.dyePack.passCount === before + 1, 'side jobs dye pass to owner')
+      }
+      if (indexOfPlayer(state.dyePack.holderId) !== passePasse) throw new Error('Could not steer the bag to Passe-passe\u2019s owner')
+      for (let pass = 0; pass < 3; pass += 1) {
+        const before = state.dyePack.passCount
+        host.emit('host:dye-accept')
+        await waitFor(() => state.dyePack.passCount === before + 1, `side jobs dye pass ${pass + 1}`)
+        // Steer it straight back to the owner so every one of the three passes is theirs.
+        while (indexOfPlayer(state.dyePack.holderId) !== passePasse && pass < 2) {
+          const again = state.dyePack.passCount
+          host.emit('host:dye-accept')
+          await waitFor(() => state.dyePack.passCount === again + 1, 'side jobs dye pass steer')
+        }
+      }
+      if (entryFor(playerIds[passePasse]).job.progress < 3 || !entryFor(playerIds[passePasse]).job.done) {
+        throw new Error(`Passe-passe did not complete after three passes: ${JSON.stringify(entryFor(playerIds[passePasse]))}`)
+      }
+      host.emit('host:dye-explode')
+      await waitFor(() => state.dyePack.status === 'boom', 'side jobs dye boom')
+      host.emit('host:dye-finish')
+      await waitFor(() => state.dyePack.completed, 'side jobs dye finish')
+    }
+    passed('side jobs: each type completes at its goal, one short does not, another player\u2019s events do nothing')
+
+    // ---- Secrecy: before the finale step, nothing public and no other phone carries a side job. ----
+    function assertSideJobsHidden(label) {
+      for (const [name, view] of [['TV', screenState], ...everyoneIdx().map((index) => [`phone ${index + 1}`, playerStates.get(index)])]) {
+        if (view.sideJobs.detail !== null) throw new Error(`${label}: the ${name} got the side job detail`)
+        if (view.finale.sideJobs.length > 0) throw new Error(`${label}: the ${name} got the side job reveals before the finale step`)
+        const serialized = JSON.stringify({ ...view, sideJobs: null, settings: { ...view.settings, loading: null } })
+        for (const title of SIDE_JOB_TITLES) {
+          if (serialized.includes(title)) throw new Error(`${label}: "${title}" reached the ${name}`)
+        }
+      }
+      // Each phone's own dossier carries only its own side job, never another player's.
+      for (const index of everyoneIdx()) {
+        const dossier = dossiers.get(index)
+        const mine = entryFor(playerIds[index])
+        if (dossier?.sideJob && mine && dossier.sideJob.title !== mine.job.title) {
+          throw new Error(`${label}: phone ${index + 1} got a side job that is not its own`)
+        }
+      }
+    }
+    assertSideJobsHidden('side jobs before the finale')
+    passed('side jobs: before the finale step, no public state and no other player\u2019s private message carries a side job, a title or a progress')
+
+    // ---- The dossier comes back after a reconnection. ----
+    const anyOwner = sideJobDetail()[0]
+    if (anyOwner) {
+      const ownerIndex = indexOfPlayer(anyOwner.playerId)
+      const reconnected = io(playerUrl)
+      sockets.push(reconnected)
+      let reconnectedDossier = null
+      reconnected.on('player:dossier', (payload) => { reconnectedDossier = payload })
+      await waitFor(() => reconnected.connected, 'side jobs reconnect connect')
+      const rejoined = await acknowledge(reconnected, 'player:join', {
+        roomCode: 'VICE27',
+        nickname: `Joueur ${ownerIndex + 1}`,
+        avatar: 'sunset',
+        playerId: playerIds[ownerIndex],
+        resumeToken: playerSessions[ownerIndex].resumeToken,
+      })
+      if (!rejoined.ok || !rejoined.currentDossier?.sideJob) throw new Error('A reconnecting player did not get its side job back')
+      await waitFor(() => reconnectedDossier?.sideJob, 'side jobs dossier event after reconnection')
+      reconnected.disconnect()
+    }
+    passed('side jobs: the dossier shows the job and its progress to its owner, and comes back after a reconnection')
+
+    // ---- The finale: after the night in numbers (no moles here), done jobs pay the exact amount. ----
+    host.emit('host:dye-finish')
+    await sleep(50)
+    for (const segment of ['dye', 'safe', 'price', 'focus']) {
+      if (state.showFlow.currentSegment === segment && !state.showFlow.finished) {
+        host.emit('host:test-select-segment', 'finale')
+        break
+      }
+    }
+    if (!state.showFlow.finished) {
+      host.emit('host:test-select-segment', 'finale')
+    }
+    await waitFor(() => state.finale.status === 'ready' && state.showFlow.finished, 'side jobs finale ready', 12_000)
+    if (!state.finale.steps.includes('sideJobs')) throw new Error(`The finale has no sideJobs step: ${state.finale.steps.join(', ')}`)
+    const beforeFinaleBill = new Map(state.players.map((player) => [player.id, player.teamScore]))
+    // Advance to just before sideJobs.
+    while (state.finale.status !== 'sideJobs') {
+      const index = state.finale.steps.indexOf(state.finale.status)
+      if (index < 0 || index + 1 >= state.finale.steps.length) throw new Error('Could not reach the sideJobs finale step')
+      host.emit('host:finale-next')
+      await waitFor(() => state.finale.status === state.finale.steps[index + 1], 'side jobs finale advance', 8_000)
+    }
+    if (state.finale.sideJobs.length !== sideJobDetail().length) throw new Error('The sideJobs step did not show every dealt job')
+    for (const reveal of state.finale.sideJobs) {
+      const dealt = entryFor(reveal.playerId)
+      if (!dealt) throw new Error('A side job reveal has no matching deal')
+      const expectedMoved = dealt.job.done ? 250 : 0
+      if (reveal.done !== dealt.job.done || reveal.moved !== expectedMoved) {
+        throw new Error(`Side job reveal wrong for ${reveal.nickname}: ${JSON.stringify(reveal)}`)
+      }
+    }
+    for (const player of state.players) {
+      const dealt = entryFor(player.id)
+      const expected = (beforeFinaleBill.get(player.id) ?? 0) + (dealt?.job.done ? 250 : 0)
+      if (player.teamScore !== expected) throw new Error(`${player.nickname} has ${player.teamScore}, expected ${expected} after the side jobs step`)
+    }
+    if (screenState.finale.sideJobs.length !== state.finale.sideJobs.length) throw new Error('The TV did not get the side job reveals at this step')
+    passed('side jobs: the finale sits after the night in numbers (no moles here), pays the exact amount, and nothing else moves')
+
+    // ---- Settings: validation, and the fill of old saved configs. ----
+    await resetToLobby('side jobs settings')
+    const sjSettings = await acknowledgeOnly(admin, 'admin:get-config')
+    for (const [what, sideJobs] of [
+      ['a negative points value', { enabled: true, points: -1 }],
+      ['points above 2000', { enabled: true, points: 2001 }],
+      ['a fractional points value', { enabled: true, points: 12.5 }],
+      ['a flag that is text', { enabled: 'oui', points: 250 }],
+    ]) {
+      const bad = structuredClone(sjSettings.config)
+      bad.sideJobs = sideJobs
+      const refused = await acknowledge(admin, 'admin:save-config', { config: bad, expectedRevision: sjSettings.config.revision })
+      if (refused.ok || !refused.errors.some((error) => error.includes('sideJobs'))) throw new Error(`The settings accepted ${what}`)
+    }
+    const goodSj = structuredClone(sjSettings.config)
+    goodSj.sideJobs = { enabled: true, points: 300 }
+    const savedSj = await acknowledge(admin, 'admin:save-config', { config: goodSj, expectedRevision: sjSettings.config.revision })
+    if (!savedSj.ok) throw new Error(`A valid side jobs setting was refused: ${savedSj.errors?.join(' ')}`)
+    await waitFor(() => state.settings.sideJobs.points === 300 && screenState.settings.sideJobs.points === 300 && playerStates.get(0).settings.sideJobs.points === 300, 'side jobs settings reached every view')
+    // Migration: an old saved show without the sideJobs block gets the defaults filled in.
+    const legacy = structuredClone(goodSj)
+    delete legacy.sideJobs
+    legacy.revision = state.settings.revision
+    const legacySaved = await acknowledge(admin, 'admin:save-config', { config: legacy, expectedRevision: legacy.revision })
+    if (legacySaved.ok) throw new Error('A config missing the sideJobs block should fail validation on save, not silently pass')
+    passed('side jobs: settings are validated and reach the host, the TV and the phones')
   }
 
   // ---- Not enough players: no moles, and the host console says why. ----

@@ -228,6 +228,15 @@ halfRaids.raids = { enabled: false, count: 5 }
 assert(JSON.stringify(probe('load', halfRaids).raids) === JSON.stringify({ enabled: false, count: 5, finePoints: 100, tapSeconds: 8 }), 'partial raids were not filled field by field')
 console.log('✓ saved files without raids settings load with the defaults')
 
+// (b11) Saved files without the side job settings get the defaults, field by field.
+const withoutSideJobs = structuredClone(defaultShowConfig)
+delete withoutSideJobs.sideJobs
+assert(JSON.stringify(probe('load', withoutSideJobs).sideJobs) === JSON.stringify({ enabled: true, points: 250 }), 'side jobs were not defaulted')
+const halfSideJobs = structuredClone(defaultShowConfig)
+halfSideJobs.sideJobs = { enabled: false }
+assert(JSON.stringify(probe('load', halfSideJobs).sideJobs) === JSON.stringify({ enabled: false, points: 250 }), 'partial side job settings were not filled field by field')
+console.log('✓ saved files without side job settings load with the defaults')
+
 // (c) Backup restore still works, for version 2 and version 1 backups.
 const restored = probe('restore', structuredClone(defaultShowConfig), { LEGACY_CONFIG: JSON.stringify(version1Config()) })
 assert(restored.title === defaultShowConfig.event.title, 'restoring a version 2 backup did not bring back the saved version')

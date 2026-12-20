@@ -82,7 +82,7 @@ export const viceFmRounds: ViceFmRoundDefinition[] = [
     id: 'hotline-bling',
     publicId: 'track-06',
     modeLabel: 'Ouverture éclair',
-    prompt: 'Deux secondes. Trouve le titre ou l’artiste.',
+    prompt: 'Trouve le titre ou l’artiste.',
     clueText: null,
     audioUrl: '/vice-fm/track-06-clue.mp3',
     revealAudioUrl: '/vice-fm/track-06-answer.mp3',

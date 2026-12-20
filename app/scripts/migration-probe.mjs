@@ -15,6 +15,7 @@ const summary = () => ({
   crowdBets: config.crowdBets,
   loading: config.loading,
   raids: config.raids,
+  sideJobs: config.sideJobs,
   beats: Object.fromEntries(['quiz', 'emoji', 'street', 'price', 'bar', 'wanted', 'focus', 'heist', 'safe', 'dye', 'alibi', 'buyin', 'switch', 'fm']
     .map((key) => [key, config.games[key].beat])),
   topicBeats: Object.fromEntries(Object.entries(config.games.emoji.topics).map(([id, topic]) => [id, topic.beat])),

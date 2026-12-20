@@ -572,6 +572,11 @@ export type LoadingSettings = {
   tips: string[]
 }
 
+export type SideJobsSettings = {
+  enabled: boolean
+  points: number
+}
+
 export type PublicShowSettings = {
   revision: number
   event: {
@@ -590,6 +595,7 @@ export type PublicShowSettings = {
   crowdBets: CrowdBetsSettings
   loading: LoadingSettings
   raids: RaidsSettings
+  sideJobs: SideJobsSettings
   beats: Record<
     'quiz' | 'emoji' | 'street' | 'price' | 'bar' | 'wanted' | 'focus' | 'heist' | 'safe' | 'dye' | 'alibi' | 'buyin' | 'switch' | 'fm',
     string
@@ -634,7 +640,7 @@ export type ShowFlowState = {
 // Every step the final verdict can have, in order. A finale runs the ones that are switched on
 // (see `steps` in the state). Adding a step: add its id here, a handler in the server, a screen on
 // the TV and a label on the host console.
-export const FINALE_STEPS = ['ready', 'numbers', 'accusePink', 'molePink', 'accuseCyan', 'moleCyan', 'bill', 'take', 'winner'] as const
+export const FINALE_STEPS = ['ready', 'numbers', 'accusePink', 'molePink', 'accuseCyan', 'moleCyan', 'bill', 'sideJobs', 'take', 'winner'] as const
 export type FinaleStep = (typeof FINALE_STEPS)[number]
 
 // How the take count-up runs: both crews climb at the same speed and the smaller one stops first.
@@ -696,6 +702,8 @@ export type FinaleState = {
   numbers: NightTile[]
   // Server time when the count-up of the take started.
   takeStartedAt: number | null
+  // Every side job dealt, shown at the sideJobs step. Empty until that step, and when none was dealt.
+  sideJobs: SideJobReveal[]
 }
 
 // While the ledger is dark, `teamScore` of each player is relative to the moment it went dark,
@@ -749,7 +757,15 @@ export type BallotResult = { ok: true } | { ok: false; error: string }
 
 // What one player's phone gets about their own role. Loyal players and moles get the same event.
 export type Dossier =
-  | { role: 'loyal'; crew: CrewId; cover?: DossierCover; mission?: MoleJobView | null; missionPoints?: number }
+  | {
+      role: 'loyal'
+      crew: CrewId
+      cover?: DossierCover
+      mission?: MoleJobView | null
+      missionPoints?: number
+      sideJob?: MoleJobView | null
+      sideJobPoints?: number
+    }
   | {
       role: 'mole'
       crew: CrewId
@@ -784,6 +800,26 @@ export type MoleReport = {
   rounds: Array<{ kind: StepKind; ballots: Array<{ from: string; to: string }> }>
   accusations: Record<CrewId, { accused: string | null; verdict: AccusationVerdict }> | null
   missions: Array<{ owner: string; text: string; progress: number; goal: number; done: boolean }>
+}
+
+// Host role only: every side job dealt, with its owner and progress. Hidden until the host holds.
+export type SideJobHostEntry = {
+  playerId: string
+  nickname: string
+  crew: CrewId
+  job: MoleJobView
+}
+
+// The finale step that shows every side job: the player, the title, done or not, and what the done
+// ones brought their crew. `moved` is what moved, never a total (the dark ledger rule).
+export type SideJobReveal = {
+  playerId: string
+  nickname: string
+  avatar: AvatarId
+  crew: CrewId
+  title: string
+  done: boolean
+  moved: number
 }
 
 // `inPlay` and `reason` are public. `detail` exists only in the host role's state.
@@ -835,6 +871,12 @@ export type CrowdBetPlaceResult =
 // The loading screen of a gap between two games. The tip is picked by the server when the gap starts.
 export type LoadingState = { active: boolean; tip: string | null }
 
+// Side jobs: host role only, like the moles. `detail` exists only in the host role's state, and only
+// once the crews are formed.
+export type SideJobsState = {
+  detail: SideJobHostEntry[] | null
+}
+
 // What one phone knows about its own touch during a raid.
 export type RaidCard = { touched: boolean }
 export type RaidTapResult = { ok: true } | { ok: false; error: string }
@@ -866,6 +908,7 @@ export type RoomState = {
   viceFm: ViceFmState
   finale: FinaleState
   moles: MolesState
+  sideJobs: SideJobsState
   step: StepState | null
   crowdBet: CrowdBetState
   loading: LoadingState

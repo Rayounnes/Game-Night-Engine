@@ -99,6 +99,12 @@ export type RaidsConfig = {
   tapSeconds: number
 }
 
+export type SideJobsConfig = {
+  enabled: boolean
+  // Paid to the owner's crew when their side job is done, shown at the finale.
+  points: number
+}
+
 export type CrowdBetsConfig = {
   enabled: boolean
   // What a bettor wins or loses for their crew, the same for everybody.
@@ -173,6 +179,8 @@ export type ShowConfig = {
   loading: LoadingConfig
   // Police raids between two games.
   raids: RaidsConfig
+  // A secret goal for every loyal player (everyone, with no moles in play).
+  sideJobs: SideJobsConfig
   // TV sound. enabled/volume are the starting values of the live mute and volume.
   sound: SoundConfig
   sequence: SegmentId[]
@@ -329,7 +337,7 @@ export type ShowConfig = {
   }
 }
 
-export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' | 'sound' | 'labels' | 'ending' | 'moles' | 'crowdBets' | 'loading' | 'raids' | 'sequence' | 'revision'> & {
+export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' | 'sound' | 'labels' | 'ending' | 'moles' | 'crowdBets' | 'loading' | 'raids' | 'sideJobs' | 'sequence' | 'revision'> & {
   gameNames: {
     quiz: string
     emoji: string
@@ -423,6 +431,10 @@ export const defaultShowConfig: ShowConfig = {
     count: 3,
     finePoints: 100,
     tapSeconds: 8,
+  },
+  sideJobs: {
+    enabled: true,
+    points: 250,
   },
   sound: {
     enabled: true,
@@ -612,6 +624,7 @@ export function getPublicShowSettings(): PublicShowSettings {
     crowdBets: structuredClone(currentConfig.crowdBets),
     loading: structuredClone(currentConfig.loading),
     raids: structuredClone(currentConfig.raids),
+    sideJobs: structuredClone(currentConfig.sideJobs),
     sequence: [...currentConfig.sequence],
     gameNames: {
       quiz: currentConfig.games.quiz.name,
@@ -966,6 +979,14 @@ export function validateShowConfig(value: unknown): string[] {
     } else if (loading.tips.some((tip) => typeof tip !== 'string' || tip.length < 1 || tip.length > 160)) {
       errors.push('loading.tips : chaque phrase doit contenir entre 1 et 160 caractères.')
     }
+  }
+
+  const sideJobs = isRecord(value.sideJobs) ? value.sideJobs : null
+  if (!sideJobs) {
+    errors.push('sideJobs est obligatoire.')
+  } else {
+    if (typeof sideJobs.enabled !== 'boolean') errors.push('sideJobs.enabled doit être vrai ou faux.')
+    validateInteger(sideJobs.points, 'sideJobs.points', 0, 2000, errors)
   }
 
   const crowdBets = isRecord(value.crowdBets) ? value.crowdBets : null
@@ -1402,6 +1423,12 @@ function migrateShowConfig(value: unknown): unknown {
   migrated.loading = {
     enabled: typeof savedLoading.enabled === 'boolean' ? savedLoading.enabled : defaultShowConfig.loading.enabled,
     tips: Array.isArray(savedLoading.tips) ? savedLoading.tips : [...defaultShowConfig.loading.tips],
+  }
+  const savedSideJobs = isRecord(migrated.sideJobs) ? migrated.sideJobs : {}
+  const sideJobsDefaults = defaultShowConfig.sideJobs
+  migrated.sideJobs = {
+    enabled: typeof savedSideJobs.enabled === 'boolean' ? savedSideJobs.enabled : sideJobsDefaults.enabled,
+    points: typeof savedSideJobs.points === 'number' ? savedSideJobs.points : sideJobsDefaults.points,
   }
   const savedBets = isRecord(migrated.crowdBets) ? migrated.crowdBets : {}
   const betDefaults = defaultShowConfig.crowdBets
