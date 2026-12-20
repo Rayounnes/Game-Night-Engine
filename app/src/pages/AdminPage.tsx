@@ -15,6 +15,7 @@ const segmentLabels: Record<string, string> = {
   focus: 'Vice Focus',
   'emoji-songs': 'Emoji Gang · Chansons',
   heist: 'The Heist',
+  safe: 'Safe Cracker',
   switch: 'The Switch',
   fm: 'Vice FM',
 }
@@ -50,6 +51,7 @@ const ruleCards: Array<{ key: string; fields: RuleField[] }> = [
   { key: 'wanted', fields: [answerTime, transitionTime, ...baseScoring] },
   { key: 'focus', fields: [answerTime, transitionTime, ...baseScoring, count('Flou maximum', ['maxBlurPx'], 5, 100, 'px')] },
   { key: 'heist', fields: [answerTime, transitionTime, points('Points par mot', ['pointsPerWord']), count('Manches', ['turns'], 2, 20), count('Mots par manche', ['wordsPerTurn'], 1, 50)] },
+  { key: 'safe', fields: [seconds('Temps par coffre', ['durationMs'], 10, 300), transitionTime, seconds('Blocage après un faux code', ['lockoutMs'], 0, 60), points('Première équipe', ['scoring', 'first']), points('Deuxième équipe', ['scoring', 'second'])] },
   { key: 'switch', fields: [seconds('Temps de bluff', ['bluffDurationMs'], 5, 120), transitionTime, points('Points par sac gagné', ['points'])] },
   { key: 'fm', fields: [answerTime, transitionTime, ...baseScoring] },
 ]
@@ -77,6 +79,7 @@ const adminSections = [
   { id: 'wanted', label: 'Most Wanted' },
   { id: 'focus', label: 'Vice Focus' },
   { id: 'heist', label: 'The Heist' },
+  { id: 'safe', label: 'Safe Cracker' },
   { id: 'switch', label: 'The Switch' },
   { id: 'fm', label: 'Vice FM' },
   { id: 'media', label: 'Médias' },
@@ -519,6 +522,40 @@ export function AdminPage() {
   function updateFocusRound(index: number, field: string, value: unknown) {
     updateConfig((draft) => {
       draft.games.focus.rounds[index][field] = value
+    })
+  }
+
+  function addSafeRound() {
+    updateConfig((draft) => {
+      draft.games.safe.rounds.push({
+        id: `safe-${crypto.randomUUID()}`,
+        pink: { code: '1234', clues: ['Le premier chiffre est un 1.', 'Le dernier chiffre est un 4.'] },
+        cyan: { code: '4321', clues: ['Le premier chiffre est un 4.', 'Le dernier chiffre est un 1.'] },
+      })
+    })
+  }
+
+  function duplicateSafeRound(index: number) {
+    updateConfig((draft) => {
+      const copy = structuredClone(draft.games.safe.rounds[index])
+      copy.id = `safe-${crypto.randomUUID()}`
+      draft.games.safe.rounds.splice(index + 1, 0, copy)
+    })
+  }
+
+  function removeSafeRound(index: number) {
+    updateConfig((draft) => {
+      if (draft.games.safe.rounds.length > 1) draft.games.safe.rounds.splice(index, 1)
+    })
+  }
+
+  function moveSafeRound(index: number, offset: -1 | 1) {
+    updateConfig((draft) => moveItem(draft.games.safe.rounds, index, offset))
+  }
+
+  function updateSafeCrew(index: number, team: 'pink' | 'cyan', field: 'code' | 'clues', value: unknown) {
+    updateConfig((draft) => {
+      draft.games.safe.rounds[index][team][field] = value
     })
   }
 
@@ -1148,9 +1185,40 @@ export function AdminPage() {
         </div>
       </section>
 
+      <section className="admin-section" hidden={activeSection !== 'safe'}>
+        <div className="admin-section-heading">
+          <div><span>12</span><h2>Coffres Safe Cracker</h2></div>
+          <button className="primary-button admin-add-question" onClick={addSafeRound} type="button"><Plus size={17} /> Ajouter un coffre</button>
+        </div>
+        <p className="admin-switch-note">Chaque équipe reçoit son coffre. Les indices (un par ligne) sont distribués aux téléphones de l’équipe. Ensemble, ils doivent désigner un seul code.</p>
+        <div className="admin-safe-list">
+          {config.games.safe.rounds.map((round: AdminConfig, roundIndex: number) => (
+            <article className="admin-safe-card" key={round.id}>
+              <div className="admin-question-toolbar">
+                <strong>Coffre {roundIndex + 1}</strong>
+                <div>
+                  <button aria-label="Monter" disabled={roundIndex === 0} onClick={() => moveSafeRound(roundIndex, -1)} type="button"><ArrowUp /></button>
+                  <button aria-label="Descendre" disabled={roundIndex === config.games.safe.rounds.length - 1} onClick={() => moveSafeRound(roundIndex, 1)} type="button"><ArrowDown /></button>
+                  <button aria-label="Dupliquer" onClick={() => duplicateSafeRound(roundIndex)} type="button"><Copy /></button>
+                  <button aria-label="Supprimer" disabled={config.games.safe.rounds.length <= 1} onClick={() => removeSafeRound(roundIndex)} type="button"><Trash2 /></button>
+                </div>
+              </div>
+              <div className="admin-safe-crews">
+                {(['pink', 'cyan'] as const).map((team) => (
+                  <div className={`admin-safe-crew team-${team}`} key={team}>
+                    <label className="admin-safe-code"><span>Code · équipe {config.teams[team].name}</span><input inputMode="numeric" maxLength={4} value={round[team].code} onChange={(event) => updateSafeCrew(roundIndex, team, 'code', event.target.value.replace(/\D/g, '').slice(0, 4))} /></label>
+                    <label><span>Indices ({round[team].clues.length}/6)</span><textarea value={round[team].clues.join('\n')} onBlur={(event) => updateSafeCrew(roundIndex, team, 'clues', parseLines(event.target.value))} onChange={(event) => updateSafeCrew(roundIndex, team, 'clues', event.target.value.split('\n'))} /></label>
+                  </div>
+                ))}
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
       <section className="admin-section" hidden={activeSection !== 'switch'}>
         <div className="admin-section-heading">
-          <div><span>12</span><h2>The Switch</h2></div>
+          <div><span>13</span><h2>The Switch</h2></div>
           <p>Le jeu crée automatiquement les duels entre les deux équipes.</p>
         </div>
         <div className="admin-switch-overview">
@@ -1164,7 +1232,7 @@ export function AdminPage() {
 
       <section className="admin-section" hidden={activeSection !== 'fm'}>
         <div className="admin-section-heading">
-          <div><span>13</span><h2>Pistes Vice FM</h2></div>
+          <div><span>14</span><h2>Pistes Vice FM</h2></div>
           <button className="primary-button admin-add-question" onClick={addFmRound} type="button"><Plus size={17} /> Ajouter une piste</button>
         </div>
         <div className="admin-fm-list">
@@ -1203,7 +1271,7 @@ export function AdminPage() {
 
       <section className="admin-section" hidden={activeSection !== 'media'}>
         <div className="admin-section-heading">
-          <div><span>14</span><h2>Bibliothèque locale</h2></div>
+          <div><span>15</span><h2>Bibliothèque locale</h2></div>
           <p>Les fichiers restent sur ce Mac.</p>
         </div>
         <div className="admin-media-uploaders">
@@ -1272,7 +1340,7 @@ export function AdminPage() {
 
       <section className="admin-section" hidden={activeSection !== 'history'}>
         <div className="admin-section-heading">
-          <div><span>15</span><h2>Versions sauvegardées</h2></div>
+          <div><span>16</span><h2>Versions sauvegardées</h2></div>
           <button className="secondary-button admin-history-refresh" onClick={refreshHistory} type="button"><History size={17} /> Actualiser</button>
         </div>
         {backups.length === 0 ? (
@@ -1291,7 +1359,7 @@ export function AdminPage() {
 
       <section className="admin-section admin-advanced-section" hidden={activeSection !== 'advanced'}>
         <div className="admin-section-heading">
-          <div><span>16</span><h2>Contenu avancé</h2></div>
+          <div><span>17</span><h2>Contenu avancé</h2></div>
           <p>Questions, réponses, manches, mots, images et pistes audio.</p>
         </div>
         <details>
@@ -1352,6 +1420,13 @@ function moveItem(items: unknown[], index: number, offset: -1 | 1) {
   items.splice(target, 0, item)
 }
 
+function parseLines(value: string): string[] {
+  return value
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+}
+
 function parseAnswerLines(value: string): string[] {
   return value
     .split(/\n|,/)
@@ -1373,6 +1448,8 @@ function segmentDisplayName(config: AdminConfig, segment: string): string {
     wanted: 'wanted',
     focus: 'focus',
     heist: 'heist',
+    safe: 'safe',
+    switch: 'switch',
     fm: 'fm',
   }
   return config.games[gameKey[segment]]?.name ?? segmentLabels[segment] ?? segment

@@ -7,7 +7,8 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
     "lint": "oxlint src server scripts",
-    "rehearsal": "npm run build && node scripts/rehearsal.mjs",
+    "verify-safes": "node --import tsx scripts/verify-safes.mjs",
+    "rehearsal": "npm run build && npm run verify-safes && node scripts/rehearsal.mjs",
     "start": "tsx server/index.ts",
     "serve": "npm run build && npm start"
   },

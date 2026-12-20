@@ -5324,3 +5324,95 @@ body {
   .admin-switch-overview { grid-template-columns: 1fr; }
   .admin-switch-overview article { min-height: 0; }
 }
+
+/* Safe Cracker */
+.theme-safe .screen-header { border-bottom-color: rgba(241, 182, 158, .28); }
+.safe-round-screen,
+.safe-reveal-screen {
+  width: min(1380px, 100%);
+  margin: 0 auto;
+  align-content: center;
+  gap: clamp(14px, 2vh, 26px);
+  padding: 18px 0 8px;
+}
+.safe-round-screen .quiz-topline,
+.safe-reveal-screen .quiz-topline { margin-bottom: 0; }
+.safe-crews { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(14px, 2vw, 32px); }
+.safe-crew-panel {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: clamp(8px, 1.4vh, 16px);
+  padding: clamp(18px, 3vh, 36px) clamp(16px, 2vw, 32px);
+  border: 2px solid rgba(255, 255, 255, .18);
+  border-radius: 18px;
+  background: rgba(14, 10, 22, .58);
+  text-align: center;
+}
+.safe-crew-panel.team-pink { border-color: rgba(239, 96, 148, .55); }
+.safe-crew-panel.team-cyan { border-color: rgba(54, 218, 222, .55); }
+.safe-crew-name { color: rgba(255, 255, 255, .7); font-size: clamp(.8rem, 1.2vw, 1.1rem); font-weight: 900; letter-spacing: .14em; }
+.safe-crew-lock { display: grid; place-items: center; width: clamp(84px, 11vh, 130px); aspect-ratio: 1; border-radius: 50%; color: #f1b69e; background: rgba(241, 182, 158, .1); }
+.safe-crew-lock svg { width: 52%; height: 52%; }
+.safe-crew-panel > strong { font-size: clamp(1.6rem, 3.2vw, 3.2rem); letter-spacing: .08em; }
+.safe-crew-time { font-size: clamp(1.4rem, 2.4vw, 2.4rem); font-weight: 1000; color: #f1b95d; font-variant-numeric: tabular-nums; }
+.safe-crew-misses { color: rgba(255, 255, 255, .55); font-size: clamp(.9rem, 1.3vw, 1.2rem); font-weight: 800; }
+.safe-crew-panel.is-open { background: rgba(241, 185, 93, .13); border-color: #f1b95d; }
+.safe-crew-panel.is-open .safe-crew-lock { color: #241a10; background: #f1b95d; }
+.safe-instruction { margin: 0; text-align: center; color: rgba(255, 255, 255, .78); font-size: clamp(1.1rem, 1.9vw, 1.8rem); font-weight: 800; }
+.safe-code { display: flex; gap: clamp(6px, .8vw, 12px); }
+.safe-code b {
+  display: grid;
+  place-items: center;
+  width: clamp(48px, 6vw, 92px);
+  aspect-ratio: .78;
+  border-radius: 10px;
+  color: #fff;
+  background: rgba(255, 255, 255, .1);
+  border: 2px solid rgba(255, 255, 255, .28);
+  font-size: clamp(2.4rem, 4.6vw, 4.8rem);
+  font-variant-numeric: tabular-nums;
+}
+.safe-result { font-size: clamp(1.5rem, 2.6vw, 2.6rem); }
+.safe-reveal-panel.is-open .safe-result { color: #f1b95d; }
+.safe-reveal-panel.is-failed .safe-result { color: #ed6d72; }
+.safe-clue-list { display: grid; gap: clamp(6px, 1vh, 12px); width: 100%; margin: 0; padding: 0; list-style: none; text-align: left; }
+.safe-clue-list li { display: grid; gap: 2px; padding: clamp(8px, 1.1vh, 14px) clamp(10px, 1.2vw, 18px); border-radius: 10px; background: rgba(255, 255, 255, .06); }
+.safe-clue-list span { font-size: clamp(.9rem, 1.35vw, 1.35rem); line-height: 1.25; }
+.safe-clue-list em { color: #f1b69e; font-size: clamp(.75rem, 1vw, 1rem); font-style: normal; font-weight: 900; letter-spacing: .08em; }
+
+.safe-phone-card { display: flex; flex-direction: column; gap: 14px; min-height: min(78dvh, 640px); }
+.safe-phone-clues { display: grid; gap: 10px; align-content: start; flex: 1 1 auto; }
+.safe-phone-clues > span { color: #f1b69e; font-size: .72rem; font-weight: 900; letter-spacing: .14em; }
+.safe-phone-clues p { margin: 0; padding: 14px 16px; border-radius: 12px; background: rgba(255, 255, 255, .08); font-size: clamp(1.2rem, 5.4vw, 1.65rem); font-weight: 800; line-height: 1.22; }
+.safe-code-input {
+  width: 100%;
+  min-height: 72px;
+  border: 2px solid rgba(255, 255, 255, .3);
+  border-radius: 12px;
+  color: #fff;
+  background: rgba(255, 255, 255, .07);
+  font-size: 2.6rem;
+  letter-spacing: .5em;
+  text-align: center;
+  text-indent: .5em;
+  font-variant-numeric: tabular-nums;
+}
+.safe-code-input:disabled { opacity: .45; }
+.safe-phone-status { min-height: 1.4em; margin: 0; text-align: center; font-weight: 800; color: rgba(255, 255, 255, .6); }
+.safe-phone-status.is-alarm { color: #ed6d72; }
+.safe-phone-open { display: grid; place-content: center; justify-items: center; gap: 18px; flex: 1 1 auto; text-align: center; color: #f1b95d; }
+.safe-phone-open svg { width: 96px; height: 96px; }
+.safe-phone-open h1 { margin: 0; }
+.admin-safe-list { display: grid; gap: 14px; margin-top: 14px; }
+.admin-safe-card { display: grid; gap: 12px; padding: 16px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 12px; background: rgba(255, 255, 255, .035); }
+.admin-safe-crews { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.admin-safe-crew { display: grid; gap: 10px; align-content: start; }
+.admin-safe-crew label { display: grid; gap: 6px; }
+.admin-safe-crew label > span { color: #aab7cf; font-size: .72rem; font-weight: 900; letter-spacing: .06em; }
+.admin-safe-crew textarea { min-height: 150px; }
+.admin-safe-code input { max-width: 140px; letter-spacing: .3em; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  .safe-crews,
+  .admin-safe-crews { grid-template-columns: 1fr; }
+}

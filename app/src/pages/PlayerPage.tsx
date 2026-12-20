@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { motion } from 'motion/react'
-import { ArrowLeftRight, BellRing, BriefcaseBusiness, CarFront, Check, Coins, Flame, Headphones, KeyRound, Lock, LockKeyhole, Radio, ScanFace, ScanSearch, Shuffle, ThumbsDown, Trophy, X } from 'lucide-react'
+import { ArrowLeftRight, BellRing, BriefcaseBusiness, CarFront, Check, Coins, Flame, Headphones, KeyRound, Lock, LockKeyhole, LockKeyholeOpen, Radio, ScanFace, ScanSearch, Shuffle, ThumbsDown, Trophy, Vault, X } from 'lucide-react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
 import { LookAtTv } from '../components/LookAtTv'
 import { PhoneTimer } from '../components/PhoneTimer'
@@ -21,6 +21,7 @@ import {
   type MostWantedAnswerResult,
   type Player,
   type RoomState,
+  type SafeCodeResult,
   type StreetAnswerResult,
   type SwitchBagContent,
   type SwitchChoice,
@@ -74,6 +75,7 @@ export function PlayerPage() {
   )
   const [heistSecret, setHeistSecret] = useState<string | null>(null)
   const [switchBag, setSwitchBag] = useState<SwitchBagContent | null>(null)
+  const [safeClues, setSafeClues] = useState<string[] | null>(null)
   const resuming = useRef(false)
 
   useEffect(() => {
@@ -84,10 +86,15 @@ export function PlayerPage() {
       setSwitchBag(bag === 'money' || bag === 'empty' ? bag : null)
     }
     socket.on('player:heist-secret', onHeistSecret)
+    const onSafeClues = (clues: unknown) => {
+      setSafeClues(Array.isArray(clues) && clues.every((clue) => typeof clue === 'string') ? clues : null)
+    }
     socket.on('player:switch-bag', onSwitchBag)
+    socket.on('player:safe-clues', onSafeClues)
     return () => {
       socket.off('player:heist-secret', onHeistSecret)
       socket.off('player:switch-bag', onSwitchBag)
+      socket.off('player:safe-clues', onSafeClues)
     }
   }, [socket])
 
@@ -217,6 +224,7 @@ export function PlayerPage() {
     }
     setHeistSecret(result.currentHeistSecret)
     setSwitchBag(result.currentSwitchBag)
+    setSafeClues(result.currentSafeClues)
     if (result.currentViceFmAnswer) {
       const key = fmAnswerKey(
         result.state.viceFm.runId,
@@ -418,6 +426,18 @@ export function PlayerPage() {
     )
   }
 
+  function sendSafeCode(code: string): Promise<SafeCodeResult | null> {
+    return new Promise((resolve) => {
+      socket.timeout(3_000).emit(
+        'player:safe-code',
+        code,
+        (timeoutError: Error | null, result?: SafeCodeResult) => {
+          resolve(timeoutError || !result ? null : result)
+        },
+      )
+    })
+  }
+
   function chooseSwitch(choice: SwitchChoice) {
     const key = `switch-${state.theSwitch.runId}-${state.theSwitch.roundIndex}`
     if (answerPendingKey === key) return
@@ -503,7 +523,9 @@ export function PlayerPage() {
         onPriceGuess={guessPrice}
         onStreetAnswer={answerStreet}
         onStreetDraftChange={updateStreetDraft}
+        onSafeCode={sendSafeCode}
         onSwitchChoice={chooseSwitch}
+        safeClues={safeClues}
         onWantedAnswer={answerWanted}
         onWantedDraftChange={updateWantedDraft}
         player={player}
@@ -616,12 +638,14 @@ function PlayerExperience({
   onPriceGuess,
   onStreetAnswer,
   onStreetDraftChange,
+  onSafeCode,
   onSwitchChoice,
   onWantedAnswer,
   onWantedDraftChange,
   player,
   priceDrafts,
   priceGuesses,
+  safeClues,
   selectedAnswers,
   state,
   switchBag,
@@ -647,12 +671,14 @@ function PlayerExperience({
   onPriceGuess: (roundId: string, guess: string) => void
   onStreetAnswer: (roundId: string, answer: string) => void
   onStreetDraftChange: (key: string, draft: string) => void
+  onSafeCode: (code: string) => Promise<SafeCodeResult | null>
   onSwitchChoice: (choice: SwitchChoice) => void
   onWantedAnswer: (roundId: string, answer: string) => void
   onWantedDraftChange: (key: string, draft: string) => void
   player: Player
   priceDrafts: Record<string, string>
   priceGuesses: Record<string, string>
+  safeClues: string[] | null
   selectedAnswers: Record<string, number>
   state: RoomState
   switchBag: SwitchBagContent | null
@@ -670,6 +696,7 @@ function PlayerExperience({
   const focus = state.focus
   const heist = state.theHeist
   const switchGame = state.theSwitch
+  const safe = state.safeCracker
   const fm = state.viceFm
 
   if (state.buzzer.status !== 'idle') {
@@ -683,6 +710,27 @@ function PlayerExperience({
         state={state}
       />
     )
+  }
+
+  if (safe.status === 'transition') {
+    return <SafeCrackerTransitionPhone connected={connected} player={player} state={state} />
+  }
+
+  if (safe.status === 'round' || safe.status === 'reveal') {
+    return (
+      <SafeCrackerRoundPhone
+        clues={safeClues}
+        connected={connected}
+        key={`safe-${safe.runId}-${safe.roundIndex}`}
+        onSubmit={onSafeCode}
+        player={player}
+        state={state}
+      />
+    )
+  }
+
+  if (safe.status === 'scoreboard') {
+    return <SafeCrackerScoreboardPhone connected={connected} player={player} state={state} />
   }
 
   if (switchGame.status === 'transition') {
@@ -1211,6 +1259,128 @@ function TheSwitchScoreboardPhone({ connected, player, state }: { connected: boo
         <h1>{teamScore}</h1>
         <strong className="result-score">POINTS</strong>
         <p className="waiting-message">Prochaine étape : {state.theSwitch.nextGame}.</p>
+      </motion.section>
+    </main>
+  )
+}
+
+function SafeCrackerTransitionPhone({ connected, player, state }: { connected: boolean; player: Player; state: RoomState }) {
+  const game = state.safeCracker
+  const remainingMs = useCountdown(game.startedAt, game.durationMs, game.status === 'transition', state.serverNow)
+  return (
+    <main className="phone-page phone-waiting safe-transition-phone">
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label="PROCHAIN JEU" />
+      <motion.section className="waiting-card glass-panel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
+        <Vault size={62} aria-hidden="true" />
+        <p className="eyebrow">{state.settings.gameNames.safe.toUpperCase()}</p>
+        <h1>Ouvre<br />le coffre.</h1>
+        <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
+        <p className="waiting-message">Ton indice reste secret. Parle avec ton équipe.</p>
+        <div className="pulse-line"><span /></div>
+        <small>ÉQUIPE {teamName(state, player.team)}</small>
+      </motion.section>
+    </main>
+  )
+}
+
+function SafeCrackerRoundPhone({ clues, connected, onSubmit, player, state }: {
+  clues: string[] | null
+  connected: boolean
+  onSubmit: (code: string) => Promise<SafeCodeResult | null>
+  player: Player
+  state: RoomState
+}) {
+  const game = state.safeCracker
+  const crew = player.team ? game.crews[player.team] : null
+  const [code, setCode] = useState('')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const [lookUp, setLookUp] = useState(false)
+  const remainingMs = useCountdown(game.startedAt, game.durationMs, game.status === 'round', state.serverNow)
+  const lockRemainingMs = useCountdown(
+    crew?.lockedAt ?? null,
+    game.lockoutMs,
+    Boolean(crew?.lockedAt),
+    state.serverNow,
+  )
+  const locked = Boolean(crew?.lockedAt) && lockRemainingMs > 0
+  const open = Boolean(crew?.open)
+
+  useEffect(() => {
+    if (!open) return
+    const timeout = window.setTimeout(() => setLookUp(true), 2_600)
+    return () => window.clearTimeout(timeout)
+  }, [open])
+
+  if (!crew || !player.team || !crew.hasPlayers || lookUp || (game.status === 'reveal' && !open)) return <LookAtTv />
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (locked || pending || open || code.length !== 4) return
+    setPending(true)
+    setError('')
+    const result = await onSubmit(code)
+    setPending(false)
+    setCode('')
+    if (!result) setError('Connexion perdue. Réessaie.')
+    else if (!result.ok) setError(result.error)
+  }
+
+  return (
+    <main className={`phone-page quiz-phone-page safe-phone-page team-phone-${player.team}`}>
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label={`COFFRE ${game.roundIndex + 1}/${game.totalRounds}`} />
+      <motion.form className="phone-quiz-card safe-phone-card glass-panel" onSubmit={submit} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }}>
+        {!open && <PhoneTimer durationMs={game.durationMs} remainingMs={remainingMs} />}
+        {open ? (
+          <div className="safe-phone-open">
+            <LockKeyholeOpen aria-hidden="true" />
+            <h1>COFFRE OUVERT</h1>
+          </div>
+        ) : (
+          <>
+            <div className="safe-phone-clues">
+              <span>{(clues?.length ?? 0) > 1 ? 'TES INDICES' : 'TON INDICE'}</span>
+              {(clues ?? []).map((clue) => <p key={clue}>{clue}</p>)}
+            </div>
+            <input
+              aria-label="Code du coffre"
+              autoComplete="off"
+              className="safe-code-input"
+              disabled={locked || pending}
+              inputMode="numeric"
+              maxLength={4}
+              onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 4))}
+              pattern="[0-9]*"
+              placeholder="0000"
+              value={code}
+            />
+            <p className={`safe-phone-status ${locked || error ? 'is-alarm' : ''}`} role="alert">
+              {locked ? 'ALARME. Clavier bloqué.' : error}
+            </p>
+            <button className="primary-button" disabled={locked || pending || code.length !== 4} type="submit">
+              {pending ? 'VÉRIFICATION…' : 'Ouvrir'}
+            </button>
+          </>
+        )}
+      </motion.form>
+    </main>
+  )
+}
+
+function SafeCrackerScoreboardPhone({ connected, player, state }: { connected: boolean; player: Player; state: RoomState }) {
+  const teamScore = getTeamScore(state.players, player)
+  return (
+    <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label={`${state.settings.gameNames.safe.toUpperCase()} TERMINÉ`} />
+      <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
+        <Trophy size={58} aria-hidden="true" />
+        <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
+        <h1>{teamScore}</h1>
+        <strong className="result-score">POINTS</strong>
+        <p className="waiting-message">Prochaine étape : {state.safeCracker.nextGame}.</p>
       </motion.section>
     </main>
   )
@@ -2648,6 +2818,7 @@ function segmentName(state: RoomState, segment: RoomState['showFlow']['currentSe
     case 'focus': return state.settings.gameNames.focus
     case 'emoji-songs': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.songs}`
     case 'heist': return state.settings.gameNames.heist
+    case 'safe': return state.settings.gameNames.safe
     case 'switch': return state.settings.gameNames.switch
     case 'fm': return state.settings.gameNames.fm
   }

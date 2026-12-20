@@ -184,6 +184,7 @@ try {
     acceptedAnswers: ['test focus'],
   })
   editedConfig.games.heist.words.push('Mot de répétition')
+  editedConfig.games.safe.lockoutMs = 3_000
   editedConfig.games.switch.name = 'LE DERNIER ÉCHANGE'
   editedConfig.games.switch.bluffDurationMs = 23_000
   editedConfig.games.switch.points = 650
@@ -232,6 +233,7 @@ try {
       state.barOuPasBar.totalRounds === 13 &&
       state.mostWanted.totalRounds === 9 &&
       state.focus.totalRounds === 9 &&
+      state.safeCracker.lockoutMs === 3_000 &&
       state.settings.gameNames.switch === 'LE DERNIER ÉCHANGE' &&
       state.theSwitch.durationMs === 23_000 &&
       state.viceFm.totalRounds === 11,
@@ -283,6 +285,7 @@ try {
       state.barOuPasBar.totalRounds === 12 &&
       state.mostWanted.totalRounds === 8 &&
       state.focus.totalRounds === 8 &&
+      state.safeCracker.lockoutMs === 5_000 &&
       state.settings.gameNames.switch === 'The Switch' &&
       state.theSwitch.durationMs === 20_000 &&
       state.viceFm.totalRounds === 10,
@@ -306,12 +309,14 @@ try {
   const playerStates = new Map()
   const playerSecrets = new Map()
   const playerSwitchBags = new Map()
+  const playerSafeClues = new Map()
 
   for (let index = 0; index < 8; index += 1) {
     const socket = io(playerUrl)
     socket.on('room:state', (next) => { playerStates.set(index, next) })
     socket.on('player:heist-secret', (secret) => { playerSecrets.set(index, secret) })
     socket.on('player:switch-bag', (bag) => { playerSwitchBags.set(index, bag) })
+    socket.on('player:safe-clues', (clues) => { playerSafeClues.set(index, clues) })
     sockets.push(socket)
     await waitFor(() => socket.connected, `player ${index + 1} connect`)
     const joined = await acknowledge(socket, 'player:join', {
@@ -703,6 +708,9 @@ try {
       replacement.on('player:switch-bag', (bag) => {
         playerSwitchBags.set(clueGiverIndex, bag)
       })
+      replacement.on('player:safe-clues', (clues) => {
+        playerSafeClues.set(clueGiverIndex, clues)
+      })
       sockets.push(replacement)
       await waitFor(() => replacement.connected, 'heist reconnect socket')
       const session = playerSessions[clueGiverIndex]
@@ -740,12 +748,129 @@ try {
   await waitFor(() => state.theHeist.status === 'scoreboard', 'heist scoreboard')
   host.emit('host:heist-finish')
   await waitFor(
-    () => state.theHeist.completed && state.showFlow.currentSegment === 'switch',
+    () => state.theHeist.completed && state.showFlow.currentSegment === 'safe',
     'heist finish',
   )
   passed('The Heist secrecy and reconnection')
 
   passed('all Emoji Gang intermissions')
+
+  const originalSafes = loadedConfig.config.games.safe.rounds
+  const crewScore = (team) => state.players
+    .filter((player) => player.team === team)
+    .reduce((total, player) => total + player.teamScore, 0)
+  const crewIndexes = (team) => state.players
+    .map((player) => (player.team === team ? playerIds.indexOf(player.id) : -1))
+    .filter((index) => index >= 0)
+  const publicStates = () => [screenState, ...[...playerStates.values()]]
+  const scoreBeforeSafe = { pink: crewScore('pink'), cyan: crewScore('cyan') }
+
+  host.emit('host:safe-start')
+  for (let roundIndex = 0; roundIndex < originalSafes.length; roundIndex += 1) {
+    const expected = originalSafes[roundIndex]
+    await waitFor(
+      () => state.safeCracker.status === 'round' && state.safeCracker.roundIndex === roundIndex,
+      `safe round ${roundIndex + 1}`,
+      12_000,
+    )
+    await waitFor(
+      () => players.every((_socket, index) => Array.isArray(playerSafeClues.get(index))),
+      `safe clues dealt ${roundIndex + 1}`,
+    )
+    if (state.safeCracker.hostCodes?.pink !== expected.pink.code || state.safeCracker.hostCodes?.cyan !== expected.cyan.code) {
+      throw new Error('Host console cannot see the safe codes')
+    }
+    for (const team of ['pink', 'cyan']) {
+      const dealt = crewIndexes(team).map((index) => playerSafeClues.get(index))
+      if (!dealt.every((clues) => clues.length === 1 && expected[team].clues.includes(clues[0]))) {
+        throw new Error(`Safe ${team} player received a clue outside their own safe`)
+      }
+      if (new Set(dealt.map((clues) => clues[0])).size !== expected[team].clues.length) {
+        throw new Error(`Safe ${team} clues were not split across the crew`)
+      }
+    }
+    const everyClue = originalSafes.flatMap((safe) => [...safe.pink.clues, ...safe.cyan.clues])
+    for (const publicState of publicStates()) {
+      const serialized = JSON.stringify(publicState.safeCracker)
+      if (publicState.safeCracker.hostCodes !== null ||
+        everyClue.some((clue) => serialized.includes(clue)) ||
+        serialized.includes(`"${expected.pink.code}"`) ||
+        serialized.includes(`"${expected.cyan.code}"`)) {
+        throw new Error('Safe Cracker secret leaked before the reveal')
+      }
+    }
+
+    const pinkPlayers = crewIndexes('pink')
+    const cyanPlayers = crewIndexes('cyan')
+    const wrongCode = expected.pink.code === '0000' ? '1111' : '0000'
+    const invalid = await acknowledge(players[pinkPlayers[0]], 'player:safe-code', '12')
+    const invalidType = await acknowledge(players[pinkPlayers[0]], 'player:safe-code', { code: '1234' })
+    if (invalid.ok || invalidType.ok) throw new Error('Safe Cracker accepted a malformed code')
+
+    if (roundIndex === 0) {
+      // Pink misses, so the whole pink crew is locked out while cyan opens first.
+      const miss = await acknowledge(players[pinkPlayers[0]], 'player:safe-code', wrongCode)
+      if (!miss.ok || miss.opened) throw new Error('Wrong safe code was not refused')
+      await waitFor(
+        () => state.safeCracker.crews.pink.wrongAttempts === 1 && state.safeCracker.crews.pink.lockedAt !== null,
+        'safe wrong code recorded',
+      )
+      const lockedOwn = await acknowledge(players[pinkPlayers[0]], 'player:safe-code', expected.pink.code)
+      const lockedMate = await acknowledge(players[pinkPlayers[1]], 'player:safe-code', expected.pink.code)
+      if (lockedOwn.ok || lockedMate.ok || state.safeCracker.crews.pink.open) {
+        throw new Error('Safe keypad lockout was not enforced for the crew')
+      }
+      const cyanOpen = await acknowledge(players[cyanPlayers[0]], 'player:safe-code', expected.cyan.code)
+      if (!cyanOpen.ok || !cyanOpen.opened) throw new Error('Correct safe code was refused')
+      await waitFor(
+        () => crewScore('cyan') === scoreBeforeSafe.cyan + 300 && state.safeCracker.crews.cyan.open,
+        'safe first place points',
+      )
+      const secondTry = await acknowledge(players[cyanPlayers[1]], 'player:safe-code', expected.cyan.code)
+      if (secondTry.ok) throw new Error('An open safe accepted another code')
+      host.emit('host:safe-reveal')
+    } else if (roundIndex === 1) {
+      const pinkOpen = await acknowledge(players[pinkPlayers[0]], 'player:safe-code', expected.pink.code)
+      if (!pinkOpen.ok || !pinkOpen.opened) throw new Error('Pink safe did not open')
+      const cyanMiss = await acknowledge(players[cyanPlayers[0]], 'player:safe-code', wrongCode === expected.cyan.code ? '9999' : wrongCode)
+      if (!cyanMiss.ok || cyanMiss.opened) throw new Error('Cyan wrong code was not refused')
+      await sleep(state.safeCracker.lockoutMs + 150)
+      const cyanOpen = await acknowledge(players[cyanPlayers[1]], 'player:safe-code', expected.cyan.code)
+      if (!cyanOpen.ok || !cyanOpen.opened) throw new Error('Safe lockout never expired')
+      // Both crews opened, so the round reveals by itself.
+    } else {
+      host.emit('host:safe-reveal')
+    }
+
+    await waitFor(() => state.safeCracker.status === 'reveal', `safe reveal ${roundIndex + 1}`)
+    const reveal = state.safeCracker.reveal
+    for (const team of ['pink', 'cyan']) {
+      if (reveal?.[team].code !== expected[team].code ||
+        JSON.stringify(reveal[team].clues.map((clue) => clue.text)) !== JSON.stringify(expected[team].clues) ||
+        !reveal[team].clues.every((clue) => clue.holders.length >= 1)) {
+        throw new Error('Safe Cracker reveal does not list the true clues and their holders')
+      }
+    }
+    if (screenState.safeCracker.reveal?.pink.code !== expected.pink.code) {
+      throw new Error('Safe Cracker reveal did not reach the TV')
+    }
+    if (state.safeCracker.hostCodes !== null) throw new Error('Safe codes stayed visible after the reveal')
+    await waitFor(
+      () => players.every((_socket, index) => playerSafeClues.get(index) == null),
+      `safe clues cleared ${roundIndex + 1}`,
+    )
+    host.emit(roundIndex === originalSafes.length - 1 ? 'host:safe-scoreboard' : 'host:safe-next')
+  }
+  await waitFor(() => state.safeCracker.status === 'scoreboard', 'safe scoreboard')
+  if (crewScore('pink') !== scoreBeforeSafe.pink + 300 || crewScore('cyan') !== scoreBeforeSafe.cyan + 450) {
+    throw new Error('Safe Cracker first and second place scoring failed')
+  }
+  host.emit('host:safe-finish')
+  await waitFor(
+    () => state.safeCracker.completed && state.showFlow.currentSegment === 'switch',
+    'safe finish',
+  )
+  passed('Safe Cracker clue secrecy, lockout, scoring, and reveal')
 
   const switchParticipants = new Set()
   host.emit('host:switch-start')

@@ -15,6 +15,7 @@ export function HostPage() {
   const focus = state.focus
   const theHeist = state.theHeist
   const theSwitch = state.theSwitch
+  const safeCracker = state.safeCracker
   const viceFm = state.viceFm
   const remainingMs = useCountdown(
     quiz.startedAt,
@@ -81,6 +82,13 @@ export function HostPage() {
     state.serverNow,
   )
   const switchSeconds = Math.ceil(switchRemainingMs / 1000)
+  const safeRemainingMs = useCountdown(
+    safeCracker.startedAt,
+    safeCracker.durationMs,
+    safeCracker.status === 'transition' || safeCracker.status === 'round',
+    state.serverNow,
+  )
+  const safeSeconds = Math.ceil(safeRemainingMs / 1000)
   const fmRemainingMs = useCountdown(
     viceFm.startedAt,
     viceFm.durationMs,
@@ -97,6 +105,7 @@ export function HostPage() {
   const finalFocusRound = focus.roundIndex === focus.totalRounds - 1
   const finalHeistTurn = theHeist.turnIndex === theHeist.totalTurns - 1
   const finalSwitchRound = theSwitch.roundIndex === theSwitch.totalRounds - 1
+  const finalSafeRound = safeCracker.roundIndex === safeCracker.totalRounds - 1
   const finalFmRound = viceFm.roundIndex === viceFm.totalRounds - 1
   const connectedPlayers = state.players.filter((player) => player.connected).length
   const canOpenBuzzer = connectedPlayers > 0 &&
@@ -110,6 +119,7 @@ export function HostPage() {
     mostWanted.status === 'idle' &&
     focus.status === 'idle' &&
     theHeist.status === 'idle' &&
+    safeCracker.status === 'idle' &&
     theSwitch.status === 'idle' &&
     viceFm.status === 'idle'
   const canStart = connectedPlayers > 0 && buzzer.status === 'idle'
@@ -166,6 +176,7 @@ export function HostPage() {
                 mostWanted.status !== 'idle' ||
                 focus.status !== 'idle' ||
                 theHeist.status !== 'idle' ||
+                safeCracker.status !== 'idle' ||
                 theSwitch.status !== 'idle' ||
                 viceFm.status !== 'idle'
               }
@@ -178,7 +189,7 @@ export function HostPage() {
           <dl className="room-details">
             <div><dt>Adresse joueurs</dt><dd>{state.guestUrl || 'Chargement…'}</dd></div>
             <div><dt>Joueurs</dt><dd>{state.players.length}/8</dd></div>
-            <div><dt>Étape</dt><dd>{showLabel(state, quiz.status, emojiGang.status, streetScramble.status, vicePrice.status, barOuPasBar.status, mostWanted.status, focus.status, theHeist.status, theSwitch.status, viceFm.status)}</dd></div>
+            <div><dt>Étape</dt><dd>{showLabel(state)}</dd></div>
           </dl>
           <div className="host-page-links">
             <a className="primary-button" href="/test" target="_blank">Ouvrir le mode test</a>
@@ -212,6 +223,7 @@ export function HostPage() {
                   vicePrice.status === 'idle' &&
                   mostWanted.status === 'idle' &&
                   theHeist.status === 'idle' &&
+                  safeCracker.status === 'idle' &&
                   theSwitch.status === 'idle' &&
                   viceFm.status === 'idle' && (
                   <button
@@ -853,6 +865,59 @@ export function HostPage() {
             <p className="host-note">{state.settings.gameNames.heist} terminé. Les scores sont conservés.</p>
           )}
         </article>
+        <article className="host-panel safe-control-panel">
+          <div className="panel-title-row">
+            <h2>{state.settings.gameNames.safe}</h2>
+            <span>{safeCracker.status === 'transition' || safeCracker.status === 'round' ? `${safeSeconds}s` : safeCrackerLabel(safeCracker.status)}</span>
+          </div>
+
+          {quiz.status === 'teams' && state.showFlow.currentSegment === 'safe' && safeCracker.status === 'idle' && !safeCracker.completed && (
+            <>
+              <p className="host-note">Chaque équipe a son coffre. Chaque téléphone cache un indice. Les deux équipes jouent en même temps.</p>
+              <button className="primary-button host-main-action" disabled={!canStart} onClick={() => socket.emit('host:safe-start')} type="button">Démarrer {state.settings.gameNames.safe}</button>
+            </>
+          )}
+
+          {safeCracker.status === 'transition' && <p className="host-note">Distribution des indices…</p>}
+
+          {safeCracker.status === 'round' && (
+            <>
+              <div className="host-question-summary">
+                <span>COFFRE {safeCracker.roundIndex + 1}/{safeCracker.totalRounds}</span>
+                <strong>
+                  {state.settings.teams.pink.name} : {safeCracker.hostCodes?.pink ?? '····'}
+                  {' · '}
+                  {state.settings.teams.cyan.name} : {safeCracker.hostCodes?.cyan ?? '····'}
+                </strong>
+                <small>Codes visibles uniquement sur cette console.</small>
+              </div>
+              <button className="danger-button host-main-action" onClick={() => socket.emit('host:safe-reveal')} type="button">Révéler les coffres</button>
+            </>
+          )}
+
+          {safeCracker.status === 'reveal' && (
+            <>
+              <div className="host-question-summary">
+                <span>COFFRE {safeCracker.roundIndex + 1}/{safeCracker.totalRounds}</span>
+                <strong>
+                  {state.settings.teams.pink.name} : {safeCracker.crews.pink.open ? `+${safeCracker.crews.pink.points}` : 'échec'}
+                  {' · '}
+                  {state.settings.teams.cyan.name} : {safeCracker.crews.cyan.open ? `+${safeCracker.crews.cyan.points}` : 'échec'}
+                </strong>
+              </div>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:safe-next')} type="button">{finalSafeRound ? 'Afficher les scores' : 'Coffre suivant'}</button>
+            </>
+          )}
+
+          {safeCracker.status === 'scoreboard' && (
+            <>
+              <p className="host-note">{state.settings.gameNames.safe} terminé. {safeCracker.nextGame} vient ensuite.</p>
+              <button className="primary-button host-main-action" onClick={() => socket.emit('host:safe-finish')} type="button">Continuer vers {safeCracker.nextGame}</button>
+            </>
+          )}
+
+          {safeCracker.completed && <p className="host-note">{state.settings.gameNames.safe} terminé.</p>}
+        </article>
         <article className="host-panel switch-control-panel">
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.switch}</h2>
@@ -1007,30 +1072,32 @@ export function HostPage() {
   )
 }
 
-function showLabel(
-  state: RoomState,
-  quizStatus: string,
-  emojiStatus: string,
-  streetStatus: string,
-  priceStatus: string,
-  barStatus: string,
-  wantedStatus: string,
-  focusStatus: string,
-  heistStatus: string,
-  switchStatus: string,
-  fmStatus: string,
-): string {
-  if (fmStatus !== 'idle') return `${state.settings.gameNames.fm} · ${viceFmLabel(fmStatus)}`
-  if (switchStatus !== 'idle') return `${state.settings.gameNames.switch} · ${theSwitchLabel(switchStatus)}`
-  if (heistStatus !== 'idle') return `${state.settings.gameNames.heist} · ${theHeistLabel(heistStatus)}`
-  if (focusStatus !== 'idle') return `${state.settings.gameNames.focus} · ${focusLabel(focusStatus)}`
-  if (wantedStatus !== 'idle') return `${state.settings.gameNames.wanted} · ${mostWantedLabel(wantedStatus)}`
-  if (barStatus !== 'idle') return `${state.settings.gameNames.bar} · ${barOuPasBarLabel(barStatus)}`
-  if (priceStatus !== 'idle') return `${state.settings.gameNames.price} · ${vicePriceLabel(priceStatus)}`
-  if (streetStatus !== 'idle') return `${state.settings.gameNames.street} · ${streetScrambleLabel(streetStatus)}`
-  return emojiStatus === 'idle'
-    ? quizStatus === 'idle' ? 'Lobby' : `${state.settings.gameNames.quiz} · ${quizLabel(quizStatus)}`
-    : `${state.settings.gameNames.emoji} · ${emojiGangLabel(emojiStatus)}`
+function showLabel(state: RoomState): string {
+  const { quiz, emojiGang, streetScramble, vicePrice, barOuPasBar, mostWanted, focus, theHeist, safeCracker, theSwitch, viceFm } = state
+  const names = state.settings.gameNames
+  if (viceFm.status !== 'idle') return `${names.fm} · ${viceFmLabel(viceFm.status)}`
+  if (theSwitch.status !== 'idle') return `${names.switch} · ${theSwitchLabel(theSwitch.status)}`
+  if (safeCracker.status !== 'idle') return `${names.safe} · ${safeCrackerLabel(safeCracker.status)}`
+  if (theHeist.status !== 'idle') return `${names.heist} · ${theHeistLabel(theHeist.status)}`
+  if (focus.status !== 'idle') return `${names.focus} · ${focusLabel(focus.status)}`
+  if (mostWanted.status !== 'idle') return `${names.wanted} · ${mostWantedLabel(mostWanted.status)}`
+  if (barOuPasBar.status !== 'idle') return `${names.bar} · ${barOuPasBarLabel(barOuPasBar.status)}`
+  if (vicePrice.status !== 'idle') return `${names.price} · ${vicePriceLabel(vicePrice.status)}`
+  if (streetScramble.status !== 'idle') return `${names.street} · ${streetScrambleLabel(streetScramble.status)}`
+  return emojiGang.status === 'idle'
+    ? quiz.status === 'idle' ? 'Lobby' : `${names.quiz} · ${quizLabel(quiz.status)}`
+    : `${names.emoji} · ${emojiGangLabel(emojiGang.status)}`
+}
+
+function safeCrackerLabel(status: string): string {
+  switch (status) {
+    case 'idle': return 'Prêt'
+    case 'transition': return 'Préparation'
+    case 'round': return 'Coffres en jeu'
+    case 'reveal': return 'Codes révélés'
+    case 'scoreboard': return 'Scores'
+    default: return status
+  }
 }
 
 function viceFmLabel(status: string): string {

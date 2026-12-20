@@ -50,6 +50,12 @@ export type TheSwitchStatus =
   | 'decision'
   | 'result'
   | 'scoreboard'
+export type SafeCrackerStatus =
+  | 'idle'
+  | 'transition'
+  | 'round'
+  | 'reveal'
+  | 'scoreboard'
 export type SwitchChoice = 'keep' | 'switch'
 export type SwitchBagContent = 'money' | 'empty'
 export type ViceFmStatus =
@@ -269,6 +275,42 @@ export type TheSwitchState = {
   pointsAwarded: number
 }
 
+export type CrewId = Exclude<TeamId, null>
+
+export type SafeCrewState = {
+  hasPlayers: boolean
+  open: boolean
+  openedAfterMs: number | null
+  wrongAttempts: number
+  lockedAt: number | null
+  points: number
+}
+
+export type SafeRevealClue = {
+  text: string
+  holders: string[]
+}
+
+export type SafeRevealCrew = {
+  code: string
+  clues: SafeRevealClue[]
+}
+
+export type SafeCrackerState = {
+  status: SafeCrackerStatus
+  runId: string | null
+  completed: boolean
+  nextGame: string
+  roundIndex: number
+  totalRounds: number
+  startedAt: number | null
+  durationMs: number
+  lockoutMs: number
+  crews: Record<CrewId, SafeCrewState>
+  reveal: Record<CrewId, SafeRevealCrew> | null
+  hostCodes: Record<CrewId, string> | null
+}
+
 export type PublicViceFmRound = {
   id: string
   modeLabel: string
@@ -368,6 +410,7 @@ export type SegmentId =
   | 'focus'
   | 'emoji-songs'
   | 'heist'
+  | 'safe'
   | 'switch'
   | 'fm'
 
@@ -393,6 +436,7 @@ export type PublicShowSettings = {
     wanted: string
     focus: string
     heist: string
+    safe: string
     switch: string
     fm: string
   }
@@ -427,6 +471,7 @@ export type RoomState = {
   mostWanted: MostWantedState
   focus: FocusState
   theHeist: TheHeistState
+  safeCracker: SafeCrackerState
   theSwitch: TheSwitchState
   viceFm: ViceFmState
   updatedAt: number
@@ -489,6 +534,7 @@ export type JoinResult =
       currentMostWantedAnswer: CurrentMostWantedAnswer | null
       currentHeistSecret: string | null
       currentSwitchBag: SwitchBagContent | null
+      currentSafeClues: string[] | null
       currentViceFmAnswer: CurrentViceFmAnswer | null
       state: RoomState
     }
@@ -532,4 +578,8 @@ export type ViceFmAnswerResult =
 
 export type SwitchChoiceResult =
   | { ok: true; choice: SwitchChoice }
+  | { ok: false; error: string }
+
+export type SafeCodeResult =
+  | { ok: true; opened: boolean }
   | { ok: false; error: string }

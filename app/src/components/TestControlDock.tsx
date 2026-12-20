@@ -267,6 +267,19 @@ function getTestActions(state: RoomState): TestAction[] {
     return []
   }
 
+  if (segment === 'safe') {
+    const game = state.safeCracker
+    if (game.status === 'idle') return [{ event: 'host:safe-start', label: 'Démarrer Safe Cracker', disabled: !canStart }]
+    if (game.status === 'round') return [{ event: 'host:safe-reveal', label: 'Révéler les coffres', tone: 'danger' }]
+    if (game.status === 'reveal') {
+      return game.roundIndex === game.totalRounds - 1
+        ? [{ event: 'host:safe-scoreboard', label: 'Afficher les scores' }]
+        : [{ event: 'host:safe-next', label: 'Coffre suivant' }]
+    }
+    if (game.status === 'scoreboard') return [{ event: 'host:safe-finish', label: `Continuer vers ${game.nextGame}` }]
+    return []
+  }
+
   if (segment === 'switch') {
     const game = state.theSwitch
     const pinkPlayers = state.players.filter((player) => player.connected && player.team === 'pink').length
@@ -316,6 +329,7 @@ function segmentLabel(state: RoomState, segment: SegmentId): string {
     case 'focus': return state.settings.gameNames.focus
     case 'emoji-songs': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.songs}`
     case 'heist': return state.settings.gameNames.heist
+    case 'safe': return state.settings.gameNames.safe
     case 'switch': return state.settings.gameNames.switch
     case 'fm': return state.settings.gameNames.fm
   }

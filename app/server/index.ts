@@ -11,6 +11,7 @@ import {
   type BarChoice,
   type BarVoteResult,
   type BuzzerBuzzResult,
+  type CrewId,
   type EmojiAnswerResult,
   type FocusBuzzResult,
   type EmojiGangTopicId,
@@ -25,6 +26,7 @@ import {
   type PublicQuizQuestion,
   type PublicVicePriceRound,
   type RoomState,
+  type SafeCodeResult,
   type StreetAnswerResult,
   type SwitchBagContent,
   type SwitchChoiceResult,
@@ -37,6 +39,7 @@ import type { BarOuPasBarRoundDefinition } from './barOuPasBarRounds.ts'
 import type { EmojiGangClue } from './emojiGangTopics.ts'
 import type { FocusRoundDefinition } from './focusRounds.ts'
 import type { MostWantedRoundDefinition } from './mostWantedRounds.ts'
+import type { SafeCrackerRound } from './safeCrackerRounds.ts'
 import {
   deleteLocalMedia,
   getPublicShowSettings,
@@ -72,6 +75,10 @@ let barOuPasBarRounds = showConfig.games.bar.rounds
 let mostWantedRounds = showConfig.games.wanted.rounds
 let focusRounds = showConfig.games.focus.rounds
 let theHeistWords = showConfig.games.heist.words
+let safeRounds = showConfig.games.safe.rounds
+let safeDurationMs = showConfig.games.safe.durationMs
+let safeTransitionMs = showConfig.games.safe.transitionMs
+let safeLockoutMs = showConfig.games.safe.lockoutMs
 let theSwitchBluffDurationMs = showConfig.games.switch.bluffDurationMs
 let theSwitchTransitionMs = showConfig.games.switch.transitionMs
 let viceFmRounds = showConfig.games.fm.rounds
@@ -129,6 +136,7 @@ const state: RoomState = {
   mostWanted: createEmptyMostWantedState(),
   focus: createEmptyFocusState(),
   theHeist: createEmptyTheHeistState(),
+  safeCracker: createEmptySafeCrackerState(),
   theSwitch: createEmptyTheSwitchState(),
   viceFm: createEmptyViceFmState(),
   updatedAt: Date.now(),
@@ -184,6 +192,9 @@ const currentBarVotes = new Map<string, StoredBarVote>()
 const currentMostWantedAnswers = new Map<string, StoredMostWantedAnswer>()
 const currentViceFmAnswers = new Map<string, StoredViceFmAnswer>()
 let switchPairs: Array<{ insiderId: string; deciderId: string }> = []
+// Safe Cracker secrets stay on the server until the reveal.
+const safeDeals = new Map<string, string[]>()
+let safeSecret: { round: SafeCrackerRound; holders: Record<CrewId, string[][]> } | null = null
 const playerQuizStats = new Map<string, PlayerQuizStats>()
 const resumeTokens = new Map<string, string>()
 const playerSocketIds = new Map<string, Set<string>>()
@@ -196,6 +207,7 @@ let mostWantedTimer: ReturnType<typeof setTimeout> | undefined
 let focusTimer: ReturnType<typeof setTimeout> | undefined
 let theHeistTimer: ReturnType<typeof setTimeout> | undefined
 let theSwitchTimer: ReturnType<typeof setTimeout> | undefined
+let safeTimer: ReturnType<typeof setTimeout> | undefined
 let viceFmTimer: ReturnType<typeof setTimeout> | undefined
 
 const hostApp = express()
@@ -382,6 +394,7 @@ hostIo.on('connection', (socket) => {
       state.mostWanted.status !== 'idle' ||
       state.focus.status !== 'idle' ||
       state.theHeist.status !== 'idle' ||
+      state.safeCracker.status !== 'idle' ||
       state.theSwitch.status !== 'idle' ||
       state.viceFm.status !== 'idle'
     ) return
@@ -400,6 +413,7 @@ hostIo.on('connection', (socket) => {
       state.mostWanted.status !== 'idle' ||
       state.focus.status !== 'idle' ||
       state.theHeist.status !== 'idle' ||
+      state.safeCracker.status !== 'idle' ||
       state.theSwitch.status !== 'idle' ||
       state.viceFm.status !== 'idle'
     ) return
@@ -413,6 +427,7 @@ hostIo.on('connection', (socket) => {
     currentBarVotes.delete(playerId)
     currentMostWantedAnswers.delete(playerId)
     currentViceFmAnswers.delete(playerId)
+    safeDeals.delete(playerId)
     playerQuizStats.delete(playerId)
     resumeTokens.delete(playerId)
     playerSocketIds.delete(playerId)
@@ -476,6 +491,11 @@ hostIo.on('connection', (socket) => {
   socket.on('host:heist-end-turn', endTheHeistTurn)
   socket.on('host:heist-next', nextTheHeistTurn)
   socket.on('host:heist-finish', finishTheHeist)
+  socket.on('host:safe-start', startSafeCracker)
+  socket.on('host:safe-reveal', revealSafeCracker)
+  socket.on('host:safe-next', nextSafeRound)
+  socket.on('host:safe-scoreboard', showSafeScoreboard)
+  socket.on('host:safe-finish', finishSafeCracker)
   socket.on('host:switch-start', startTheSwitch)
   socket.on('host:switch-start-bluff', startTheSwitchBluff)
   socket.on('host:switch-end-bluff', openTheSwitchDecision)
@@ -549,6 +569,7 @@ function registerPlayerSocket(io: Server) {
           currentMostWantedAnswer: getCurrentMostWantedAnswer(joinedPlayerId),
           currentHeistSecret: getCurrentHeistSecret(joinedPlayerId),
           currentSwitchBag: getCurrentSwitchBag(joinedPlayerId),
+          currentSafeClues: getCurrentSafeClues(joinedPlayerId),
           currentViceFmAnswer: getCurrentViceFmAnswer(joinedPlayerId),
           state: publicState(),
         })
@@ -620,6 +641,14 @@ function registerPlayerSocket(io: Server) {
     )
 
     socket.on(
+      'player:safe-code',
+      (code: unknown, acknowledge: (result: SafeCodeResult) => void) => {
+        if (typeof acknowledge !== 'function') return
+        acknowledge(recordSafeCode(joinedPlayerId, code))
+      },
+    )
+
+    socket.on(
       'player:switch-choice',
       (choice: unknown, acknowledge: (result: SwitchChoiceResult) => void) => {
         if (typeof acknowledge !== 'function') return
@@ -670,6 +699,7 @@ function canOpenBuzzer(): boolean {
     state.mostWanted.status === 'idle' &&
     state.focus.status === 'idle' &&
     state.theHeist.status === 'idle' &&
+    state.safeCracker.status === 'idle' &&
     state.theSwitch.status === 'idle' &&
     state.viceFm.status === 'idle'
 }
@@ -921,6 +951,7 @@ function formTeams() {
   state.mostWanted = createEmptyMostWantedState()
   state.focus = createEmptyFocusState()
   state.theHeist = createEmptyTheHeistState()
+  state.safeCracker = createEmptySafeCrackerState()
   state.theSwitch = createEmptyTheSwitchState()
   state.viceFm = createEmptyViceFmState()
   updateState()
@@ -948,6 +979,9 @@ function resetShowState(segment: SegmentId) {
   clearTheHeistTimer()
   clearTheSwitchTimer()
   switchPairs = []
+  clearSafeTimer()
+  safeDeals.clear()
+  safeSecret = null
   clearViceFmTimer()
   currentAnswers.clear()
   currentEmojiAnswers.clear()
@@ -995,11 +1029,13 @@ function resetShowState(segment: SegmentId) {
   state.mostWanted = createEmptyMostWantedState()
   state.focus = createEmptyFocusState()
   state.theHeist = createEmptyTheHeistState()
+  state.safeCracker = createEmptySafeCrackerState()
   state.theSwitch = createEmptyTheSwitchState()
   state.viceFm = createEmptyViceFmState()
   updateState()
   emitTheHeistSecret()
   emitTheSwitchBag()
+  emitSafeClues()
 }
 
 function createEmptyEmojiGangState(
@@ -1328,6 +1364,7 @@ function segmentLabel(segmentId: SegmentId): string {
     case 'focus': return showConfig.games.focus.name
     case 'emoji-songs': return `${showConfig.games.emoji.name} · ${emojiGangTopics.songs!.label}`
     case 'heist': return showConfig.games.heist.name
+    case 'safe': return showConfig.games.safe.name
     case 'switch': return showConfig.games.switch.name
     case 'fm': return showConfig.games.fm.name
   }
@@ -2812,6 +2849,229 @@ function clearTheSwitchTimer() {
   theSwitchTimer = undefined
 }
 
+function emptySafeCrew(): RoomState['safeCracker']['crews']['pink'] {
+  return {
+    hasPlayers: false,
+    open: false,
+    openedAfterMs: null,
+    wrongAttempts: 0,
+    lockedAt: null,
+    points: 0,
+  }
+}
+
+function createEmptySafeCrackerState(completed = false): RoomState['safeCracker'] {
+  return {
+    status: 'idle',
+    runId: null,
+    completed,
+    nextGame: nextSegmentLabel('safe'),
+    roundIndex: 0,
+    totalRounds: safeRounds.length,
+    startedAt: null,
+    durationMs: safeDurationMs,
+    lockoutMs: safeLockoutMs,
+    crews: { pink: emptySafeCrew(), cyan: emptySafeCrew() },
+    reveal: null,
+    hostCodes: null,
+  }
+}
+
+function toSafeCrackerState(includeHostSecrets: boolean): RoomState['safeCracker'] {
+  const game = state.safeCracker
+  return {
+    ...game,
+    crews: { pink: { ...game.crews.pink }, cyan: { ...game.crews.cyan } },
+    reveal: game.reveal
+      ? {
+        pink: { ...game.reveal.pink, clues: game.reveal.pink.clues.map((clue) => ({ ...clue, holders: [...clue.holders] })) },
+        cyan: { ...game.reveal.cyan, clues: game.reveal.cyan.clues.map((clue) => ({ ...clue, holders: [...clue.holders] })) },
+      }
+      : null,
+    hostCodes: includeHostSecrets && game.hostCodes ? { ...game.hostCodes } : null,
+  }
+}
+
+function startSafeCracker() {
+  if (
+    state.quiz.status !== 'teams' ||
+    !canStartSegment('safe') ||
+    state.safeCracker.status !== 'idle' ||
+    state.safeCracker.completed ||
+    !connectedPlayersHaveTeams() ||
+    safeRounds.length === 0
+  ) return
+
+  clearSafeTimer()
+  state.showView = 'game'
+  state.safeCracker = {
+    ...createEmptySafeCrackerState(),
+    status: 'transition',
+    runId: randomUUID(),
+    startedAt: Date.now(),
+    durationMs: safeTransitionMs,
+  }
+  updateState()
+  safeTimer = setTimeout(() => prepareSafeRound(0), safeTransitionMs)
+}
+
+function prepareSafeRound(roundIndex: number) {
+  const round = safeRounds[roundIndex]
+  if (!round) return
+  clearSafeTimer()
+
+  // Deal each crew's clues to its connected players, in random order.
+  // Fewer players than clues: a player holds several. More players: clues are reused.
+  safeDeals.clear()
+  const holders: Record<CrewId, string[][]> = { pink: [], cyan: [] }
+  const crews = { pink: emptySafeCrew(), cyan: emptySafeCrew() }
+  for (const team of ['pink', 'cyan'] as const) {
+    const clues = round[team].clues
+    const crewPlayers = shuffledTeamPlayers(team)
+    holders[team] = clues.map(() => [])
+    crews[team].hasPlayers = crewPlayers.length > 0
+    if (crewPlayers.length === 0) continue
+    const assignments = Math.max(crewPlayers.length, clues.length)
+    for (let index = 0; index < assignments; index += 1) {
+      const holder = crewPlayers[index % crewPlayers.length]!
+      const clueIndex = index % clues.length
+      safeDeals.set(holder.id, [...(safeDeals.get(holder.id) ?? []), clues[clueIndex]!])
+      holders[team][clueIndex]!.push(holder.id)
+    }
+  }
+  safeSecret = { round, holders }
+
+  state.safeCracker = {
+    ...state.safeCracker,
+    status: 'round',
+    roundIndex,
+    totalRounds: safeRounds.length,
+    startedAt: Date.now(),
+    durationMs: safeDurationMs,
+    lockoutMs: safeLockoutMs,
+    crews,
+    reveal: null,
+    hostCodes: { pink: round.pink.code, cyan: round.cyan.code },
+  }
+  updateState()
+  emitSafeClues()
+  safeTimer = setTimeout(revealSafeCracker, safeDurationMs)
+}
+
+function recordSafeCode(playerId: string | undefined, rawCode: unknown): SafeCodeResult {
+  const player = playerId
+    ? state.players.find((candidate) => candidate.id === playerId)
+    : undefined
+  if (!player?.connected || !player.team) return { ok: false, error: 'Joueur inconnu.' }
+  if (state.safeCracker.status !== 'round' || !safeSecret) {
+    return { ok: false, error: 'Le coffre n’est pas ouvert.' }
+  }
+  if (typeof rawCode !== 'string' || !/^\d{4}$/.test(rawCode)) {
+    return { ok: false, error: 'Entre quatre chiffres.' }
+  }
+  const team = player.team
+  const crew = state.safeCracker.crews[team]
+  if (!crew.hasPlayers) return { ok: false, error: 'Ton équipe ne joue pas ce coffre.' }
+  if (crew.open) return { ok: false, error: 'Votre coffre est déjà ouvert.' }
+  const now = Date.now()
+  if (crew.lockedAt !== null && now < crew.lockedAt + state.safeCracker.lockoutMs) {
+    return { ok: false, error: 'Clavier verrouillé. Patientez.' }
+  }
+
+  if (rawCode !== safeSecret.round[team].code) {
+    crew.wrongAttempts += 1
+    crew.lockedAt = now
+    updateState()
+    return { ok: true, opened: false }
+  }
+
+  const rival = state.safeCracker.crews[team === 'pink' ? 'cyan' : 'pink']
+  const points = rival.open
+    ? showConfig.games.safe.scoring.second
+    : showConfig.games.safe.scoring.first
+  crew.open = true
+  crew.openedAfterMs = now - (state.safeCracker.startedAt ?? now)
+  crew.points = points
+  crew.lockedAt = null
+  addCrewPoints(team, points, player.id)
+  updateState()
+  if (Object.values(state.safeCracker.crews).every((candidate) => !candidate.hasPlayers || candidate.open)) {
+    revealSafeCracker()
+  }
+  return { ok: true, opened: true }
+}
+
+function revealSafeCracker() {
+  if (state.safeCracker.status !== 'round' || !safeSecret) return
+  clearSafeTimer()
+  const nickname = (id: string) => state.players.find((player) => player.id === id)?.nickname ?? 'Joueur'
+  const revealCrew = (team: CrewId) => ({
+    code: safeSecret!.round[team].code,
+    clues: safeSecret!.round[team].clues.map((text, index) => ({
+      text,
+      holders: safeSecret!.holders[team][index]!.map(nickname),
+    })),
+  })
+  state.safeCracker.status = 'reveal'
+  state.safeCracker.startedAt = null
+  state.safeCracker.hostCodes = null
+  state.safeCracker.reveal = { pink: revealCrew('pink'), cyan: revealCrew('cyan') }
+  safeDeals.clear()
+  updateState()
+  emitSafeClues()
+}
+
+function nextSafeRound() {
+  if (state.safeCracker.status !== 'reveal') return
+  const nextRoundIndex = state.safeCracker.roundIndex + 1
+  if (nextRoundIndex >= state.safeCracker.totalRounds) {
+    showSafeScoreboard()
+    return
+  }
+  prepareSafeRound(nextRoundIndex)
+}
+
+function showSafeScoreboard() {
+  if (state.safeCracker.status !== 'reveal') return
+  state.safeCracker.status = 'scoreboard'
+  updateState()
+}
+
+function finishSafeCracker() {
+  if (state.safeCracker.status !== 'scoreboard') return
+  advanceShowFlow('safe')
+  clearSafeTimer()
+  safeSecret = null
+  safeDeals.clear()
+  state.safeCracker = createEmptySafeCrackerState(true)
+  state.showView = 'teams'
+  updateState()
+  emitSafeClues()
+}
+
+function getCurrentSafeClues(playerId: string): string[] | null {
+  if (state.safeCracker.status !== 'round') return null
+  const clues = safeDeals.get(playerId)
+  return clues ? [...clues] : null
+}
+
+function emitSafeClues() {
+  for (const io of playerIos) io.emit('player:safe-clues', null)
+  if (state.safeCracker.status !== 'round') return
+  for (const [playerId, clues] of safeDeals) {
+    for (const socketId of playerSocketIds.get(playerId) ?? []) {
+      for (const io of playerIos) {
+        io.sockets.sockets.get(socketId)?.emit('player:safe-clues', clues)
+      }
+    }
+  }
+}
+
+function clearSafeTimer() {
+  if (safeTimer) clearTimeout(safeTimer)
+  safeTimer = undefined
+}
+
 function createEmptyViceFmState(completed = false): RoomState['viceFm'] {
   return {
     status: 'idle',
@@ -3027,6 +3287,12 @@ function toPublicViceFmRound(round: ViceFmRoundDefinition): PublicViceFmRound {
   }
 }
 
+function addCrewPoints(team: CrewId, points: number, preferredPlayerId?: string | null) {
+  const members = state.players.filter((player) => player.team === team)
+  const target = members.find((player) => player.id === preferredPlayerId) ?? members[0]
+  if (target) target.teamScore += points
+}
+
 function getTeamScoreById(team: 'pink' | 'cyan'): number {
   return state.players
     .filter((player) => player.team === team)
@@ -3181,6 +3447,7 @@ function canEditShowConfiguration(): boolean {
     state.mostWanted.status === 'idle' &&
     state.focus.status === 'idle' &&
     state.theHeist.status === 'idle' &&
+    state.safeCracker.status === 'idle' &&
     state.theSwitch.status === 'idle' &&
     state.viceFm.status === 'idle'
 }
@@ -3214,6 +3481,10 @@ function applyShowConfig(nextConfig: ShowConfig) {
   theHeistTransitionMs = showConfig.games.heist.transitionMs
   theHeistTurns = showConfig.games.heist.turns
   theHeistWordsPerTurn = showConfig.games.heist.wordsPerTurn
+  safeRounds = showConfig.games.safe.rounds
+  safeDurationMs = showConfig.games.safe.durationMs
+  safeTransitionMs = showConfig.games.safe.transitionMs
+  safeLockoutMs = showConfig.games.safe.lockoutMs
   theSwitchBluffDurationMs = showConfig.games.switch.bluffDurationMs
   theSwitchTransitionMs = showConfig.games.switch.transitionMs
   viceFmDurationMs = showConfig.games.fm.durationMs
@@ -3247,6 +3518,7 @@ function applyShowConfig(nextConfig: ShowConfig) {
   state.mostWanted = createEmptyMostWantedState()
   state.focus = createEmptyFocusState()
   state.theHeist = createEmptyTheHeistState()
+  state.safeCracker = createEmptySafeCrackerState()
   state.theSwitch = createEmptyTheSwitchState()
   state.viceFm = createEmptyViceFmState()
 }
@@ -3279,6 +3551,7 @@ function hostState(includeHostSecrets: boolean): RoomState {
       secretWord: includeHostSecrets ? state.theHeist.secretWord : null,
       wordOutcomes: [...state.theHeist.wordOutcomes],
     },
+    safeCracker: toSafeCrackerState(includeHostSecrets),
     theSwitch: {
       ...state.theSwitch,
       insiderBag: state.theSwitch.status === 'result' ? state.theSwitch.insiderBag : null,
@@ -3345,6 +3618,7 @@ function publicState(): RoomState {
       secretWord: null,
       wordOutcomes: [...state.theHeist.wordOutcomes],
     },
+    safeCracker: toSafeCrackerState(false),
     theSwitch: {
       ...state.theSwitch,
       insiderBag: state.theSwitch.status === 'result' ? state.theSwitch.insiderBag : null,

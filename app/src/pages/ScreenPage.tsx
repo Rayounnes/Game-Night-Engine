@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeftRight, BellRing, BriefcaseBusiness, Check, Disc3, Flame, LockKeyhole, Radio, ScanSearch, ThumbsDown, ThumbsUp, Trophy, Volume2, X } from 'lucide-react'
+import { ArrowLeftRight, BellRing, BriefcaseBusiness, Check, Disc3, Flame, LockKeyhole, LockKeyholeOpen, Radio, ScanSearch, ThumbsDown, ThumbsUp, Trophy, Vault, Volume2, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import type { CSSProperties } from 'react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
@@ -18,6 +18,7 @@ const optionLetters = ['A', 'B', 'C', 'D']
 function activeScreenTheme(state: RoomState) {
   if (state.viceFm.status !== 'idle') return 'fm'
   if (state.theSwitch.status !== 'idle') return 'switch'
+  if (state.safeCracker.status !== 'idle') return 'safe'
   if (state.focus.status !== 'idle') return 'focus'
   if (state.theHeist.status !== 'idle') return 'heist'
   if (state.barOuPasBar.status !== 'idle') return 'bar'
@@ -37,7 +38,15 @@ export function ScreenPage() {
       <MiamiBackdrop />
       <ScreenHeader connected={connected} title={state.settings.event.title} />
       <AnimatePresence mode="wait">
-        {state.theSwitch.status === 'transition' ? (
+        {state.safeCracker.status === 'transition' ? (
+          <SafeCrackerTransitionScreen key="safe-transition" state={state} />
+        ) : state.safeCracker.status === 'round' ? (
+          <SafeCrackerRoundScreen key={`safe-round-${state.safeCracker.roundIndex}`} state={state} />
+        ) : state.safeCracker.status === 'reveal' ? (
+          <SafeCrackerRevealScreen key={`safe-reveal-${state.safeCracker.roundIndex}`} state={state} />
+        ) : state.safeCracker.status === 'scoreboard' ? (
+          <SafeCrackerScoreboard key="safe-scoreboard" state={state} />
+        ) : state.theSwitch.status === 'transition' ? (
           <TheSwitchTransitionScreen key="switch-transition" state={state} />
         ) : ['setup', 'bluff', 'decision', 'result'].includes(state.theSwitch.status) ? (
           <TheSwitchRoundScreen key={`switch-${state.theSwitch.roundIndex}-${state.theSwitch.status}`} state={state} />
@@ -450,6 +459,150 @@ function TheSwitchScoreboard({ state }: { state: RoomState }) {
         <p className="eyebrow">{state.settings.gameNames.switch.toUpperCase()} TERMINÉ</p>
         <h1>Les sacs sont fermés</h1>
         <p>Prochaine étape : {state.theSwitch.nextGame}.</p>
+      </div>
+      <div className="teams-grid">
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <div className="versus-mark">VS</div>
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+      </div>
+    </motion.section>
+  )
+}
+
+function formatClock(ms: number | null): string {
+  if (ms === null) return '—'
+  const total = Math.round(ms / 1000)
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+}
+
+function SafeCrackerTransitionScreen({ state }: { state: RoomState }) {
+  const game = state.safeCracker
+  const remainingMs = useCountdown(game.startedAt, game.durationMs, game.status === 'transition', state.serverNow)
+  return (
+    <motion.section
+      className="screen-content city-transition-screen safe-transition-screen"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0, scale: 1.05 }}
+    >
+      <div className="heist-vault-door" aria-hidden="true">
+        <Vault />
+        <i /><i /><i /><i />
+      </div>
+      <p className="eyebrow">PROCHAIN JEU</p>
+      <h1>{state.settings.gameNames.safe}</h1>
+      <div className="transition-topic">UN CODE. QUATRE INDICES.</div>
+      <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
+      <p>Chaque joueur cache un indice. Ouvrez le coffre avant l’autre équipe.</p>
+    </motion.section>
+  )
+}
+
+function SafeCrewPanel({ state, team }: { state: RoomState; team: 'pink' | 'cyan' }) {
+  const crew = state.safeCracker.crews[team]
+  return (
+    <article className={`safe-crew-panel team-${team} ${crew.open ? 'is-open' : ''}`}>
+      <span className="safe-crew-name">ÉQUIPE {state.settings.teams[team].name}</span>
+      <div className="safe-crew-lock" aria-hidden="true">{crew.open ? <LockKeyholeOpen /> : <LockKeyhole />}</div>
+      <strong>{!crew.hasPlayers ? 'ABSENTS' : crew.open ? 'OUVERT' : 'VERROUILLÉ'}</strong>
+      {crew.open && <span className="safe-crew-time">{formatClock(crew.openedAfterMs)}</span>}
+      {crew.hasPlayers && !crew.open && (
+        <span className="safe-crew-misses">{crew.wrongAttempts === 0 ? 'Aucun essai raté' : `${crew.wrongAttempts} essai${crew.wrongAttempts > 1 ? 's' : ''} raté${crew.wrongAttempts > 1 ? 's' : ''}`}</span>
+      )}
+    </article>
+  )
+}
+
+function SafeCrackerRoundScreen({ state }: { state: RoomState }) {
+  const game = state.safeCracker
+  const remainingMs = useCountdown(game.startedAt, game.durationMs, game.status === 'round', state.serverNow)
+  const progress = game.durationMs ? remainingMs / game.durationMs : 0
+  return (
+    <motion.section
+      className="screen-content safe-round-screen"
+      initial={{ opacity: 0, x: 60 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: -60 }}
+    >
+      <div className="quiz-topline">
+        <div>
+          <p className="eyebrow">{state.settings.gameNames.safe.toUpperCase()}</p>
+          <strong>COFFRE {game.roundIndex + 1}/{game.totalRounds}</strong>
+        </div>
+        <div className="tv-timer" style={{ '--timer-progress': progress } as CSSProperties}>
+          {Math.ceil(remainingMs / 1000)}
+        </div>
+      </div>
+      <div className="safe-crews">
+        <SafeCrewPanel state={state} team="pink" />
+        <SafeCrewPanel state={state} team="cyan" />
+      </div>
+      <p className="safe-instruction">Chaque téléphone cache un indice. Parlez-vous.</p>
+      <TeamScoresBar state={state} />
+    </motion.section>
+  )
+}
+
+function SafeCrackerRevealScreen({ state }: { state: RoomState }) {
+  const game = state.safeCracker
+  const reveal = game.reveal
+  if (!reveal) return null
+  return (
+    <motion.section
+      className="screen-content safe-reveal-screen"
+      initial={{ opacity: 0, scale: 0.97 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <div className="quiz-topline">
+        <div>
+          <p className="eyebrow">{state.settings.gameNames.safe.toUpperCase()}</p>
+          <strong>COFFRE {game.roundIndex + 1}/{game.totalRounds}</strong>
+        </div>
+        <div className="tv-timer timer-reveal"><Check aria-hidden="true" /></div>
+      </div>
+      <div className="safe-crews">
+        {(['pink', 'cyan'] as const).map((team) => {
+          const crew = game.crews[team]
+          const crewReveal = reveal[team]
+          return (
+            <article className={`safe-crew-panel safe-reveal-panel team-${team} ${crew.open ? 'is-open' : 'is-failed'}`} key={team}>
+              <span className="safe-crew-name">ÉQUIPE {state.settings.teams[team].name}</span>
+              <div className="safe-code" aria-label={`Code ${crewReveal.code}`}>
+                {crewReveal.code.split('').map((digit, index) => <b key={index}>{digit}</b>)}
+              </div>
+              <strong className="safe-result">{!crew.hasPlayers ? 'ABSENTS' : crew.open ? `+${crew.points}` : 'ÉCHEC'}</strong>
+              <ul className="safe-clue-list">
+                {crewReveal.clues.map((clue) => (
+                  <li key={clue.text}>
+                    <span>{clue.text}</span>
+                    <em>{clue.holders.join(' · ')}</em>
+                  </li>
+                ))}
+              </ul>
+            </article>
+          )
+        })}
+      </div>
+      <TeamScoresBar state={state} />
+    </motion.section>
+  )
+}
+
+function SafeCrackerScoreboard({ state }: { state: RoomState }) {
+  const pink = state.players.filter((player) => player.team === 'pink')
+  const cyan = state.players.filter((player) => player.team === 'cyan')
+  return (
+    <motion.section
+      className="screen-content teams-screen"
+      initial={{ opacity: 0, scale: 0.96 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <div className="leaderboard-heading">
+        <p className="eyebrow">{state.settings.gameNames.safe.toUpperCase()} TERMINÉ</p>
+        <h1>Les coffres sont vidés</h1>
+        <p>Prochaine étape : {state.safeCracker.nextGame}.</p>
       </div>
       <div className="teams-grid">
         <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
@@ -1652,6 +1805,7 @@ function segmentName(state: RoomState, segment: RoomState['showFlow']['currentSe
     case 'focus': return state.settings.gameNames.focus
     case 'emoji-songs': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.songs}`
     case 'heist': return state.settings.gameNames.heist
+    case 'safe': return state.settings.gameNames.safe
     case 'switch': return state.settings.gameNames.switch
     case 'fm': return state.settings.gameNames.fm
   }

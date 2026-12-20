@@ -17,6 +17,7 @@ import { emojiGangTopics } from './emojiGangTopics.ts'
 import { focusRounds } from './focusRounds.ts'
 import { mostWantedRounds } from './mostWantedRounds.ts'
 import { quizQuestions } from './quizQuestions.ts'
+import { safeCrackerRounds } from './safeCrackerRounds.ts'
 import { streetScrambleRounds } from './streetScrambleRounds.ts'
 import { theHeistWords } from './theHeistWords.ts'
 import { viceFmRounds } from './viceFmRounds.ts'
@@ -63,6 +64,7 @@ export const SEGMENT_IDS = [
   'focus',
   'emoji-songs',
   'heist',
+  'safe',
   'switch',
   'fm',
 ] as const
@@ -70,7 +72,7 @@ export const SEGMENT_IDS = [
 export type SegmentId = (typeof SEGMENT_IDS)[number]
 
 export type ShowConfig = {
-  schemaVersion: 1
+  schemaVersion: 2
   revision: number
   event: {
     title: string
@@ -144,6 +146,14 @@ export type ShowConfig = {
       pointsPerWord: number
       words: string[]
     }
+    safe: {
+      name: string
+      durationMs: number
+      transitionMs: number
+      lockoutMs: number
+      scoring: { first: number; second: number }
+      rounds: typeof safeCrackerRounds
+    }
     switch: {
       name: string
       bluffDurationMs: number
@@ -170,6 +180,7 @@ export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' |
     wanted: string
     focus: string
     heist: string
+    safe: string
     switch: string
     fm: string
   }
@@ -186,7 +197,7 @@ const tempPath = join(dataDirectory, 'show.json.tmp')
 const maxBackups = 50
 
 export const defaultShowConfig: ShowConfig = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   revision: 1,
   event: {
     title: 'GAME NIGHT - VICE CITY BABY',
@@ -260,6 +271,14 @@ export const defaultShowConfig: ShowConfig = {
       pointsPerWord: 100,
       words: [...theHeistWords],
     },
+    safe: {
+      name: 'Safe Cracker',
+      durationMs: 90_000,
+      transitionMs: 4_000,
+      lockoutMs: 5_000,
+      scoring: { first: 300, second: 150 },
+      rounds: structuredClone(safeCrackerRounds),
+    },
     switch: {
       name: 'The Switch',
       bluffDurationMs: 20_000,
@@ -298,6 +317,7 @@ export function getPublicShowSettings(): PublicShowSettings {
       wanted: currentConfig.games.wanted.name,
       focus: currentConfig.games.focus.name,
       heist: currentConfig.games.heist.name,
+      safe: currentConfig.games.safe.name,
       switch: currentConfig.games.switch.name,
       fm: currentConfig.games.fm.name,
     },
@@ -510,7 +530,7 @@ export function resetShowConfig(
 export function validateShowConfig(value: unknown): string[] {
   const errors: string[] = []
   if (!isRecord(value)) return ['La configuration doit être un objet JSON.']
-  if (value.schemaVersion !== 1) errors.push('schemaVersion doit valoir 1.')
+  if (value.schemaVersion !== 2) errors.push('schemaVersion doit valoir 2.')
   if (!Number.isInteger(value.revision) || Number(value.revision) < 1) {
     errors.push('revision doit être un entier positif.')
   }
@@ -672,6 +692,8 @@ export function validateShowConfig(value: unknown): string[] {
     }
   }
 
+  validateSafeCracker(games.safe, errors)
+
   const switchGame = isRecord(games.switch) ? games.switch : null
   if (!switchGame) {
     errors.push('games.switch doit être un objet.')
@@ -721,6 +743,66 @@ export function validateShowConfig(value: unknown): string[] {
   return errors.slice(0, 100)
 }
 
+function validateSafeCracker(value: unknown, errors: string[]) {
+  const safe = isRecord(value) ? value : null
+  if (!safe) {
+    errors.push('games.safe doit être un objet.')
+    return
+  }
+  validateText(safe.name, 'games.safe.name', 1, 40, errors)
+  validateInteger(safe.durationMs, 'games.safe.durationMs', 10_000, 300_000, errors)
+  validateInteger(safe.transitionMs, 'games.safe.transitionMs', 0, 15_000, errors)
+  validateInteger(safe.lockoutMs, 'games.safe.lockoutMs', 0, 60_000, errors)
+  const scoring = isRecord(safe.scoring) ? safe.scoring : null
+  if (!scoring) {
+    errors.push('games.safe.scoring doit être un objet.')
+  } else {
+    validateInteger(scoring.first, 'games.safe.scoring.first', 0, 10_000, errors)
+    validateInteger(scoring.second, 'games.safe.scoring.second', 0, 10_000, errors)
+  }
+  validateRoundList(safe, 'rounds', 'games.safe.rounds', errors, (round, path, list) => {
+    if (!isRecord(round)) return list.push(`${path} doit être un objet.`)
+    validateText(round.id, `${path}.id`, 1, 80, list)
+    for (const team of ['pink', 'cyan'] as const) {
+      const crewSafe = isRecord(round[team]) ? round[team] : null
+      if (!crewSafe) return list.push(`${path}.${team} doit être un objet.`)
+      if (typeof crewSafe.code !== 'string' || !/^\d{4}$/.test(crewSafe.code)) {
+        list.push(`${path}.${team}.code doit contenir exactement quatre chiffres.`)
+      }
+      if (!Array.isArray(crewSafe.clues) || crewSafe.clues.length < 2 || crewSafe.clues.length > 6) {
+        list.push(`${path}.${team}.clues doit contenir entre 2 et 6 indices.`)
+      } else {
+        crewSafe.clues.forEach((clue, index) => {
+          validateText(clue, `${path}.${team}.clues[${index}]`, 1, 200, list)
+        })
+      }
+    }
+  })
+  validateUniqueIds(safe.rounds, 'games.safe.rounds', errors)
+}
+
+const SCHEMA_VERSION = 2
+// Segments introduced by schema version 2, in the order they are inserted.
+// buyin goes right before heist; the others go right after it.
+const SCHEMA_V2_SEGMENTS_AFTER_HEIST: SegmentId[] = ['safe']
+
+function upgradeSequenceToV2(sequence: string[]) {
+  let cursor = sequence.indexOf('heist')
+  for (const segment of SCHEMA_V2_SEGMENTS_AFTER_HEIST) {
+    if (sequence.includes(segment)) {
+      cursor = sequence.indexOf(segment)
+      continue
+    }
+    if (cursor >= 0) {
+      sequence.splice(cursor + 1, 0, segment)
+      cursor += 1
+    } else {
+      const fmIndex = sequence.indexOf('fm')
+      sequence.splice(fmIndex >= 0 ? fmIndex : sequence.length, 0, segment)
+    }
+  }
+}
+
 function migrateShowConfig(value: unknown): unknown {
   if (!isRecord(value) || !isRecord(value.games)) return value
   const migrated = structuredClone(value)
@@ -764,7 +846,11 @@ function migrateShowConfig(value: unknown): unknown {
       if (isRecord(round) && !('image' in round)) round.image = null
     }
   }
-  if (Array.isArray(migrated.sequence)) {
+  if (!isRecord(migrated.games.safe)) migrated.games.safe = structuredClone(defaultShowConfig.games.safe)
+  // Segments are only inserted while upgrading a version 1 file, once. A version 2 file keeps
+  // exactly the sequence the owner saved, even when a segment was removed on purpose.
+  const legacyVersion = !Number.isInteger(migrated.schemaVersion) || Number(migrated.schemaVersion) < 2
+  if (legacyVersion && Array.isArray(migrated.sequence)) {
     migrated.sequence = migrated.sequence.filter((segment) => segment !== 'emoji-memes')
     if (!migrated.sequence.includes('bar')) {
       const priceIndex = migrated.sequence.indexOf('price')
@@ -778,7 +864,9 @@ function migrateShowConfig(value: unknown): unknown {
       const fmIndex = migrated.sequence.indexOf('fm')
       migrated.sequence.splice(fmIndex >= 0 ? fmIndex : migrated.sequence.length, 0, 'switch')
     }
+    upgradeSequenceToV2(migrated.sequence)
   }
+  if (legacyVersion) migrated.schemaVersion = SCHEMA_VERSION
   return migrated
 }
 
