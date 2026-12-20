@@ -11,6 +11,8 @@ export type EmojiGangClue = {
 export type EmojiGangTopic = {
   id: EmojiGangTopicId
   label: string
+  // Heist beat shown above the topic title. Empty hides it.
+  beat: string
   requiresSegment: 'teams' | 'street-scramble' | 'vice-price' | 'most-wanted' | 'the-heist'
   itemLabel: string
   itemsLabel: string
@@ -26,6 +28,7 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
   films: {
     id: 'films',
     label: 'Films',
+    beat: 'Intel Drop · Codenames',
     requiresSegment: 'teams',
     itemLabel: 'Film',
     itemsLabel: 'films',
@@ -59,6 +62,7 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
   places: {
     id: 'places',
     label: 'Lieux',
+    beat: 'Intel Drop · Locations',
     requiresSegment: 'street-scramble',
     itemLabel: 'Lieu',
     itemsLabel: 'lieux',
@@ -87,6 +91,7 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
   people: {
     id: 'people',
     label: 'Personnes célèbres',
+    beat: 'Intel Drop · Persons',
     requiresSegment: 'vice-price',
     itemLabel: 'Personne',
     itemsLabel: 'personnes',
@@ -115,6 +120,7 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
   songs: {
     id: 'songs',
     label: 'Chansons',
+    beat: 'Intel Drop · Frequencies',
     requiresSegment: 'most-wanted',
     itemLabel: 'Chanson',
     itemsLabel: 'chansons',
@@ -143,6 +149,7 @@ export const emojiGangTopics: Record<EmojiGangTopicId, EmojiGangTopic | undefine
   memes: {
     id: 'memes',
     label: 'Mèmes',
+    beat: 'Intel Drop · Memes',
     requiresSegment: 'the-heist',
     itemLabel: 'Mème',
     itemsLabel: 'mèmes',

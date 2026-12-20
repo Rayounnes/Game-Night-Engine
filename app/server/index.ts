@@ -3156,7 +3156,7 @@ function recordSafeCode(playerId: string | undefined, rawCode: unknown): SafeCod
   }
   const team = player.team
   const crew = state.safeCracker.crews[team]
-  if (!crew.hasPlayers) return { ok: false, error: 'Ton équipe ne joue pas ce coffre.' }
+  if (!crew.hasPlayers) return { ok: false, error: 'Ton crew ne joue pas ce coffre.' }
   if (crew.open) return { ok: false, error: 'Votre coffre est déjà ouvert.' }
   const now = Date.now()
   if (crew.lockedAt !== null && now < crew.lockedAt + state.safeCracker.lockoutMs) {

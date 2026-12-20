@@ -116,6 +116,36 @@ assert(
 assert(JSON.stringify(probe('load', version1Config()).sound) === JSON.stringify(defaultShowConfig.sound), 'a version 1 file did not get the sound defaults')
 console.log('✓ saved files without sound settings load with the defaults')
 
+// (b5) Saved files without labels or beats get the defaults, field by field.
+const expectedBeats = {
+  quiz: 'Recruitment', emoji: 'Intel Drop', street: 'Crack the Cipher', price: 'The Fence', bar: 'Go or No-Go',
+  wanted: 'The Mark', focus: 'Surveillance', heist: 'Vault Breach', safe: 'Vault Door', dye: 'Rigged Bag',
+  alibi: 'Cover Story', buyin: 'The Bet', switch: 'The Split', fm: 'The Getaway',
+}
+const expectedTopicBeats = {
+  films: 'Intel Drop · Codenames', places: 'Intel Drop · Locations', people: 'Intel Drop · Persons',
+  songs: 'Intel Drop · Frequencies', memes: 'Intel Drop · Memes',
+}
+const expectedLabels = { crew: 'Crew', ledger: 'Crew ledger', fund: 'Heist Fund', take: 'Final Take', topCrew: 'Top crew' }
+const withoutTheme = structuredClone(defaultShowConfig)
+delete withoutTheme.labels
+for (const game of Object.values(withoutTheme.games)) delete game.beat
+for (const topic of Object.values(withoutTheme.games.emoji.topics)) delete topic.beat
+const themed = probe('load', withoutTheme)
+assert(JSON.stringify(themed.labels) === JSON.stringify(expectedLabels), `labels were not defaulted: ${JSON.stringify(themed.labels)}`)
+assert(JSON.stringify(themed.beats) === JSON.stringify(expectedBeats), `beats were not defaulted: ${JSON.stringify(themed.beats)}`)
+assert(JSON.stringify(themed.topicBeats) === JSON.stringify(expectedTopicBeats), `topic beats were not defaulted: ${JSON.stringify(themed.topicBeats)}`)
+const customised = structuredClone(withoutTheme)
+customised.labels = { crew: 'Gang', ledger: 5 }
+customised.games.quiz.beat = ''
+customised.games.emoji.topics.songs.beat = 'Ondes'
+const kept2 = probe('load', customised)
+assert(JSON.stringify(kept2.labels) === JSON.stringify({ ...expectedLabels, crew: 'Gang' }), `partial labels were not filled field by field: ${JSON.stringify(kept2.labels)}`)
+assert(kept2.beats.quiz === '' && kept2.beats.heist === 'Vault Breach', 'an empty beat was replaced or a missing one was not filled')
+assert(kept2.topicBeats.songs === 'Ondes' && kept2.topicBeats.films === expectedTopicBeats.films, 'topic beats were not filled field by field')
+assert(JSON.stringify(probe('load', version1Config()).labels) === JSON.stringify(expectedLabels), 'a version 1 file did not get the label defaults')
+console.log('✓ saved files without labels or beats load with the defaults')
+
 // (c) Backup restore still works, for version 2 and version 1 backups.
 const restored = probe('restore', structuredClone(defaultShowConfig), { LEGACY_CONFIG: JSON.stringify(version1Config()) })
 assert(restored.title === defaultShowConfig.event.title, 'restoring a version 2 backup did not bring back the saved version')

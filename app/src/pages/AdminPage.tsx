@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, Check, Copy, History, Image as ImageIcon, Music, Plus, RotateCcw, Save, Settings2, Trash2, Upload, X } from 'lucide-react'
 import { io, type Socket } from 'socket.io-client'
+import { formatMoney } from '../money'
 import { VICE_PRICE_ICONS } from '../types'
 
 const segmentLabels: Record<string, string> = {
@@ -31,6 +32,7 @@ type NumberRuleField = {
   min: number
   max: number
   factor?: number
+  step?: number
 }
 type SwitchRuleField = {
   kind: 'switch'
@@ -42,8 +44,13 @@ type RuleField = NumberRuleField | SwitchRuleField
 const seconds = (label: string, path: string[], min: number, max: number): NumberRuleField => (
   { label, path, unit: 'sec', min, max, factor: 1000 }
 )
-const points = (label: string, path: string[], max = 10000): NumberRuleField => (
+// Quiz scoring stays in points: the quiz ranks single players before crews exist.
+const quizPoints = (label: string, path: string[], max = 10000): NumberRuleField => (
   { label, path, unit: 'pts', min: 0, max }
+)
+// Crew amounts are stored in points and typed in thousands of dollars: 50 means $50K, stored as 500.
+const money = (label: string, path: string[], max = 10000): NumberRuleField => (
+  { label, path, unit: 'K$', min: 0, max, factor: 10, step: 0.5 }
 )
 const count = (label: string, path: string[], min: number, max: number, unit = ''): NumberRuleField => (
   { label, path, unit, min, max }
@@ -55,22 +62,23 @@ const miniGameKeys = ['emoji', 'street', 'price', 'bar', 'wanted', 'focus', 'saf
 const gameKeyForSegment = (segment: string) => segment.startsWith('emoji-') ? 'emoji' : segment
 const answerTime = seconds('Temps de réponse', ['durationMs'], 3, 300)
 const transitionTime = seconds('Transition', ['transitionMs'], 0, 15)
-const baseScoring = [points('Points de base', ['scoring', 'base']), points('Bonus de vitesse', ['scoring', 'speedBonus'])]
+const baseScoring = [money('Gain de base', ['scoring', 'base']), money('Bonus de vitesse', ['scoring', 'speedBonus'])]
+const quizScoring = [quizPoints('Points de base', ['scoring', 'base']), quizPoints('Bonus de vitesse', ['scoring', 'speedBonus'])]
 
 const ruleCards: Array<{ key: string; fields: RuleField[] }> = [
-  { key: 'quiz', fields: [answerTime, ...baseScoring] },
-  { key: 'emoji', fields: [answerTime, transitionTime, points('Bonne réponse', ['scoring', 'award']), points('Mauvaise réponse', ['scoring', 'deduct']), ...miniFields] },
+  { key: 'quiz', fields: [answerTime, ...quizScoring] },
+  { key: 'emoji', fields: [answerTime, transitionTime, money('Bonne réponse', ['scoring', 'award']), money('Mauvaise réponse', ['scoring', 'deduct']), ...miniFields] },
   { key: 'street', fields: [answerTime, transitionTime, ...baseScoring, ...miniFields] },
-  { key: 'price', fields: [answerTime, transitionTime, points('Prix exact', ['scoring', 'exact']), points('Meilleur prix', ['scoring', 'first']), points('Deuxième prix', ['scoring', 'second']), ...miniFields] },
+  { key: 'price', fields: [answerTime, transitionTime, money('Prix exact', ['scoring', 'exact']), money('Meilleur prix', ['scoring', 'first']), money('Deuxième prix', ['scoring', 'second']), ...miniFields] },
   { key: 'bar', fields: [answerTime, transitionTime, ...baseScoring, ...miniFields] },
   { key: 'wanted', fields: [answerTime, transitionTime, ...baseScoring, ...miniFields] },
   { key: 'focus', fields: [answerTime, transitionTime, ...baseScoring, count('Flou maximum', ['maxBlurPx'], 5, 100, 'px'), ...miniFields] },
-  { key: 'buyin', fields: [seconds('Temps pour miser', ['durationMs'], 5, 120), count('Pas de la mise', ['step'], 1, 10000, 'pts'), points('Mise maximale', ['maxBet'], 100000)] },
-  { key: 'heist', fields: [answerTime, transitionTime, points('Points par mot', ['pointsPerWord']), count('Manches', ['turns'], 2, 20), count('Mots par manche', ['wordsPerTurn'], 1, 50)] },
-  { key: 'safe', fields: [seconds('Temps par coffre', ['durationMs'], 10, 300), transitionTime, seconds('Blocage après un faux code', ['lockoutMs'], 0, 60), points('Première équipe', ['scoring', 'first']), points('Deuxième équipe', ['scoring', 'second']), ...miniFields] },
-  { key: 'dye', fields: [seconds('Explosion au plus tôt', ['minDurationMs'], 5, 120), seconds('Explosion au plus tard', ['maxDurationMs'], 5, 180), transitionTime, points('Pénalité de l’équipe', ['penalty']), ...miniFields] },
-  { key: 'alibi', fields: [seconds('Préparation', ['prepDurationMs'], 5, 180), seconds('Temps pour répondre', ['answerDurationMs'], 5, 120), transitionTime, count('Tours', ['turns'], 1, 8), count('Questions par tour', ['questionsPerTurn'], 1, 6), points('Points par version qui colle', ['matchPoints'])] },
-  { key: 'switch', fields: [seconds('Temps de bluff', ['bluffDurationMs'], 5, 120), transitionTime, points('Points par sac gagné', ['points'])] },
+  { key: 'buyin', fields: [seconds('Temps pour miser', ['durationMs'], 5, 120), money('Pas de la mise', ['step'], 10000), money('Mise maximale', ['maxBet'], 100000)] },
+  { key: 'heist', fields: [answerTime, transitionTime, money('Gain par mot', ['pointsPerWord']), count('Manches', ['turns'], 2, 20), count('Mots par manche', ['wordsPerTurn'], 1, 50)] },
+  { key: 'safe', fields: [seconds('Temps par coffre', ['durationMs'], 10, 300), transitionTime, seconds('Blocage après un faux code', ['lockoutMs'], 0, 60), money('Premier crew', ['scoring', 'first']), money('Deuxième crew', ['scoring', 'second']), ...miniFields] },
+  { key: 'dye', fields: [seconds('Explosion au plus tôt', ['minDurationMs'], 5, 120), seconds('Explosion au plus tard', ['maxDurationMs'], 5, 180), transitionTime, money('Pénalité du crew', ['penalty']), ...miniFields] },
+  { key: 'alibi', fields: [seconds('Préparation', ['prepDurationMs'], 5, 180), seconds('Temps pour répondre', ['answerDurationMs'], 5, 120), transitionTime, count('Tours', ['turns'], 1, 8), count('Questions par tour', ['questionsPerTurn'], 1, 6), money('Gain par version qui colle', ['matchPoints'])] },
+  { key: 'switch', fields: [seconds('Temps de bluff', ['bluffDurationMs'], 5, 120), transitionTime, money('Gain par sac gagné', ['points'])] },
   { key: 'fm', fields: [answerTime, transitionTime, ...baseScoring, ...miniFields] },
 ]
 
@@ -88,7 +96,7 @@ const priceIconLabels: Record<string, string> = {
 const adminSections = [
   { id: 'event', label: 'Soirée' },
   { id: 'order', label: 'Ordre' },
-  { id: 'rules', label: 'Temps et points' },
+  { id: 'rules', label: 'Temps et argent' },
   { id: 'quiz', label: 'Quiz' },
   { id: 'emoji', label: 'Emoji Gang' },
   { id: 'street', label: 'Street Scramble' },
@@ -934,17 +942,32 @@ export function AdminPage() {
 
       <section className="admin-section" hidden={activeSection !== 'event'}>
         <div className="admin-section-heading">
-          <div><span>01</span><h2>Soirée et équipes</h2></div>
+          <div><span>01</span><h2>Soirée et crews</h2></div>
           <p>Ces valeurs apparaissent sur tous les écrans.</p>
         </div>
         <div className="admin-fields-grid">
           <label><span>Nom de la soirée</span><input value={config.event.title} onChange={(event) => updateText(['event', 'title'], event.target.value)} /></label>
           <label><span>Date</span><input type="date" value={config.event.date} onChange={(event) => updateText(['event', 'date'], event.target.value)} /></label>
           <label><span>Code de salle</span><input maxLength={8} value={config.event.roomCode} onChange={(event) => updateText(['event', 'roomCode'], event.target.value.toUpperCase())} /></label>
-          <label><span>Équipe rose</span><input value={config.teams.pink.name} onChange={(event) => updateText(['teams', 'pink', 'name'], event.target.value)} /></label>
-          <label><span>Équipe cyan</span><input value={config.teams.cyan.name} onChange={(event) => updateText(['teams', 'cyan', 'name'], event.target.value)} /></label>
-          <label><span>Points du buzzer</span><input min="0" max="10000" type="number" value={config.buzzer.points} onChange={(event) => updateNumber(['buzzer', 'points'], event.target.value)} /></label>
+          <label><span>Nom du crew rose</span><input value={config.teams.pink.name} onChange={(event) => updateText(['teams', 'pink', 'name'], event.target.value)} /></label>
+          <label><span>Nom du crew cyan</span><input value={config.teams.cyan.name} onChange={(event) => updateText(['teams', 'cyan', 'name'], event.target.value)} /></label>
+          <label><span>Gain du buzzer (K$)</span><input min="0" max="1000" step="0.5" type="number" value={config.buzzer.points / 10} onChange={(event) => updateNumber(['buzzer', 'points'], event.target.value, 10)} /></label>
         </div>
+        {config.labels && (
+          <>
+            <div className="admin-section-heading admin-subheading">
+              <div><h2>Vocabulaire du casse</h2></div>
+              <p>Les cinq mots du thème, sur tous les écrans.</p>
+            </div>
+            <div className="admin-fields-grid">
+              <label><span>Équipe (un crew)</span><input maxLength={24} value={config.labels.crew} onChange={(event) => updateText(['labels', 'crew'], event.target.value)} /></label>
+              <label><span>Tableau des scores</span><input maxLength={24} value={config.labels.ledger} onChange={(event) => updateText(['labels', 'ledger'], event.target.value)} /></label>
+              <label><span>Gagnant final</span><input maxLength={24} value={config.labels.topCrew} onChange={(event) => updateText(['labels', 'topCrew'], event.target.value)} /></label>
+              <label><span>Total avant The Heist</span><input maxLength={24} value={config.labels.fund} onChange={(event) => updateText(['labels', 'fund'], event.target.value)} /></label>
+              <label><span>Total après The Heist</span><input maxLength={24} value={config.labels.take} onChange={(event) => updateText(['labels', 'take'], event.target.value)} /></label>
+            </div>
+          </>
+        )}
         {config.sound && (
           <>
             <div className="admin-section-heading admin-subheading">
@@ -995,7 +1018,7 @@ export function AdminPage() {
 
       <section className="admin-section" hidden={activeSection !== 'rules'}>
         <div className="admin-section-heading">
-          <div><span>03</span><h2>Temps et points</h2></div>
+          <div><span>03</span><h2>Temps et argent</h2></div>
           <p>Les changements prennent effet au prochain démarrage.</p>
         </div>
         <div className="admin-rules-grid">
@@ -1006,6 +1029,7 @@ export function AdminPage() {
               <article className="admin-rule-card" key={card.key}>
                 <h3>{game.name}</h3>
                 <label className="admin-game-name"><span>Nom du jeu</span><input maxLength={40} value={game.name} onChange={(event) => updateText(['games', card.key, 'name'], event.target.value)} /></label>
+                {card.key !== 'emoji' && <label className="admin-game-name"><span>Étape du casse (vide = masquée)</span><input maxLength={40} value={game.beat ?? ''} onChange={(event) => updateText(['games', card.key, 'beat'], event.target.value)} /></label>}
                 {card.fields.map((field) => {
                   const fieldPath = field.path.join('.')
                   const value = field.path.reduce<any>((node, key) => node?.[key], game)
@@ -1030,6 +1054,7 @@ export function AdminPage() {
                           max={field.max / factor}
                           min={field.min / factor}
                           onChange={(event) => updateNumber(['games', card.key, ...field.path], event.target.value, factor)}
+                          step={field.step}
                           type="number"
                           value={value / factor}
                         />
@@ -1091,6 +1116,7 @@ export function AdminPage() {
                 <summary>{topic.label}<span>{topic.clues.length} indice{topic.clues.length === 1 ? '' : 's'}</span></summary>
                 <div className="admin-topic-fields">
                   <label><span>Nom du thème</span><input maxLength={60} value={topic.label} onChange={(event) => updateEmojiTopic(topicId, 'label', event.target.value)} /></label>
+                  <label><span>Étape du casse (vide = masquée)</span><input maxLength={40} value={topic.beat ?? ''} onChange={(event) => updateEmojiTopic(topicId, 'beat', event.target.value)} /></label>
                   <label><span>Question</span><input maxLength={200} value={topic.prompt} onChange={(event) => updateEmojiTopic(topicId, 'prompt', event.target.value)} /></label>
                   <label><span>Règle téléphone</span><input maxLength={240} value={topic.instruction} onChange={(event) => updateEmojiTopic(topicId, 'instruction', event.target.value)} /></label>
                   <label><span>Règle télévision</span><input maxLength={240} value={topic.tvPrompt} onChange={(event) => updateEmojiTopic(topicId, 'tvPrompt', event.target.value)} /></label>
@@ -1286,12 +1312,12 @@ export function AdminPage() {
           <p>Un pari secret juste avant le jeu suivant dans l’ordre de la soirée.</p>
         </div>
         <div className="admin-switch-overview">
-          <article><b>01</b><strong>Le banquier</strong><span>Un joueur par équipe, tiré au hasard, mise sur son téléphone pendant {config.games.buyin.durationMs / 1000} secondes.</span></article>
-          <article><b>02</b><strong>La mise</strong><span>Par pas de {config.games.buyin.step} points, au maximum {config.games.buyin.maxBet} points et jamais plus que le score de l’équipe.</span></article>
+          <article><b>01</b><strong>Le banquier</strong><span>Un joueur par crew, tiré au hasard, mise sur son téléphone pendant {config.games.buyin.durationMs / 1000} secondes.</span></article>
+          <article><b>02</b><strong>La mise</strong><span>Par pas de {formatMoney(config.games.buyin.step)}, au maximum {formatMoney(config.games.buyin.maxBet)} et jamais plus que le total du crew.</span></article>
           <article><b>03</b><strong>Le secret</strong><span>Les montants restent cachés. Seul le fait d’avoir scellé est visible.</span></article>
-          <article><b>04</b><strong>Le résultat</strong><span>Après le jeu, l’équipe qui a marqué le plus empoche sa mise. L’autre perd la sienne. Égalité : mises rendues.</span></article>
+          <article><b>04</b><strong>Le résultat</strong><span>Après le jeu, le crew qui a marqué le plus empoche sa mise. L’autre perd la sienne. Égalité : mises rendues.</span></article>
         </div>
-        <p className="admin-switch-note">Le temps, le pas et la mise maximale se règlent dans « Temps et points ».</p>
+        <p className="admin-switch-note">Le temps, le pas et la mise maximale se règlent dans « Temps et argent ».</p>
       </section>
 
       <section className="admin-section" hidden={activeSection !== 'heist'}>
@@ -1324,7 +1350,7 @@ export function AdminPage() {
           <div><span>13</span><h2>Coffres Safe Cracker</h2></div>
           <button className="primary-button admin-add-question" onClick={addSafeRound} type="button"><Plus size={17} /> Ajouter un coffre</button>
         </div>
-        <p className="admin-switch-note">Chaque équipe reçoit son coffre. Les indices (un par ligne) sont distribués aux téléphones de l’équipe. Ensemble, ils doivent désigner un seul code.</p>
+        <p className="admin-switch-note">Chaque crew reçoit son coffre. Les indices (un par ligne) sont distribués aux téléphones du crew. Ensemble, ils doivent désigner un seul code.</p>
         <div className="admin-safe-list">
           {config.games.safe.rounds.map((round: AdminConfig, roundIndex: number) => (
             <article className="admin-safe-card" key={round.id}>
@@ -1340,7 +1366,7 @@ export function AdminPage() {
               <div className="admin-safe-crews">
                 {(['pink', 'cyan'] as const).map((team) => (
                   <div className={`admin-safe-crew team-${team}`} key={team}>
-                    <label className="admin-safe-code"><span>Code · équipe {config.teams[team].name}</span><input inputMode="numeric" maxLength={4} value={round[team].code} onChange={(event) => updateSafeCrew(roundIndex, team, 'code', event.target.value.replace(/\D/g, '').slice(0, 4))} /></label>
+                    <label className="admin-safe-code"><span>Code · crew {config.teams[team].name}</span><input inputMode="numeric" maxLength={4} value={round[team].code} onChange={(event) => updateSafeCrew(roundIndex, team, 'code', event.target.value.replace(/\D/g, '').slice(0, 4))} /></label>
                     <label><span>Indices ({round[team].clues.length}/6)</span><textarea value={round[team].clues.join('\n')} onBlur={(event) => updateSafeCrew(roundIndex, team, 'clues', parseLines(event.target.value))} onChange={(event) => updateSafeCrew(roundIndex, team, 'clues', event.target.value.split('\n'))} /></label>
                   </div>
                 ))}
@@ -1402,15 +1428,15 @@ export function AdminPage() {
       <section className="admin-section" hidden={activeSection !== 'switch'}>
         <div className="admin-section-heading">
           <div><span>16</span><h2>The Switch</h2></div>
-          <p>Le jeu crée automatiquement les duels entre les deux équipes.</p>
+          <p>Le jeu crée automatiquement les duels entre les deux crews.</p>
         </div>
         <div className="admin-switch-overview">
           <article><b>01</b><strong>Le sac</strong><span>L’initié voit si son sac contient $50K ou s’il est vide.</span></article>
           <article><b>02</b><strong>Le bluff</strong><span>Il dispose de {config.games.switch.bluffDurationMs / 1000} secondes pour convaincre son adversaire.</span></article>
           <article><b>03</b><strong>La décision</strong><span>Le décideur choisit de garder les sacs ou de les échanger.</span></article>
-          <article><b>04</b><strong>Le gain</strong><span>Le détenteur des $50K rapporte {config.games.switch.points} points à son équipe.</span></article>
+          <article><b>04</b><strong>Le gain</strong><span>Le détenteur des $50K rapporte {formatMoney(config.games.switch.points)} à son crew.</span></article>
         </div>
-        <p className="admin-switch-note">Le temps de bluff, le nom du jeu et les points se règlent dans « Temps et points ».</p>
+        <p className="admin-switch-note">Le temps de bluff, le nom du jeu et les points se règlent dans « Temps et argent ».</p>
       </section>
 
       <section className="admin-section" hidden={activeSection !== 'fm'}>
@@ -1432,7 +1458,7 @@ export function AdminPage() {
               </div>
               <div className="admin-fm-fields">
                 <label><span>Mode</span><input maxLength={80} value={round.modeLabel} onChange={(event) => updateFmRound(roundIndex, 'modeLabel', event.target.value)} /></label>
-                <label><span>Multiplicateur</span><select value={round.multiplier} onChange={(event) => updateFmRound(roundIndex, 'multiplier', Number(event.target.value))}><option value={1}>Points normaux</option><option value={2}>Points ×2</option></select></label>
+                <label><span>Multiplicateur</span><select value={round.multiplier} onChange={(event) => updateFmRound(roundIndex, 'multiplier', Number(event.target.value))}><option value={1}>Gains normaux</option><option value={2}>Gains ×2</option></select></label>
                 <label className="admin-wide-field"><span>Consigne</span><input maxLength={300} value={round.prompt} onChange={(event) => updateFmRound(roundIndex, 'prompt', event.target.value)} /></label>
                 <label className="admin-wide-field"><span>Indice texte facultatif</span><input maxLength={500} value={round.clueText ?? ''} onChange={(event) => updateFmRound(roundIndex, 'clueText', event.target.value.trim() ? event.target.value : null)} /></label>
                 <label><span>Titre</span><input maxLength={200} value={round.title} onChange={(event) => updateFmRound(roundIndex, 'title', event.target.value)} /></label>

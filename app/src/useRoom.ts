@@ -19,6 +19,16 @@ export const emptyState: RoomState = {
       cyan: { name: 'CITY' },
     },
     buzzer: { points: 100 },
+    labels: { crew: 'Crew', ledger: 'Crew ledger', fund: 'Heist Fund', take: 'Final Take', topCrew: 'Top crew' },
+    beats: {
+      quiz: 'Recruitment', emoji: 'Intel Drop', street: 'Crack the Cipher', price: 'The Fence', bar: 'Go or No-Go',
+      wanted: 'The Mark', focus: 'Surveillance', heist: 'Vault Breach', safe: 'Vault Door', dye: 'Rigged Bag',
+      alibi: 'Cover Story', buyin: 'The Bet', switch: 'The Split', fm: 'The Getaway',
+    },
+    emojiTopicBeats: {
+      films: 'Intel Drop · Codenames', places: 'Intel Drop · Locations', people: 'Intel Drop · Persons',
+      songs: 'Intel Drop · Frequencies', memes: 'Intel Drop · Memes',
+    },
     sound: { enabled: true, volume: 0.7, tickFrom: 10, ambienceUrl: null, ambienceVolume: 0.25 },
     sequence: [
       'quiz',

@@ -76,6 +76,14 @@ export const SEGMENT_IDS = [
 
 export type SegmentId = (typeof SEGMENT_IDS)[number]
 
+export type LabelsConfig = {
+  crew: string
+  ledger: string
+  fund: string
+  take: string
+  topCrew: string
+}
+
 export type SoundConfig = {
   enabled: boolean
   // 0 to 1.
@@ -102,18 +110,24 @@ export type ShowConfig = {
   buzzer: {
     points: number
   }
+  // The five words of the heist theme.
+  labels: LabelsConfig
   // TV sound. enabled/volume are the starting values of the live mute and volume.
   sound: SoundConfig
   sequence: SegmentId[]
   games: {
     quiz: {
       name: string
+      // Short heist step shown above the game title. Empty hides it.
+      beat: string
       durationMs: number
       scoring: { base: number; speedBonus: number }
       questions: typeof quizQuestions
     }
     emoji: {
       name: string
+      // Short heist step shown above the game title. Empty hides it.
+      beat: string
       mini: boolean
       miniRounds: number
       durationMs: number
@@ -123,6 +137,8 @@ export type ShowConfig = {
     }
     street: {
       name: string
+      // Short heist step shown above the game title. Empty hides it.
+      beat: string
       mini: boolean
       miniRounds: number
       durationMs: number
@@ -132,6 +148,8 @@ export type ShowConfig = {
     }
     price: {
       name: string
+      // Short heist step shown above the game title. Empty hides it.
+      beat: string
       mini: boolean
       miniRounds: number
       durationMs: number
@@ -141,6 +159,8 @@ export type ShowConfig = {
     }
     bar: {
       name: string
+      // Short heist step shown above the game title. Empty hides it.
+      beat: string
       mini: boolean
       miniRounds: number
       durationMs: number
@@ -150,6 +170,8 @@ export type ShowConfig = {
     }
     wanted: {
       name: string
+      // Short heist step shown above the game title. Empty hides it.
+      beat: string
       mini: boolean
       miniRounds: number
       durationMs: number
@@ -159,6 +181,8 @@ export type ShowConfig = {
     }
     focus: {
       name: string
+      // Short heist step shown above the game title. Empty hides it.
+      beat: string
       mini: boolean
       miniRounds: number
       durationMs: number
@@ -169,6 +193,8 @@ export type ShowConfig = {
     }
     heist: {
       name: string
+      // Short heist step shown above the game title. Empty hides it.
+      beat: string
       durationMs: number
       transitionMs: number
       turns: number
@@ -178,12 +204,16 @@ export type ShowConfig = {
     }
     buyin: {
       name: string
+      // Short heist step shown above the game title. Empty hides it.
+      beat: string
       durationMs: number
       step: number
       maxBet: number
     }
     alibi: {
       name: string
+      // Short heist step shown above the game title. Empty hides it.
+      beat: string
       prepDurationMs: number
       answerDurationMs: number
       transitionMs: number
@@ -194,6 +224,8 @@ export type ShowConfig = {
     }
     dye: {
       name: string
+      // Short heist step shown above the game title. Empty hides it.
+      beat: string
       mini: boolean
       miniRounds: number
       minDurationMs: number
@@ -204,6 +236,8 @@ export type ShowConfig = {
     }
     safe: {
       name: string
+      // Short heist step shown above the game title. Empty hides it.
+      beat: string
       mini: boolean
       miniRounds: number
       durationMs: number
@@ -214,12 +248,16 @@ export type ShowConfig = {
     }
     switch: {
       name: string
+      // Short heist step shown above the game title. Empty hides it.
+      beat: string
       bluffDurationMs: number
       transitionMs: number
       points: number
     }
     fm: {
       name: string
+      // Short heist step shown above the game title. Empty hides it.
+      beat: string
       mini: boolean
       miniRounds: number
       durationMs: number
@@ -230,7 +268,7 @@ export type ShowConfig = {
   }
 }
 
-export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' | 'sound' | 'sequence' | 'revision'> & {
+export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' | 'sound' | 'labels' | 'sequence' | 'revision'> & {
   gameNames: {
     quiz: string
     emoji: string
@@ -248,6 +286,8 @@ export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' |
     fm: string
   }
   emojiTopicNames: Record<'films' | 'places' | 'people' | 'songs' | 'memes', string>
+  beats: Record<'quiz' | 'emoji' | 'street' | 'price' | 'bar' | 'wanted' | 'focus' | 'heist' | 'safe' | 'dye' | 'alibi' | 'buyin' | 'switch' | 'fm', string>
+  emojiTopicBeats: Record<'films' | 'places' | 'people' | 'songs' | 'memes', string>
   // Segments of the show order that currently play as mini events.
   miniSegments: SegmentId[]
 }
@@ -284,6 +324,13 @@ export const defaultShowConfig: ShowConfig = {
   buzzer: {
     points: 100,
   },
+  labels: {
+    crew: 'Crew',
+    ledger: 'Crew ledger',
+    fund: 'Heist Fund',
+    take: 'Final Take',
+    topCrew: 'Top crew',
+  },
   sound: {
     enabled: true,
     volume: 0.7,
@@ -310,12 +357,14 @@ export const defaultShowConfig: ShowConfig = {
   games: {
     quiz: {
       name: 'Vice Quiz',
+      beat: 'Recruitment',
       durationMs: 20_000,
       scoring: { base: 100, speedBonus: 50 },
       questions: structuredClone(quizQuestions),
     },
     emoji: {
       name: 'Emoji Gang',
+      beat: 'Intel Drop',
       mini: true,
       miniRounds: 2,
       durationMs: 20_000,
@@ -325,6 +374,7 @@ export const defaultShowConfig: ShowConfig = {
     },
     street: {
       name: 'Street Scramble',
+      beat: 'Crack the Cipher',
       mini: true,
       miniRounds: 2,
       durationMs: 30_000,
@@ -334,6 +384,7 @@ export const defaultShowConfig: ShowConfig = {
     },
     price: {
       name: 'Vice Price',
+      beat: 'The Fence',
       mini: false,
       miniRounds: 2,
       durationMs: 30_000,
@@ -343,6 +394,7 @@ export const defaultShowConfig: ShowConfig = {
     },
     bar: {
       name: 'Bar ou pas Bar',
+      beat: 'Go or No-Go',
       mini: false,
       miniRounds: 2,
       durationMs: 25_000,
@@ -352,6 +404,7 @@ export const defaultShowConfig: ShowConfig = {
     },
     wanted: {
       name: 'Most Wanted',
+      beat: 'The Mark',
       mini: false,
       miniRounds: 2,
       durationMs: 30_000,
@@ -361,6 +414,7 @@ export const defaultShowConfig: ShowConfig = {
     },
     focus: {
       name: 'Vice Focus',
+      beat: 'Surveillance',
       mini: true,
       miniRounds: 2,
       durationMs: 20_000,
@@ -371,6 +425,7 @@ export const defaultShowConfig: ShowConfig = {
     },
     heist: {
       name: 'The Heist',
+      beat: 'Vault Breach',
       durationMs: 60_000,
       transitionMs: 4_000,
       turns: 4,
@@ -380,12 +435,14 @@ export const defaultShowConfig: ShowConfig = {
     },
     buyin: {
       name: 'The Buy-In',
+      beat: 'The Bet',
       durationMs: 30_000,
       step: 250,
       maxBet: 1_000,
     },
     alibi: {
       name: 'The Alibi',
+      beat: 'Cover Story',
       prepDurationMs: 45_000,
       answerDurationMs: 25_000,
       transitionMs: 4_000,
@@ -396,6 +453,7 @@ export const defaultShowConfig: ShowConfig = {
     },
     dye: {
       name: 'Dye Pack',
+      beat: 'Rigged Bag',
       mini: true,
       miniRounds: 2,
       minDurationMs: 20_000,
@@ -406,6 +464,7 @@ export const defaultShowConfig: ShowConfig = {
     },
     safe: {
       name: 'Safe Cracker',
+      beat: 'Vault Door',
       mini: false,
       miniRounds: 2,
       durationMs: 90_000,
@@ -416,12 +475,14 @@ export const defaultShowConfig: ShowConfig = {
     },
     switch: {
       name: 'The Switch',
+      beat: 'The Split',
       bluffDurationMs: 20_000,
       transitionMs: 4_000,
       points: 500,
     },
     fm: {
       name: 'Vice FM',
+      beat: 'The Getaway',
       mini: false,
       miniRounds: 2,
       durationMs: 60_000,
@@ -434,6 +495,7 @@ export const defaultShowConfig: ShowConfig = {
 
 // Constants used while loading must exist before the first load below.
 const SCHEMA_VERSION = 2
+const BEAT_GAME_KEYS = ['quiz', 'emoji', 'street', 'price', 'bar', 'wanted', 'focus', 'heist', 'safe', 'dye', 'alibi', 'buyin', 'switch', 'fm'] as const
 // Segments introduced by schema version 2, in the order they are inserted.
 // buyin goes right before heist; the others go right after it.
 const SCHEMA_V2_SEGMENTS_AFTER_HEIST: SegmentId[] = ['safe', 'dye', 'alibi']
@@ -451,6 +513,7 @@ export function getPublicShowSettings(): PublicShowSettings {
     teams: structuredClone(currentConfig.teams),
     buzzer: structuredClone(currentConfig.buzzer),
     sound: structuredClone(currentConfig.sound),
+    labels: structuredClone(currentConfig.labels),
     sequence: [...currentConfig.sequence],
     gameNames: {
       quiz: currentConfig.games.quiz.name,
@@ -472,6 +535,29 @@ export function getPublicShowSettings(): PublicShowSettings {
       const key = miniGameKeyForSegment(segment)
       return key !== null && currentConfig.games[key].mini
     }),
+    beats: {
+      quiz: currentConfig.games.quiz.beat,
+      emoji: currentConfig.games.emoji.beat,
+      street: currentConfig.games.street.beat,
+      price: currentConfig.games.price.beat,
+      bar: currentConfig.games.bar.beat,
+      wanted: currentConfig.games.wanted.beat,
+      focus: currentConfig.games.focus.beat,
+      heist: currentConfig.games.heist.beat,
+      safe: currentConfig.games.safe.beat,
+      dye: currentConfig.games.dye.beat,
+      alibi: currentConfig.games.alibi.beat,
+      buyin: currentConfig.games.buyin.beat,
+      switch: currentConfig.games.switch.beat,
+      fm: currentConfig.games.fm.beat,
+    },
+    emojiTopicBeats: {
+      films: currentConfig.games.emoji.topics.films!.beat,
+      places: currentConfig.games.emoji.topics.places!.beat,
+      people: currentConfig.games.emoji.topics.people!.beat,
+      songs: currentConfig.games.emoji.topics.songs!.beat,
+      memes: currentConfig.games.emoji.topics.memes!.beat,
+    },
     emojiTopicNames: {
       films: currentConfig.games.emoji.topics.films!.label,
       places: currentConfig.games.emoji.topics.places!.label,
@@ -710,6 +796,15 @@ export function validateShowConfig(value: unknown): string[] {
     validateInteger(buzzer.points, 'buzzer.points', 0, 10_000, errors)
   }
 
+  const labels = isRecord(value.labels) ? value.labels : null
+  if (!labels) {
+    errors.push('labels est obligatoire.')
+  } else {
+    for (const key of ['crew', 'ledger', 'fund', 'take', 'topCrew']) {
+      validateText(labels[key], `labels.${key}`, 1, 24, errors)
+    }
+  }
+
   const sound = isRecord(value.sound) ? value.sound : null
   if (!sound) {
     errors.push('sound est obligatoire.')
@@ -736,6 +831,10 @@ export function validateShowConfig(value: unknown): string[] {
   const games = isRecord(value.games) ? value.games : null
   if (!games) return [...errors, 'games est obligatoire.']
 
+  for (const key of BEAT_GAME_KEYS) {
+    const game = isRecord(games[key]) ? games[key] : null
+    validateBeat(game?.beat, `games.${key}.beat`, errors)
+  }
   validateTimedGame(games.quiz, 'games.quiz', errors)
   const quiz = isRecord(games.quiz) ? games.quiz : null
   const quizQuestionsValue = quiz?.questions
@@ -771,6 +870,7 @@ export function validateShowConfig(value: unknown): string[] {
         errors.push(`games.emoji.topics.${topicId}.clues doit contenir au moins un indice.`)
       } else {
         validateText(topic.label, `games.emoji.topics.${topicId}.label`, 1, 60, errors)
+        validateBeat(topic.beat, `games.emoji.topics.${topicId}.beat`, errors)
         validateText(topic.prompt, `games.emoji.topics.${topicId}.prompt`, 1, 200, errors)
         validateText(topic.placeholder, `games.emoji.topics.${topicId}.placeholder`, 1, 100, errors)
         validateText(topic.instruction, `games.emoji.topics.${topicId}.instruction`, 1, 240, errors)
@@ -1058,6 +1158,27 @@ function migrateShowConfig(value: unknown): unknown {
   if (!isRecord(value) || !isRecord(value.games)) return value
   const migrated = structuredClone(value)
   if (!isRecord(migrated.buzzer)) migrated.buzzer = structuredClone(defaultShowConfig.buzzer)
+  // Field-level fill: saved shows from before the heist theme have no labels or beats.
+  const savedLabels = isRecord(migrated.labels) ? migrated.labels : {}
+  const labelDefaults = defaultShowConfig.labels
+  migrated.labels = Object.fromEntries(
+    (Object.keys(labelDefaults) as Array<keyof typeof labelDefaults>).map((key) => [
+      key,
+      typeof savedLabels[key] === 'string' ? savedLabels[key] : labelDefaults[key],
+    ]),
+  )
+  for (const key of BEAT_GAME_KEYS) {
+    const game = migrated.games[key]
+    if (isRecord(game) && typeof game.beat !== 'string') game.beat = defaultShowConfig.games[key].beat
+  }
+  const migratedEmoji = migrated.games.emoji
+  if (isRecord(migratedEmoji) && isRecord(migratedEmoji.topics)) {
+    for (const [topicId, topic] of Object.entries(migratedEmoji.topics)) {
+      if (isRecord(topic) && typeof topic.beat !== 'string') {
+        topic.beat = (emojiGangTopics as Record<string, { beat: string } | undefined>)[topicId]?.beat ?? ''
+      }
+    }
+  }
   // Field-level fill: saved shows from before the sound work have no sound block, or a partial one.
   const soundDefaults = defaultShowConfig.sound
   const savedSound = isRecord(migrated.sound) ? migrated.sound : {}
@@ -1337,6 +1458,13 @@ function validateUniquePublicIds(value: unknown, path: string, errors: string[])
     .map((item) => item.publicId)
     .filter((id): id is string => typeof id === 'string')
   if (new Set(ids).size !== ids.length) errors.push(`${path} contient des identifiants publics en double.`)
+}
+
+// A beat may be empty (the line is hidden), at most 40 characters.
+function validateBeat(value: unknown, path: string, errors: string[]) {
+  if (typeof value !== 'string' || value.length > 40) {
+    errors.push(`${path} doit contenir entre 0 et 40 caractères.`)
+  }
 }
 
 function validateUnitNumber(value: unknown, path: string, errors: string[]) {

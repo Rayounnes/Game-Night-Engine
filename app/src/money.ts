@@ -1,0 +1,61 @@
+// Crew amounts are stored as points and shown as money: one point is $100.
+// Every place that prints a crew amount uses these functions. The quiz is the exception:
+// it ranks single players before crews exist, and keeps its points.
+import type { CrewId, RoomState } from './types'
+
+export const DOLLARS_PER_POINT = 100
+
+// 500 -> "$50K", 25 -> "$2.5K", 12000 -> "$1.2M", -250 -> "−$25K", 0 -> "$0".
+export function formatMoney(points: number, options: { sign?: boolean } = {}): string {
+  const dollars = Math.round(points) * DOLLARS_PER_POINT
+  const magnitude = Math.abs(dollars)
+  let body: string
+  if (magnitude >= 1_000_000) body = `${trim(magnitude / 1_000_000)}M`
+  else if (magnitude >= 1_000) body = `${trim(magnitude / 1_000)}K`
+  else body = String(magnitude)
+  if (dollars < 0) return `−$${body}`
+  if (options.sign && dollars > 0) return `+$${body}`
+  return `$${body}`
+}
+
+// One decimal at most, and none when it is zero: 1.2, 2.5, 50.
+function trim(value: number): string {
+  const rounded = Math.round(value * 10) / 10
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
+}
+
+// A gain or a loss with its sign: "+$12.5K", "−$100K". Zero has no sign.
+export function formatMoneyDelta(points: number): string {
+  return formatMoney(points, { sign: true })
+}
+
+// Admin fields show thousands of dollars (50 means $50K) and store points.
+export function pointsToThousands(points: number): number {
+  return (points * DOLLARS_PER_POINT) / 1000
+}
+
+export function thousandsToPoints(thousands: number): number {
+  return Math.round((thousands * 1000) / DOLLARS_PER_POINT)
+}
+
+export function crewTotal(state: RoomState, crew: CrewId): number {
+  return state.players
+    .filter((player) => player.team === crew)
+    .reduce((total, player) => total + player.teamScore, 0)
+}
+
+// "Heist Fund" until The Heist is finished, "Final Take" after. Without The Heist in the
+// show order, the fund runs until the finale.
+export function crewTotalLabel(state: RoomState): string {
+  const { labels, sequence } = state.settings
+  if (state.finale.status !== 'idle' || state.showFlow.finished) return labels.take
+  const heistIndex = sequence.indexOf('heist')
+  if (heistIndex < 0) return labels.fund
+  const index = state.showFlow.currentIndex
+  if (index > heistIndex || (index === heistIndex && (state.theHeist.completed || state.theHeist.status === 'scoreboard'))) return labels.take
+  return labels.fund
+}
+
+export function crewWord(state: RoomState, upper = false): string {
+  return upper ? state.settings.labels.crew.toUpperCase() : state.settings.labels.crew
+}

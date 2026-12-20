@@ -507,6 +507,15 @@ export type SegmentId =
   | 'switch'
   | 'fm'
 
+// The five words of the heist theme, editable in the admin.
+export type LabelSettings = {
+  crew: string
+  ledger: string
+  fund: string
+  take: string
+  topCrew: string
+}
+
 export type SoundSettings = {
   enabled: boolean
   volume: number
@@ -533,6 +542,12 @@ export type PublicShowSettings = {
     cyan: { name: string }
   }
   buzzer: { points: number }
+  labels: LabelSettings
+  beats: Record<
+    'quiz' | 'emoji' | 'street' | 'price' | 'bar' | 'wanted' | 'focus' | 'heist' | 'safe' | 'dye' | 'alibi' | 'buyin' | 'switch' | 'fm',
+    string
+  >
+  emojiTopicBeats: Record<'films' | 'places' | 'people' | 'songs' | 'memes', string>
   sound: SoundSettings
   sequence: SegmentId[]
   gameNames: {

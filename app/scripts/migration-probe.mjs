@@ -9,6 +9,10 @@ const summary = () => ({
   title: config.event.title,
   schemaVersion: config.schemaVersion,
   sound: config.sound,
+  labels: config.labels,
+  beats: Object.fromEntries(['quiz', 'emoji', 'street', 'price', 'bar', 'wanted', 'focus', 'heist', 'safe', 'dye', 'alibi', 'buyin', 'switch', 'fm']
+    .map((key) => [key, config.games[key].beat])),
+  topicBeats: Object.fromEntries(Object.entries(config.games.emoji.topics).map(([id, topic]) => [id, topic.beat])),
   sequence: config.sequence,
   games: ['safe', 'dye', 'alibi', 'buyin'].filter((key) => config.games[key]),
   mini: Object.fromEntries(['emoji', 'street', 'price', 'bar', 'wanted', 'focus', 'safe', 'dye', 'fm']

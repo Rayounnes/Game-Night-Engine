@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { io } from 'socket.io-client'
+import { crewTotalLabel } from '../src/money.ts'
 
 const cwd = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const port = Number(process.env.REHEARSAL_PORT ?? 5273)
@@ -216,6 +217,10 @@ try {
     acceptedAnswers: ['test'],
     multiplier: 1,
   })
+  editedConfig.labels = { crew: 'Gang', ledger: 'Livre des comptes', fund: 'Caisse', take: 'Butin', topCrew: 'Roi du casse' }
+  editedConfig.games.quiz.beat = 'Casting'
+  editedConfig.games.safe.beat = ''
+  editedConfig.games.emoji.topics.films.beat = 'Indice · Films'
   editedConfig.sound = {
     enabled: false,
     volume: 0.5,
@@ -267,6 +272,37 @@ try {
   if (state.settings.sequence.indexOf('price') > state.settings.sequence.indexOf('street')) {
     throw new Error('Admin sequence reorder failed')
   }
+
+  // The heist theme: labels and beats reach the public settings and the live state.
+  await waitFor(
+    () => state.settings.labels.crew === 'Gang' &&
+      state.settings.labels.ledger === 'Livre des comptes' &&
+      state.settings.labels.fund === 'Caisse' &&
+      state.settings.labels.take === 'Butin' &&
+      state.settings.labels.topCrew === 'Roi du casse' &&
+      state.settings.beats.quiz === 'Casting' &&
+      state.settings.beats.safe === '' &&
+      state.settings.beats.heist === 'Vault Breach' &&
+      state.settings.emojiTopicBeats.films === 'Indice · Films' &&
+      state.settings.emojiTopicBeats.songs === 'Intel Drop · Frequencies',
+    'labels and beats applied from the config',
+  )
+  if (crewTotalLabel(state) !== 'Caisse') throw new Error('The totals label ignored the edited fund word')
+  const badLabels = structuredClone(savedConfig.config)
+  badLabels.labels.ledger = ''
+  const refusedLabels = await acknowledge(admin, 'admin:save-config', {
+    config: badLabels,
+    expectedRevision: savedConfig.config.revision,
+  })
+  if (refusedLabels.ok) throw new Error('An empty label was accepted')
+  const longBeat = structuredClone(savedConfig.config)
+  longBeat.games.fm.beat = 'x'.repeat(41)
+  const refusedBeat = await acknowledge(admin, 'admin:save-config', {
+    config: longBeat,
+    expectedRevision: savedConfig.config.revision,
+  })
+  if (refusedBeat.ok) throw new Error('A beat longer than 40 characters was accepted')
+  passed('heist theme: labels and beats in the public settings, validated')
 
   // Sound settings: the config sets the live starting values, the host changes them live,
   // and bad values are refused at the server.
@@ -899,6 +935,7 @@ try {
     )
     const clueGiverIndex = playerIds.indexOf(state.theHeist.clueGiverId)
     if (clueGiverIndex < 0) throw new Error('Heist clue giver missing')
+    if (crewTotalLabel(state) !== 'Heist Fund') throw new Error(`Totals label before The Heist ends: ${crewTotalLabel(state)}`)
     host.emit('host:heist-start-turn')
     await waitFor(() => state.theHeist.status === 'turn', `heist turn ${turnIndex + 1}`)
     await waitFor(
@@ -960,6 +997,8 @@ try {
   }
   await waitFor(() => state.theHeist.status === 'scoreboard', 'heist scoreboard')
   host.emit('host:heist-finish')
+  await waitFor(() => state.theHeist.completed, 'heist completed')
+  if (crewTotalLabel(state) !== 'Final Take') throw new Error(`Totals label after The Heist: ${crewTotalLabel(state)}`)
   await waitFor(
     () => state.theHeist.completed && state.showFlow.currentSegment === 'safe',
     'heist finish',
