@@ -5560,3 +5560,77 @@ body {
 .buyin-chips button.is-selected { color: #241a10; background: #f1b95d; border-color: #f1b95d; }
 .buyin-range { width: 100%; }
 .buyin-phone-card .primary-button { margin-top: auto; }
+
+/* TV sound prompt: shown only while the browser keeps the audio locked. */
+.screen-page > .sound-prompt {
+  position: fixed;
+  top: auto;
+  right: auto;
+  width: auto;
+  max-width: none;
+  left: 50%;
+  bottom: 14px;
+  z-index: 60;
+  margin: 0;
+  padding: 7px 16px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(7, 7, 11, 0.78);
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+
+/* Sound control: host console header and test dock. */
+.sound-control {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+.sound-control-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 8px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.07);
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.sound-control-button svg { width: 18px; height: 18px; }
+.sound-control-button.is-muted {
+  border-color: rgba(255, 92, 122, 0.7);
+  color: #ffd4dc;
+  background: rgba(255, 92, 122, 0.18);
+}
+.sound-control input[type='range'] { width: 150px; accent-color: #ff5c7a; }
+.sound-control-value {
+  min-width: 3ch;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.sound-control-compact { margin: 0; padding: 10px 0 0; }
+.sound-control-compact .sound-control-button { width: 100%; justify-content: center; min-height: 34px; }
+
+.admin-fields-grid select {
+  width: 100%;
+  min-height: 46px;
+  border: 1px solid rgba(255,255,255,.15);
+  border-radius: 12px;
+  padding: 0 13px;
+  color: #fff;
+  background: rgba(255,255,255,.06);
+  font: inherit;
+}
+.admin-fields-grid label.admin-switch-field { grid-template-columns: 1fr auto; align-items: center; }
+.admin-subheading { margin-top: 30px; }
+.admin-subheading h2 { font-size: 1.15rem; }

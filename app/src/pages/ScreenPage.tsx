@@ -12,6 +12,7 @@ import { formatEventDate } from '../formatEventDate'
 import type { Player, RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
+import { useSound } from '../sound/useSound'
 
 const optionLetters = ['A', 'B', 'C', 'D']
 
@@ -35,10 +36,12 @@ function activeScreenTheme(state: RoomState) {
 
 export function ScreenPage() {
   const { state, connected } = useRoom('screen')
+  const { needsUnlock } = useSound(state, connected)
 
   return (
     <main className={`screen-page theme-${activeScreenTheme(state)}`}>
       <MiamiBackdrop />
+      {needsUnlock && <p className="sound-prompt">Cliquer pour activer le son</p>}
       <ScreenHeader connected={connected} title={state.settings.event.title} />
       <AnimatePresence mode="wait">
         {state.buyIn.status === 'payout' ? (
