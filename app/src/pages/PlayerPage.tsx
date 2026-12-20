@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { motion } from 'motion/react'
-import { ArrowLeftRight, BellRing, BriefcaseBusiness, CarFront, Check, Coins, Flame, Headphones, KeyRound, Lock, LockKeyhole, Radio, ScanFace, ScanSearch, Shuffle, ThumbsDown, Trophy, Tv, X } from 'lucide-react'
+import { ArrowLeftRight, BellRing, BriefcaseBusiness, CarFront, Check, Coins, Flame, Headphones, KeyRound, Lock, LockKeyhole, Radio, ScanFace, ScanSearch, Shuffle, ThumbsDown, Trophy, X } from 'lucide-react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
+import { LookAtTv } from '../components/LookAtTv'
+import { PhoneTimer } from '../components/PhoneTimer'
 import { MiamiBackdrop } from '../components/MiamiBackdrop'
 import { PlayerAvatar } from '../components/PlayerAvatar'
 import { PlayerIdCard } from '../components/PlayerIdCard'
@@ -1036,29 +1038,7 @@ function QuizPhone({
         ? 'Regarde l’écran.'
         : 'Choisis une réponse.'
 
-  if (waitingForReveal) {
-    return (
-      <main className="phone-page quiz-look-up-page">
-        <MiamiBackdrop />
-        <motion.section
-          animate={{ opacity: 1, scale: 1 }}
-          className="quiz-look-up-full"
-          initial={{ opacity: 0, scale: 1.025 }}
-          transition={{ duration: .3, ease: [0.22, 1, 0.36, 1] }}
-        >
-          <motion.div
-            animate={{ y: [0, -6, 0] }}
-            className="quiz-tv-icon"
-            transition={{ duration: 1.4, ease: 'easeInOut', repeat: Infinity }}
-          >
-            <Tv aria-hidden="true" />
-          </motion.div>
-          <h1>Regarde la TV.</h1>
-          <div className="quiz-look-up-pulse" aria-hidden="true"><i /></div>
-        </motion.section>
-      </main>
-    )
-  }
+  if (waitingForReveal) return <LookAtTv />
 
   return (
     <main className="phone-page quiz-phone-page">
@@ -1206,7 +1186,7 @@ function TheSwitchRoundPhone({ answerPending, bag, connected, error, onChoice, p
         <p className="eyebrow">{state.settings.gameNames.switch.toUpperCase()}</p>
         <h1>{title}</h1>
         <p className="waiting-message">{message}</p>
-        {game.status === 'bluff' && (isInsider || isDecider) && <strong className="switch-phone-timer">{Math.ceil(remainingMs / 1000)}</strong>}
+        {game.status === 'bluff' && (isInsider || isDecider) && <PhoneTimer durationMs={game.durationMs} remainingMs={remainingMs} />}
         {game.status === 'decision' && isDecider && (
           <div className="switch-choice-buttons">
             <button className="primary-button" disabled={answerPending} onClick={() => onChoice('keep')} type="button">GARDER</button>
@@ -1220,13 +1200,16 @@ function TheSwitchRoundPhone({ answerPending, bag, connected, error, onChoice, p
 }
 
 function TheSwitchScoreboardPhone({ connected, player, state }: { connected: boolean; player: Player; state: RoomState }) {
+  const teamScore = getTeamScore(state.players, player)
   return (
-    <main className={`phone-page phone-waiting team-phone-${player.team ?? 'none'}`}>
+    <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
       <MiamiBackdrop />
       <PhoneTopbar connected={connected} label={`${state.settings.gameNames.switch.toUpperCase()} TERMINÉ`} />
-      <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: .9 }} animate={{ opacity: 1, scale: 1 }}>
-        <BriefcaseBusiness aria-hidden="true" />
-        <h1>Les sacs sont fermés</h1>
+      <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
+        <Trophy size={58} aria-hidden="true" />
+        <p className="eyebrow">ÉQUIPE {teamName(state, player.team)}</p>
+        <h1>{teamScore}</h1>
+        <strong className="result-score">POINTS</strong>
         <p className="waiting-message">Prochaine étape : {state.theSwitch.nextGame}.</p>
       </motion.section>
     </main>

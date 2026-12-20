@@ -4854,10 +4854,8 @@ body {
 .admin-section-nav > label { display: none; }
 .admin-section-nav > div {
   display: flex;
+  flex-wrap: wrap;
   gap: 7px;
-  overflow-x: auto;
-  padding-bottom: 2px;
-  scrollbar-width: thin;
 }
 .admin-section-nav button {
   flex: 0 0 auto;

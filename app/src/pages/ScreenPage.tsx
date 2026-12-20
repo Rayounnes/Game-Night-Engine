@@ -397,9 +397,13 @@ function TheSwitchRoundScreen({ state }: { state: RoomState }) {
 
   return (
     <motion.section className={`screen-content switch-round-screen switch-${game.status}`} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -18 }}>
-      <div className="screen-game-topline">
+      <div className="quiz-topline">
         <div><p className="eyebrow">{state.settings.gameNames.switch.toUpperCase()}</p><strong>DUEL {game.roundIndex + 1}/{game.totalRounds}</strong></div>
-        {game.status === 'bluff' && <div className="tv-timer">{Math.ceil(remainingMs / 1000)}</div>}
+        {game.status === 'bluff' && (
+          <div className="tv-timer" style={{ '--timer-progress': game.durationMs ? remainingMs / game.durationMs : 0 } as CSSProperties}>
+            {Math.ceil(remainingMs / 1000)}
+          </div>
+        )}
         {game.status === 'decision' && <div className="tv-timer timer-reveal"><ArrowLeftRight aria-hidden="true" /></div>}
         {game.status === 'result' && <div className="tv-timer timer-reveal"><Check aria-hidden="true" /></div>}
       </div>
@@ -433,11 +437,25 @@ function TheSwitchRoundScreen({ state }: { state: RoomState }) {
 }
 
 function TheSwitchScoreboard({ state }: { state: RoomState }) {
+  const pink = state.players.filter((player) => player.team === 'pink')
+  const cyan = state.players.filter((player) => player.team === 'cyan')
   return (
-    <motion.section className="screen-content teams-screen switch-scoreboard-screen" initial={{ opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
-      <div className="section-heading"><div><p className="eyebrow">{state.settings.gameNames.switch.toUpperCase()} TERMINÉ</p><h1>Les sacs sont fermés</h1></div><BriefcaseBusiness aria-hidden="true" /></div>
-      <TeamScoresBar state={state} />
-      <p>Prochaine étape : {state.theSwitch.nextGame}.</p>
+    <motion.section
+      className="screen-content teams-screen"
+      initial={{ opacity: 0, scale: 0.96 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      <div className="leaderboard-heading">
+        <p className="eyebrow">{state.settings.gameNames.switch.toUpperCase()} TERMINÉ</p>
+        <h1>Les sacs sont fermés</h1>
+        <p>Prochaine étape : {state.theSwitch.nextGame}.</p>
+      </div>
+      <div className="teams-grid">
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.pink.name}`} players={pink} team="pink" />
+        <div className="versus-mark">VS</div>
+        <TeamCard name={`ÉQUIPE ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
+      </div>
     </motion.section>
   )
 }

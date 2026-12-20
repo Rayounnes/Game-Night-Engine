@@ -19,18 +19,40 @@ const segmentLabels: Record<string, string> = {
   fm: 'Vice FM',
 }
 
-const ruleCards = [
-  { key: 'quiz', scoreFields: ['base', 'speedBonus'] },
-  { key: 'emoji', scoreFields: ['award', 'deduct'], transition: true },
-  { key: 'street', scoreFields: ['base', 'speedBonus'], transition: true },
-  { key: 'price', scoreFields: ['exact', 'first', 'second'], transition: true },
-  { key: 'bar', scoreFields: ['base', 'speedBonus'], transition: true },
-  { key: 'wanted', scoreFields: ['base', 'speedBonus'], transition: true },
-  { key: 'focus', scoreFields: ['base', 'speedBonus'], transition: true },
-  { key: 'heist', scoreFields: ['pointsPerWord'], transition: true },
-  { key: 'switch', scoreFields: ['points'], transition: true },
-  { key: 'fm', scoreFields: ['base', 'speedBonus'], transition: true },
-] as const
+type RuleField = {
+  label: string
+  path: string[]
+  unit: string
+  min: number
+  max: number
+  factor?: number
+}
+
+const seconds = (label: string, path: string[], min: number, max: number): RuleField => (
+  { label, path, unit: 'sec', min, max, factor: 1000 }
+)
+const points = (label: string, path: string[], max = 10000): RuleField => (
+  { label, path, unit: 'pts', min: 0, max }
+)
+const count = (label: string, path: string[], min: number, max: number, unit = ''): RuleField => (
+  { label, path, unit, min, max }
+)
+const answerTime = seconds('Temps de réponse', ['durationMs'], 3, 300)
+const transitionTime = seconds('Transition', ['transitionMs'], 0, 15)
+const baseScoring = [points('Points de base', ['scoring', 'base']), points('Bonus de vitesse', ['scoring', 'speedBonus'])]
+
+const ruleCards: Array<{ key: string; fields: RuleField[] }> = [
+  { key: 'quiz', fields: [answerTime, ...baseScoring] },
+  { key: 'emoji', fields: [answerTime, transitionTime, points('Bonne réponse', ['scoring', 'award']), points('Mauvaise réponse', ['scoring', 'deduct'])] },
+  { key: 'street', fields: [answerTime, transitionTime, ...baseScoring] },
+  { key: 'price', fields: [answerTime, transitionTime, points('Prix exact', ['scoring', 'exact']), points('Meilleur prix', ['scoring', 'first']), points('Deuxième prix', ['scoring', 'second'])] },
+  { key: 'bar', fields: [answerTime, transitionTime, ...baseScoring] },
+  { key: 'wanted', fields: [answerTime, transitionTime, ...baseScoring] },
+  { key: 'focus', fields: [answerTime, transitionTime, ...baseScoring, count('Flou maximum', ['maxBlurPx'], 5, 100, 'px')] },
+  { key: 'heist', fields: [answerTime, transitionTime, points('Points par mot', ['pointsPerWord']), count('Manches', ['turns'], 2, 20), count('Mots par manche', ['wordsPerTurn'], 1, 50)] },
+  { key: 'switch', fields: [seconds('Temps de bluff', ['bluffDurationMs'], 5, 120), transitionTime, points('Points par sac gagné', ['points'])] },
+  { key: 'fm', fields: [answerTime, transitionTime, ...baseScoring] },
+]
 
 const emojiTopicIds = ['films', 'places', 'people', 'songs'] as const
 
@@ -41,18 +63,6 @@ const priceIconLabels: Record<string, string> = {
   watch: 'Montre',
   'ship-wheel': 'Jet-ski',
   car: 'Voiture',
-}
-
-const scoreLabels: Record<string, string> = {
-  base: 'Points de base',
-  speedBonus: 'Bonus de vitesse',
-  award: 'Bonne réponse',
-  deduct: 'Mauvaise réponse',
-  exact: 'Prix exact',
-  first: 'Meilleur prix',
-  second: 'Deuxième prix',
-  pointsPerWord: 'Points par mot',
-  points: 'Points par sac gagné',
 }
 
 const adminSections = [
@@ -845,25 +855,31 @@ export function AdminPage() {
         <div className="admin-rules-grid">
           {ruleCards.map((card) => {
             const game = config.games[card.key]
+            if (!game) return null
             return (
               <article className="admin-rule-card" key={card.key}>
                 <h3>{game.name}</h3>
                 <label className="admin-game-name"><span>Nom du jeu</span><input maxLength={40} value={game.name} onChange={(event) => updateText(['games', card.key, 'name'], event.target.value)} /></label>
-                <label><span>{card.key === 'switch' ? 'Temps de bluff' : 'Temps de réponse'}</span><div><input min={card.key === 'switch' ? 5 : 3} max={card.key === 'switch' ? 120 : 300} type="number" value={(card.key === 'switch' ? game.bluffDurationMs : game.durationMs) / 1000} onChange={(event) => updateNumber(['games', card.key, card.key === 'switch' ? 'bluffDurationMs' : 'durationMs'], event.target.value, 1000)} /><em>sec</em></div></label>
-                {'transition' in card && card.transition && <label><span>Transition</span><div><input min="0" max="15" type="number" value={game.transitionMs / 1000} onChange={(event) => updateNumber(['games', card.key, 'transitionMs'], event.target.value, 1000)} /><em>sec</em></div></label>}
-                {card.scoreFields.map((field) => {
-                  const directField = field === 'pointsPerWord' || field === 'points'
-                  return <label key={field}><span>{scoreLabels[field]}</span><div><input min="0" max="10000" type="number" value={directField ? game[field] : game.scoring[field]} onChange={(event) => updateNumber(directField ? ['games', card.key, field] : ['games', card.key, 'scoring', field], event.target.value)} /><em>pts</em></div></label>
+                {card.fields.map((field) => {
+                  const factor = field.factor ?? 1
+                  const fieldPath = field.path.join('.')
+                  const value = field.path.reduce<any>((node, key) => node?.[key], game)
+                  return (
+                    <label key={fieldPath}>
+                      <span>{field.label}</span>
+                      <div>
+                        <input
+                          max={field.max / factor}
+                          min={field.min / factor}
+                          onChange={(event) => updateNumber(['games', card.key, ...field.path], event.target.value, factor)}
+                          type="number"
+                          value={value / factor}
+                        />
+                        {field.unit && <em>{field.unit}</em>}
+                      </div>
+                    </label>
+                  )
                 })}
-                {card.key === 'focus' && (
-                  <label><span>Flou maximum</span><div><input min="5" max="100" type="number" value={game.maxBlurPx} onChange={(event) => updateNumber(['games', 'focus', 'maxBlurPx'], event.target.value)} /><em>px</em></div></label>
-                )}
-                {card.key === 'heist' && (
-                  <>
-                    <label><span>Manches</span><div><input min="2" max="20" type="number" value={game.turns} onChange={(event) => updateNumber(['games', 'heist', 'turns'], event.target.value)} /></div></label>
-                    <label><span>Mots par manche</span><div><input min="1" max="50" type="number" value={game.wordsPerTurn} onChange={(event) => updateNumber(['games', 'heist', 'wordsPerTurn'], event.target.value)} /></div></label>
-                  </>
-                )}
               </article>
             )
           })}
