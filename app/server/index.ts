@@ -70,6 +70,7 @@ import {
   type MoleRecord,
   type SecretJob,
 } from './moles.ts'
+import { pickLoadingTip } from './loadingTips.ts'
 import { formatMoney } from '../src/money.ts'
 import type { BarOuPasBarRoundDefinition } from './barOuPasBarRounds.ts'
 import type { EmojiGangClue } from './emojiGangTopics.ts'
@@ -193,6 +194,7 @@ const state: RoomState = {
   moles: { inPlay: false, reason: null, detail: null, report: null },
   step: null,
   crowdBet: createEmptyCrowdBet(),
+  loading: { active: false, tip: null },
   blackout: null,
   ledger: { dark: false },
   sound: { muted: !showConfig.sound.enabled, volume: showConfig.sound.volume },
@@ -614,6 +616,11 @@ hostIo.on('connection', (socket) => {
   socket.on('host:step-close', sealStep)
   socket.on('host:step-continue', finishStep)
   socket.on('host:step-skip', skipStep)
+  socket.on('host:test-loading', () => {
+    if (!isTrustedTestSocket(socket) || state.quiz.status !== 'teams' || state.showFlow.finished) return
+    beginLoading()
+    updateState()
+  })
   socket.on('host:test-step', (kind: unknown) => {
     if (!isTrustedTestSocket(socket) || (kind !== 'vote' && kind !== 'accusation')) return
     startTestStep(kind)
@@ -1126,6 +1133,7 @@ function formTeams() {
   state.buyIn = createEmptyBuyInState()
   state.theSwitch = createEmptyTheSwitchState()
   resetCrowdBet()
+  clearLoading()
   state.viceFm = createEmptyViceFmState()
   state.finale = createEmptyFinaleState()
   updateState()
@@ -1225,6 +1233,7 @@ function resetShowState(target: TestSegmentId) {
   state.buyIn = createEmptyBuyInState()
   state.theSwitch = createEmptyTheSwitchState()
   resetCrowdBet()
+  clearLoading()
   state.viceFm = createEmptyViceFmState()
   state.finale = toFinale ? createFinaleState('ready') : createEmptyFinaleState()
   if (toFinale) state.showView = 'teams'
@@ -1561,6 +1570,9 @@ function advanceShowFlow(completedSegment: SegmentId) {
     voteAfter: showConfig.moles.voteAfter,
   }, state.moles.inPlay)
   state.step = dueKind ? dossierStepFor(dueKind) : null
+  // The gap after any game but the quiz shows the loading screen with one tip. The gap after the quiz keeps the crews.
+  if (nextSegment && completedSegment !== 'quiz') beginLoading()
+  else clearLoading()
   if (!nextSegment) {
     // The last segment is done: the show moves on to the final verdict.
     state.showFlow = { ...state.showFlow, finished: true }
@@ -1580,6 +1592,25 @@ function advanceShowFlow(completedSegment: SegmentId) {
       emojiTopic,
     )
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Loading screens. One tip per gap, picked here so every screen shows the same one.
+// ---------------------------------------------------------------------------------------------
+
+const usedTips = new Set<string>()
+
+function pickTip(): string | null {
+  const names = state.players.filter((player) => player.connected && player.team).map((player) => player.nickname)
+  return pickLoadingTip(showConfig.loading.tips, usedTips, names)
+}
+
+function beginLoading() {
+  state.loading = showConfig.loading.enabled ? { active: true, tip: pickTip() } : { active: false, tip: null }
+}
+
+function clearLoading() {
+  state.loading = { active: false, tip: null }
 }
 
 function emojiTopicForSegment(segmentId: SegmentId): EmojiGangTopicId | null {
@@ -4817,6 +4848,7 @@ let finaleTileTimer: ReturnType<typeof setInterval> | undefined
 
 function resetNightStats() {
   clearMoles()
+  usedTips.clear()
   darkBaseline = null
   nightStats = createNightStats()
   finaleTiles = []
@@ -5366,6 +5398,7 @@ function applyShowConfig(nextConfig: ShowConfig) {
   state.buyIn = createEmptyBuyInState()
   state.theSwitch = createEmptyTheSwitchState()
   resetCrowdBet()
+  clearLoading()
   state.viceFm = createEmptyViceFmState()
   state.finale = createEmptyFinaleState()
 }

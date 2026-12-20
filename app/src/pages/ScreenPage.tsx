@@ -197,6 +197,8 @@ export function ScreenPage() {
           <QuizScreen key={`quiz-question-${state.quiz.questionIndex}`} state={state} />
         ) : state.quiz.status === 'leaderboard' ? (
           <LeaderboardScreen key="leaderboard" state={state} />
+        ) : state.quiz.status === 'teams' && state.loading.active ? (
+          <LoadingScreen key="loading" state={state} />
         ) : state.quiz.status === 'teams' ? (
           <TeamsScreen key="teams" state={state} />
         ) : (
@@ -2664,6 +2666,26 @@ function LeaderboardScreen({ state }: { state: RoomState }) {
           </motion.article>
         ))}
       </div>
+    </motion.section>
+  )
+}
+
+// The gap between two games: what comes next, one joke tip, the money, a bar that never ends.
+function LoadingScreen({ state }: { state: RoomState }) {
+  const nextSegment = segmentName(state, state.showFlow.currentSegment)
+  const nextBeat = beatForSegment(state, state.showFlow.currentSegment)
+  const announcesDark = state.ledger.dark && state.showFlow.currentSegment === state.settings.ending.darkFrom
+  return (
+    <motion.section className="screen-content loading-screen" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <div className="loading-next">
+        <p className="eyebrow">PROCHAIN JEU</p>
+        {nextBeat && <p className="beat-line">{nextBeat}</p>}
+        <h2>{nextSegment}</h2>
+        {announcesDark && <p className="loading-dark">À partir de maintenant, les comptes sont scellés.</p>}
+      </div>
+      {state.loading.tip && <p className="loading-tip">{state.loading.tip}</p>}
+      <div className="loading-bar" aria-hidden="true"><i /></div>
+      <TeamScoresBar state={state} />
     </motion.section>
   )
 }

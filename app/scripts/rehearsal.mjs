@@ -1807,7 +1807,8 @@ try {
       if (view.moles.detail !== null) throw new Error(`${label}: the ${name} got the mole detail`)
       if (revealed) continue
       if (view.step && view.step.phase === 'due' && view.step.evidence !== null) throw new Error(`${label}: evidence reached the ${name} before the step showed it`)
-      const serialized = JSON.stringify({ ...view, step: view.step ? { ...view.step, evidence: null } : null })
+      // The joke tips are public settings and speak of a mole in general: they are not a secret.
+      const serialized = JSON.stringify({ ...view, settings: { ...view.settings, loading: null }, step: view.step ? { ...view.step, evidence: null } : null })
       for (const text of PRIVATE_STRINGS) {
         if (serialized.includes(text)) throw new Error(`${label}: "${text}" reached the ${name}`)
       }
@@ -3154,6 +3155,118 @@ try {
   await waitFor(() => state.settings.crowdBets.stakePoints === 1000 && screenState.settings.crowdBets.stakePoints === 1000 && playerStates.get(0).settings.crowdBets.enabled === true, 'bet settings reached every view')
   passed('crowd bets: settings are validated and reach the host, the TV and the phones')
 
+  }
+
+  // ===============================================================================================
+  // Loading screens between two games. Every block saves the show it needs.
+  // ===============================================================================================
+  {
+    const loadingShow = (label, loading, extra = () => {}) => saveMoleConfig(label, (config) => {
+      config.sequence = ['quiz', 'street', 'focus', 'wanted', 'price']
+      for (const key of miniGameKeys) { config.games[key].mini = false }
+      for (const key of ['street', 'focus', 'wanted', 'price']) { config.games[key].mini = true; config.games[key].miniRounds = 1 }
+      config.games.quiz.questions = config.games.quiz.questions.slice(0, 1)
+      config.moles = { ...config.moles, enabled: false }
+      config.ending = { darkLedger: false, darkFrom: 'fm', nightInNumbers: false }
+      config.loading = loading
+      extra(config)
+    })
+    async function quizToTeams(label) {
+      host.emit('host:quiz-start')
+      await waitFor(() => state.quiz.status === 'question', `${label} quiz`, 12_000)
+      host.emit('host:quiz-reveal')
+      await waitFor(() => state.quiz.status === 'reveal', `${label} quiz reveal`)
+      host.emit('host:quiz-show-leaderboard')
+      await waitFor(() => state.quiz.status === 'leaderboard', `${label} leaderboard`)
+      host.emit('host:quiz-form-teams')
+      await waitFor(() => state.quiz.status === 'teams', `${label} teams`)
+    }
+    // Plays one mini game of the show to its end: the gap after it begins.
+    async function finishMini(segment) {
+      const [name, round, reveal] = { street: ['street', 'round', 'reveal'], focus: ['focus', 'round', 'reveal'], wanted: ['wanted', 'round', 'reveal'], price: ['price', 'round', 'reveal'] }[segment]
+      const game = { street: () => state.streetScramble, focus: () => state.focus, wanted: () => state.mostWanted, price: () => state.vicePrice }[segment]
+      host.emit(`host:${name}-start`)
+      await waitFor(() => game().status === round, `${segment} round`, 12_000)
+      host.emit(`host:${name}-reveal`)
+      await waitFor(() => game().status === reveal, `${segment} reveal`)
+      host.emit(`host:${name}-finish`)
+      await waitFor(() => game().completed || state.showFlow.currentSegment !== segment, `${segment} finished`)
+    }
+    const nicknames = () => state.players.filter((player) => player.connected && player.team).map((player) => player.nickname)
+    const allViews = () => [['host', state], ['TV', screenState], ...players.map((_socket, index) => [`phone ${index + 1}`, playerStates.get(index)])]
+    function assertSameTip(label) {
+      for (const [name, view] of allViews()) {
+        if (view.loading.active !== state.loading.active || view.loading.tip !== state.loading.tip) throw new Error(`${label}: the ${name} has another loading state: ${JSON.stringify(view.loading)}`)
+      }
+    }
+
+    // A tip with a name, at each gap but the one after the quiz; the same on every screen.
+    await loadingShow('loading tips', { enabled: true, tips: ['Chargement des excuses de {joueur}…', 'Une phrase sans nom.'] })
+    await quizToTeams('loading tips')
+    if (state.loading.active || state.loading.tip !== null) throw new Error('The gap after the quiz got a loading screen')
+    assertSameTip('after the quiz')
+    const seen = []
+    for (const segment of ['street', 'focus', 'wanted']) {
+      await finishMini(segment)
+      if (!state.loading.active || typeof state.loading.tip !== 'string') throw new Error(`No tip after ${segment}`)
+      assertSameTip(`after ${segment}`)
+      const tip = state.loading.tip
+      await sleep(150)
+      if (state.loading.tip !== tip) throw new Error('The tip changed during the gap')
+      if (tip.includes('{joueur}')) throw new Error('The placeholder was not replaced')
+      if (tip.startsWith('Chargement des excuses de ') && !nicknames().includes(tip.slice('Chargement des excuses de '.length, -1))) throw new Error(`The name in the tip is not a connected player with a crew: ${tip}`)
+      seen.push(tip)
+    }
+    if (new Set(seen.slice(0, 2)).size !== 2) throw new Error(`A tip came back before the list was used: ${seen}`)
+    // Tests repeat the screen: every window of three picks over a list of three has each tip once.
+    await loadingShow('loading cycle', { enabled: true, tips: ['Un.', 'Deux.', 'Trois.'] })
+    host.emit('host:test-select-segment', 'street')
+    await waitFor(() => state.showFlow.currentSegment === 'street' && state.quiz.status === 'teams', 'loading cycle picker')
+    if (state.loading.active) throw new Error('The test picker left a loading screen')
+    const picks = []
+    for (let index = 0; index < 6; index += 1) {
+      const before = state.updatedAt
+      host.emit('host:test-loading')
+      await waitFor(() => state.updatedAt !== before && state.loading.active, `test loading ${index + 1}`)
+      picks.push(state.loading.tip)
+    }
+    if (new Set(picks.slice(0, 3)).size !== 3 || new Set(picks.slice(3)).size !== 3) throw new Error(`A tip repeated before the list was used: ${picks}`)
+    passed('loading screens: one tip per gap after a game, none after the quiz, the same on the host, the TV and the phones, named after a connected crew player, no repeat before the list is used')
+
+    // Off, and an empty list.
+    await loadingShow('loading off', { enabled: false, tips: ['Jamais.'] })
+    await quizToTeams('loading off')
+    await finishMini('street')
+    if (state.loading.active || state.loading.tip !== null) throw new Error('A loading screen appeared with the feature off')
+    await loadingShow('loading empty', { enabled: true, tips: [] })
+    await quizToTeams('loading empty')
+    await finishMini('street')
+    if (!state.loading.active || state.loading.tip !== null) throw new Error('An empty list should show the screen with no tip')
+    assertSameTip('empty list')
+    passed('loading screens: feature off gives no screen, an empty list gives a screen without a tip')
+
+    // Settings.
+    await resetToLobby('loading settings')
+    const loadingSettings = await acknowledgeOnly(admin, 'admin:get-config')
+    for (const [what, loading] of [
+      ['61 tips', { enabled: true, tips: Array.from({ length: 61 }, (_x, index) => `Phrase ${index}`) }],
+      ['an empty tip', { enabled: true, tips: ['ok', ''] }],
+      ['a tip of 161 characters', { enabled: true, tips: ['x'.repeat(161)] }],
+      ['a tip that is not text', { enabled: true, tips: [12] }],
+      ['tips that are not a list', { enabled: true, tips: 'une phrase' }],
+      ['a flag that is text', { enabled: 'oui', tips: [] }],
+    ]) {
+      const bad = structuredClone(loadingSettings.config)
+      bad.loading = loading
+      const refused = await acknowledge(admin, 'admin:save-config', { config: bad, expectedRevision: loadingSettings.config.revision })
+      if (refused.ok || !refused.errors.some((error) => error.includes('loading'))) throw new Error(`The settings accepted ${what}`)
+    }
+    const goodLoading = structuredClone(loadingSettings.config)
+    goodLoading.loading = { enabled: true, tips: ['x'.repeat(160), 'Salut {joueur}'] }
+    const savedLoading = await acknowledge(admin, 'admin:save-config', { config: goodLoading, expectedRevision: loadingSettings.config.revision })
+    if (!savedLoading.ok) throw new Error(`A valid loading setting was refused: ${savedLoading.errors?.join(' ')}`)
+    await waitFor(() => state.settings.loading.tips.length === 2 && screenState.settings.loading.tips.length === 2 && playerStates.get(0).settings.loading.enabled === true, 'loading settings reached every view')
+    passed('loading screens: settings are validated and reach the host, the TV and the phones')
   }
 
   // ---- Not enough players: no moles, and the host console says why. ----

@@ -205,6 +205,20 @@ offBets.crowdBets = { enabled: false }
 assert(JSON.stringify(probe('load', offBets).crowdBets) === JSON.stringify({ enabled: false, stakePoints: 50 }), 'a saved off switch was not kept')
 console.log('✓ saved files without crowd bets settings load with the defaults')
 
+// (b9) Saved files without the loading settings get the defaults, field by field.
+const withoutLoading = structuredClone(defaultShowConfig)
+delete withoutLoading.loading
+const loadingLoaded = probe('load', withoutLoading).loading
+assert(loadingLoaded.enabled === true && loadingLoaded.tips.length === 26 && loadingLoaded.tips[0].startsWith('Appuyer plus fort'), 'loading was not defaulted')
+const halfLoading = structuredClone(defaultShowConfig)
+halfLoading.loading = { enabled: false }
+const halfLoadingLoaded = probe('load', halfLoading).loading
+assert(halfLoadingLoaded.enabled === false && halfLoadingLoaded.tips.length === 26, 'partial loading settings were not filled field by field')
+const emptyLoading = structuredClone(defaultShowConfig)
+emptyLoading.loading = { tips: [] }
+assert(probe('load', emptyLoading).loading.tips.length === 0, 'a saved empty tip list was replaced by the defaults')
+console.log('✓ saved files without loading settings load with the defaults')
+
 // (c) Backup restore still works, for version 2 and version 1 backups.
 const restored = probe('restore', structuredClone(defaultShowConfig), { LEGACY_CONFIG: JSON.stringify(version1Config()) })
 assert(restored.title === defaultShowConfig.event.title, 'restoring a version 2 backup did not bring back the saved version')

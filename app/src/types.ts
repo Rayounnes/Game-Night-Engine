@@ -560,6 +560,11 @@ export type CrowdBetsSettings = {
   stakePoints: number
 }
 
+export type LoadingSettings = {
+  enabled: boolean
+  tips: string[]
+}
+
 export type PublicShowSettings = {
   revision: number
   event: {
@@ -576,6 +581,7 @@ export type PublicShowSettings = {
   ending: EndingSettings
   moles: MolesSettings
   crowdBets: CrowdBetsSettings
+  loading: LoadingSettings
   beats: Record<
     'quiz' | 'emoji' | 'street' | 'price' | 'bar' | 'wanted' | 'focus' | 'heist' | 'safe' | 'dye' | 'alibi' | 'buyin' | 'switch' | 'fm',
     string
@@ -807,6 +813,9 @@ export type CrowdBetPlaceResult =
   | { ok: true; choice: CrowdBetChoice }
   | { ok: false; error: string }
 
+// The loading screen of a gap between two games. The tip is picked by the server when the gap starts.
+export type LoadingState = { active: boolean; tip: string | null }
+
 export type TestSegmentId = SegmentId | 'finale'
 
 export type RoomState = {
@@ -836,6 +845,7 @@ export type RoomState = {
   moles: MolesState
   step: StepState | null
   crowdBet: CrowdBetState
+  loading: LoadingState
   blackout: BlackoutHit | null
   ledger: LedgerState
   sound: LiveSoundState

@@ -5972,3 +5972,17 @@ body {
 .crowd-bet-column ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin: 0; padding: 0; list-style: none; }
 .crowd-bet-column li { display: flex; align-items: center; gap: 8px; font-size: clamp(1.25rem, 1.5vw, 1.7rem); font-weight: 800; }
 .crowd-bet-money { margin: 0; color: #f1b95d; font-size: clamp(1.25rem, 1.6vw, 1.8rem); font-weight: 900; }
+
+/* Loading screen between two games: the tip is the hero. */
+.loading-screen { display: grid; align-content: center; justify-items: center; gap: clamp(20px, 3.6vh, 44px); text-align: center; }
+.loading-next { display: grid; justify-items: center; gap: 4px; }
+.loading-next h2 { margin: 0; font-size: clamp(1.8rem, 2.6vw, 3rem); }
+.loading-next .beat-line { margin: 0; }
+.loading-dark { margin: 4px 0 0; color: rgba(255, 255, 255, .78); font-size: clamp(1.25rem, 1.5vw, 1.7rem); font-weight: 800; }
+.loading-tip { max-width: min(1500px, 92%); margin: 0; font-size: clamp(2.2rem, 3.8vw, 4.4rem); font-weight: 900; line-height: 1.15; text-wrap: balance; }
+.loading-bar { position: relative; width: min(900px, 70%); height: 6px; overflow: hidden; border-radius: 3px; background: rgba(255, 255, 255, .14); }
+.loading-bar i { position: absolute; inset: 0 auto 0 0; width: 30%; border-radius: 3px; background: #f1b95d; animation: loading-slide 2.4s ease-in-out infinite; }
+@keyframes loading-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .loading-bar i { animation: none; width: 100%; opacity: .5; } }
+.admin-wide-field { grid-column: 1 / -1; }
+.admin-wide-field textarea { width: 100%; border: 1px solid rgba(255,255,255,.15); border-radius: 12px; padding: 12px; resize: vertical; color: #fff; background: rgba(255,255,255,.06); font: inherit; }

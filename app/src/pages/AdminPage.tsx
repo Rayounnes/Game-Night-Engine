@@ -1028,6 +1028,25 @@ export function AdminPage() {
             )}
           </>
         )}
+        {config.loading && (
+          <>
+            <div className="admin-section-heading admin-subheading">
+              <div><h2>Écrans de chargement</h2></div>
+              <p>Entre deux jeux, la télé affiche une phrase au hasard. {'{joueur}'} devient le pseudo d’un joueur connecté qui a un crew.</p>
+            </div>
+            <div className="admin-fields-grid">
+              <label className="admin-switch-field"><span>Écrans de chargement</span><input checked={Boolean(config.loading.enabled)} onChange={(event) => updateConfig((draft) => setAtPath(draft, ['loading', 'enabled'], event.target.checked))} type="checkbox" /></label>
+              <label className="admin-wide-field"><span>Phrases (une par ligne, 60 au plus, 160 caractères chacune)</span>
+                <textarea
+                  defaultValue={config.loading.tips.join('\n')}
+                  key={config.revision}
+                  onChange={(event) => updateConfig((draft) => setAtPath(draft, ['loading', 'tips'], event.target.value.split('\n').map((line: string) => line.trim()).filter((line: string) => line.length > 0)))}
+                  rows={12}
+                />
+              </label>
+            </div>
+          </>
+        )}
         {config.crowdBets && (
           <>
             <div className="admin-section-heading admin-subheading">

@@ -17,6 +17,7 @@ import { emojiGangTopics } from './emojiGangTopics.ts'
 import { alibiScenarios } from './alibiScenarios.ts'
 import { dyePackThemes } from './dyePackThemes.ts'
 import { focusRounds } from './focusRounds.ts'
+import { defaultLoadingTips } from './loadingTips.ts'
 import { mostWantedRounds } from './mostWantedRounds.ts'
 import { quizQuestions } from './quizQuestions.ts'
 import { safeCrackerRounds } from './safeCrackerRounds.ts'
@@ -81,6 +82,12 @@ export type EndingConfig = {
   darkLedger: boolean
   darkFrom: SegmentId
   nightInNumbers: boolean
+}
+
+export type LoadingConfig = {
+  enabled: boolean
+  // One is shown per gap between two games. {joueur} becomes the nickname of a connected player with a crew.
+  tips: string[]
 }
 
 export type CrowdBetsConfig = {
@@ -153,6 +160,8 @@ export type ShowConfig = {
   moles: MolesConfig
   // The six who watch a duel may bet on it.
   crowdBets: CrowdBetsConfig
+  // The loading screen between two games.
+  loading: LoadingConfig
   // TV sound. enabled/volume are the starting values of the live mute and volume.
   sound: SoundConfig
   sequence: SegmentId[]
@@ -309,7 +318,7 @@ export type ShowConfig = {
   }
 }
 
-export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' | 'sound' | 'labels' | 'ending' | 'moles' | 'crowdBets' | 'sequence' | 'revision'> & {
+export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' | 'sound' | 'labels' | 'ending' | 'moles' | 'crowdBets' | 'loading' | 'sequence' | 'revision'> & {
   gameNames: {
     quiz: string
     emoji: string
@@ -393,6 +402,10 @@ export const defaultShowConfig: ShowConfig = {
   crowdBets: {
     enabled: true,
     stakePoints: 50,
+  },
+  loading: {
+    enabled: true,
+    tips: [...defaultLoadingTips],
   },
   sound: {
     enabled: true,
@@ -580,6 +593,7 @@ export function getPublicShowSettings(): PublicShowSettings {
     ending: structuredClone(currentConfig.ending),
     moles: structuredClone(currentConfig.moles),
     crowdBets: structuredClone(currentConfig.crowdBets),
+    loading: structuredClone(currentConfig.loading),
     sequence: [...currentConfig.sequence],
     gameNames: {
       quiz: currentConfig.games.quiz.name,
@@ -911,6 +925,18 @@ export function validateShowConfig(value: unknown): string[] {
       if (darkIndex >= 0 && buyInIndex >= 0 && buyInIndex >= darkIndex) {
         errors.push('The Buy-In ne peut pas être joué quand les comptes sont déjà scellés : sa mise dépend du total du crew.')
       }
+    }
+  }
+
+  const loading = isRecord(value.loading) ? value.loading : null
+  if (!loading) {
+    errors.push('loading est obligatoire.')
+  } else {
+    if (typeof loading.enabled !== 'boolean') errors.push('loading.enabled doit être vrai ou faux.')
+    if (!Array.isArray(loading.tips) || loading.tips.length > 60) {
+      errors.push('loading.tips doit être une liste de 0 à 60 phrases.')
+    } else if (loading.tips.some((tip) => typeof tip !== 'string' || tip.length < 1 || tip.length > 160)) {
+      errors.push('loading.tips : chaque phrase doit contenir entre 1 et 160 caractères.')
     }
   }
 
@@ -1335,6 +1361,11 @@ function migrateShowConfig(value: unknown): unknown {
     missionPoints: typeof savedMoles.missionPoints === 'number' ? savedMoles.missionPoints : moleDefaults.missionPoints,
     missionGoal: typeof savedMoles.missionGoal === 'number' ? savedMoles.missionGoal : moleDefaults.missionGoal,
     accusationBefore,
+  }
+  const savedLoading = isRecord(migrated.loading) ? migrated.loading : {}
+  migrated.loading = {
+    enabled: typeof savedLoading.enabled === 'boolean' ? savedLoading.enabled : defaultShowConfig.loading.enabled,
+    tips: Array.isArray(savedLoading.tips) ? savedLoading.tips : [...defaultShowConfig.loading.tips],
   }
   const savedBets = isRecord(migrated.crowdBets) ? migrated.crowdBets : {}
   const betDefaults = defaultShowConfig.crowdBets
