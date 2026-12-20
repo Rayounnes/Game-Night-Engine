@@ -21,6 +21,8 @@ export function HostPage() {
   const alibi = state.alibi
   const buyIn = state.buyIn
   const viceFm = state.viceFm
+  // Mini events skip their scoreboard: the last reveal goes straight to the next game.
+  const mini = new Set<string>(state.settings.miniSegments.map((segment) => segment.startsWith('emoji-') ? 'emoji' : segment))
   const remainingMs = useCountdown(
     quiz.startedAt,
     quiz.durationMs,
@@ -460,8 +462,8 @@ export function HostPage() {
                   <button className="secondary-button host-main-action" onClick={() => socket.emit('host:emoji-reveal')} type="button">Révéler la réponse</button>
                 </>
               ) : finalEmojiClue ? (
-                <button className="primary-button host-main-action" onClick={() => socket.emit('host:emoji-scoreboard')} type="button">
-                  Afficher les scores
+                <button className="primary-button host-main-action" onClick={() => socket.emit(mini.has('emoji') ? 'host:emoji-finish' : 'host:emoji-scoreboard')} type="button">
+                  {mini.has('emoji') ? `Continuer vers ${emojiGang.nextGame}` : 'Afficher les scores'}
                 </button>
               ) : (
                 <button className="primary-button host-main-action" onClick={() => socket.emit('host:emoji-next')} type="button">
@@ -528,8 +530,8 @@ export function HostPage() {
                   Révéler maintenant
                 </button>
               ) : finalStreetRound ? (
-                <button className="primary-button host-main-action" onClick={() => socket.emit('host:street-scoreboard')} type="button">
-                  Afficher les scores
+                <button className="primary-button host-main-action" onClick={() => socket.emit(mini.has('street') ? 'host:street-finish' : 'host:street-scoreboard')} type="button">
+                  {mini.has('street') ? `Continuer vers ${streetScramble.nextGame}` : 'Afficher les scores'}
                 </button>
               ) : (
                 <button className="primary-button host-main-action" onClick={() => socket.emit('host:street-next')} type="button">
@@ -596,8 +598,8 @@ export function HostPage() {
                   Révéler le prix
                 </button>
               ) : finalPriceRound ? (
-                <button className="primary-button host-main-action" onClick={() => socket.emit('host:price-scoreboard')} type="button">
-                  Afficher les scores
+                <button className="primary-button host-main-action" onClick={() => socket.emit(mini.has('price') ? 'host:price-finish' : 'host:price-scoreboard')} type="button">
+                  {mini.has('price') ? `Continuer vers ${vicePrice.nextGame}` : 'Afficher les scores'}
                 </button>
               ) : (
                 <button className="primary-button host-main-action" onClick={() => socket.emit('host:price-next')} type="button">
@@ -656,7 +658,7 @@ export function HostPage() {
               {barOuPasBar.status === 'round' ? (
                 <button className="danger-button host-main-action" onClick={() => socket.emit('host:bar-reveal')} type="button">Révéler le verdict</button>
               ) : finalBarRound ? (
-                <button className="primary-button host-main-action" onClick={() => socket.emit('host:bar-scoreboard')} type="button">Afficher les scores</button>
+                <button className="primary-button host-main-action" onClick={() => socket.emit(mini.has('bar') ? 'host:bar-finish' : 'host:bar-scoreboard')} type="button">{mini.has('bar') ? `Continuer vers ${barOuPasBar.nextGame}` : 'Afficher les scores'}</button>
               ) : (
                 <button className="primary-button host-main-action" onClick={() => socket.emit('host:bar-next')} type="button">Punchline suivante</button>
               )}
@@ -720,8 +722,8 @@ export function HostPage() {
                   Révéler la personne
                 </button>
               ) : finalWantedRound ? (
-                <button className="primary-button host-main-action" onClick={() => socket.emit('host:wanted-scoreboard')} type="button">
-                  Afficher les scores
+                <button className="primary-button host-main-action" onClick={() => socket.emit(mini.has('wanted') ? 'host:wanted-finish' : 'host:wanted-scoreboard')} type="button">
+                  {mini.has('wanted') ? `Continuer vers ${mostWanted.nextGame}` : 'Afficher les scores'}
                 </button>
               ) : (
                 <button className="primary-button host-main-action" onClick={() => socket.emit('host:wanted-next')} type="button">
@@ -792,7 +794,7 @@ export function HostPage() {
                 <button className="danger-button host-main-action" onClick={() => socket.emit('host:focus-reveal')} type="button">Révéler l’image</button>
               )}
               {focus.status === 'reveal' && (finalFocusRound ? (
-                <button className="primary-button host-main-action" onClick={() => socket.emit('host:focus-scoreboard')} type="button">Afficher les scores</button>
+                <button className="primary-button host-main-action" onClick={() => socket.emit(mini.has('focus') ? 'host:focus-finish' : 'host:focus-scoreboard')} type="button">{mini.has('focus') ? `Continuer vers ${focus.nextGame}` : 'Afficher les scores'}</button>
               ) : (
                 <button className="primary-button host-main-action" onClick={() => socket.emit('host:focus-next')} type="button">Image suivante</button>
               ))}
@@ -994,7 +996,7 @@ export function HostPage() {
                   {state.settings.teams.cyan.name} : {safeCracker.crews.cyan.open ? `+${safeCracker.crews.cyan.points}` : 'échec'}
                 </strong>
               </div>
-              <button className="primary-button host-main-action" onClick={() => socket.emit('host:safe-next')} type="button">{finalSafeRound ? 'Afficher les scores' : 'Coffre suivant'}</button>
+              <button className="primary-button host-main-action" onClick={() => socket.emit(finalSafeRound && mini.has('safe') ? 'host:safe-finish' : 'host:safe-next')} type="button">{finalSafeRound ? (mini.has('safe') ? `Continuer vers ${safeCracker.nextGame}` : 'Afficher les scores') : 'Coffre suivant'}</button>
             </>
           )}
 
@@ -1053,7 +1055,7 @@ export function HostPage() {
                 <span>BOOM</span>
                 <strong>Équipe {dyePack.boomTeam ? state.settings.teams[dyePack.boomTeam].name : ''} perd {dyePack.penalty}</strong>
               </div>
-              <button className="primary-button host-main-action" onClick={() => socket.emit('host:dye-next')} type="button">{finalDyeRound ? 'Afficher les scores' : 'Sac suivant'}</button>
+              <button className="primary-button host-main-action" onClick={() => socket.emit(finalDyeRound && mini.has('dye') ? 'host:dye-finish' : 'host:dye-next')} type="button">{finalDyeRound ? (mini.has('dye') ? `Continuer vers ${dyePack.nextGame}` : 'Afficher les scores') : 'Sac suivant'}</button>
             </>
           )}
 
@@ -1271,8 +1273,8 @@ export function HostPage() {
                   Révéler la chanson
                 </button>
               ) : finalFmRound ? (
-                <button className="primary-button host-main-action" onClick={() => socket.emit('host:fm-scoreboard')} type="button">
-                  Afficher les scores finaux
+                <button className="primary-button host-main-action" onClick={() => socket.emit(mini.has('fm') ? 'host:fm-finish' : 'host:fm-scoreboard')} type="button">
+                  {mini.has('fm') ? `Continuer vers ${viceFm.nextGame}` : 'Afficher les scores'}
                 </button>
               ) : (
                 <button className="primary-button host-main-action" onClick={() => socket.emit('host:fm-next')} type="button">

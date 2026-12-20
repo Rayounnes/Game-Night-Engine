@@ -10,6 +10,8 @@ const summary = () => ({
   schemaVersion: config.schemaVersion,
   sequence: config.sequence,
   games: ['safe', 'dye', 'alibi', 'buyin'].filter((key) => config.games[key]),
+  mini: Object.fromEntries(['emoji', 'street', 'price', 'bar', 'wanted', 'focus', 'safe', 'dye', 'fm']
+    .map((key) => [key, [config.games[key].mini, config.games[key].miniRounds]])),
 })
 
 if (mode === 'load') {

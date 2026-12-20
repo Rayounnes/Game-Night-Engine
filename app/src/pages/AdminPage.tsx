@@ -23,7 +23,8 @@ const segmentLabels: Record<string, string> = {
   fm: 'Vice FM',
 }
 
-type RuleField = {
+type NumberRuleField = {
+  kind?: 'number'
   label: string
   path: string[]
   unit: string
@@ -31,35 +32,46 @@ type RuleField = {
   max: number
   factor?: number
 }
+type SwitchRuleField = {
+  kind: 'switch'
+  label: string
+  path: string[]
+}
+type RuleField = NumberRuleField | SwitchRuleField
 
-const seconds = (label: string, path: string[], min: number, max: number): RuleField => (
+const seconds = (label: string, path: string[], min: number, max: number): NumberRuleField => (
   { label, path, unit: 'sec', min, max, factor: 1000 }
 )
-const points = (label: string, path: string[], max = 10000): RuleField => (
+const points = (label: string, path: string[], max = 10000): NumberRuleField => (
   { label, path, unit: 'pts', min: 0, max }
 )
-const count = (label: string, path: string[], min: number, max: number, unit = ''): RuleField => (
+const count = (label: string, path: string[], min: number, max: number, unit = ''): NumberRuleField => (
   { label, path, unit, min, max }
 )
+const toggle = (label: string, path: string[]): SwitchRuleField => ({ kind: 'switch', label, path })
+// Games that can play as a short mini event between two bigger games.
+const miniFields: RuleField[] = [toggle('Mini-événement', ['mini']), count('Manches en mini', ['miniRounds'], 1, 20)]
+const miniGameKeys = ['emoji', 'street', 'price', 'bar', 'wanted', 'focus', 'safe', 'dye', 'fm']
+const gameKeyForSegment = (segment: string) => segment.startsWith('emoji-') ? 'emoji' : segment
 const answerTime = seconds('Temps de réponse', ['durationMs'], 3, 300)
 const transitionTime = seconds('Transition', ['transitionMs'], 0, 15)
 const baseScoring = [points('Points de base', ['scoring', 'base']), points('Bonus de vitesse', ['scoring', 'speedBonus'])]
 
 const ruleCards: Array<{ key: string; fields: RuleField[] }> = [
   { key: 'quiz', fields: [answerTime, ...baseScoring] },
-  { key: 'emoji', fields: [answerTime, transitionTime, points('Bonne réponse', ['scoring', 'award']), points('Mauvaise réponse', ['scoring', 'deduct'])] },
-  { key: 'street', fields: [answerTime, transitionTime, ...baseScoring] },
-  { key: 'price', fields: [answerTime, transitionTime, points('Prix exact', ['scoring', 'exact']), points('Meilleur prix', ['scoring', 'first']), points('Deuxième prix', ['scoring', 'second'])] },
-  { key: 'bar', fields: [answerTime, transitionTime, ...baseScoring] },
-  { key: 'wanted', fields: [answerTime, transitionTime, ...baseScoring] },
-  { key: 'focus', fields: [answerTime, transitionTime, ...baseScoring, count('Flou maximum', ['maxBlurPx'], 5, 100, 'px')] },
+  { key: 'emoji', fields: [answerTime, transitionTime, points('Bonne réponse', ['scoring', 'award']), points('Mauvaise réponse', ['scoring', 'deduct']), ...miniFields] },
+  { key: 'street', fields: [answerTime, transitionTime, ...baseScoring, ...miniFields] },
+  { key: 'price', fields: [answerTime, transitionTime, points('Prix exact', ['scoring', 'exact']), points('Meilleur prix', ['scoring', 'first']), points('Deuxième prix', ['scoring', 'second']), ...miniFields] },
+  { key: 'bar', fields: [answerTime, transitionTime, ...baseScoring, ...miniFields] },
+  { key: 'wanted', fields: [answerTime, transitionTime, ...baseScoring, ...miniFields] },
+  { key: 'focus', fields: [answerTime, transitionTime, ...baseScoring, count('Flou maximum', ['maxBlurPx'], 5, 100, 'px'), ...miniFields] },
   { key: 'buyin', fields: [seconds('Temps pour miser', ['durationMs'], 5, 120), count('Pas de la mise', ['step'], 1, 10000, 'pts'), points('Mise maximale', ['maxBet'], 100000)] },
   { key: 'heist', fields: [answerTime, transitionTime, points('Points par mot', ['pointsPerWord']), count('Manches', ['turns'], 2, 20), count('Mots par manche', ['wordsPerTurn'], 1, 50)] },
-  { key: 'safe', fields: [seconds('Temps par coffre', ['durationMs'], 10, 300), transitionTime, seconds('Blocage après un faux code', ['lockoutMs'], 0, 60), points('Première équipe', ['scoring', 'first']), points('Deuxième équipe', ['scoring', 'second'])] },
-  { key: 'dye', fields: [seconds('Explosion au plus tôt', ['minDurationMs'], 5, 120), seconds('Explosion au plus tard', ['maxDurationMs'], 5, 180), transitionTime, points('Pénalité de l’équipe', ['penalty'])] },
+  { key: 'safe', fields: [seconds('Temps par coffre', ['durationMs'], 10, 300), transitionTime, seconds('Blocage après un faux code', ['lockoutMs'], 0, 60), points('Première équipe', ['scoring', 'first']), points('Deuxième équipe', ['scoring', 'second']), ...miniFields] },
+  { key: 'dye', fields: [seconds('Explosion au plus tôt', ['minDurationMs'], 5, 120), seconds('Explosion au plus tard', ['maxDurationMs'], 5, 180), transitionTime, points('Pénalité de l’équipe', ['penalty']), ...miniFields] },
   { key: 'alibi', fields: [seconds('Préparation', ['prepDurationMs'], 5, 180), seconds('Temps pour répondre', ['answerDurationMs'], 5, 120), transitionTime, count('Tours', ['turns'], 1, 8), count('Questions par tour', ['questionsPerTurn'], 1, 6), points('Points par version qui colle', ['matchPoints'])] },
   { key: 'switch', fields: [seconds('Temps de bluff', ['bluffDurationMs'], 5, 120), transitionTime, points('Points par sac gagné', ['points'])] },
-  { key: 'fm', fields: [answerTime, transitionTime, ...baseScoring] },
+  { key: 'fm', fields: [answerTime, transitionTime, ...baseScoring, ...miniFields] },
 ]
 
 const emojiTopicIds = ['films', 'places', 'people', 'songs'] as const
@@ -197,8 +209,7 @@ export function AdminPage() {
     updateConfig((draft) => {
       const target = index + offset
       if (target < 0 || target >= draft.sequence.length) return
-      if (draft.sequence[index] === 'quiz' || draft.sequence[index] === 'fm') return
-      if (draft.sequence[target] === 'quiz' || draft.sequence[target] === 'fm') return
+      if (draft.sequence[index] === 'quiz' || draft.sequence[target] === 'quiz') return
       const [segment] = draft.sequence.splice(index, 1)
       draft.sequence.splice(target, 0, segment)
     })
@@ -207,7 +218,7 @@ export function AdminPage() {
   function removeSegment(index: number) {
     updateConfig((draft) => {
       const segment = draft.sequence[index]
-      if (segment === 'quiz' || segment === 'fm') return
+      if (segment === 'quiz') return
       draft.sequence.splice(index, 1)
     })
   }
@@ -215,7 +226,8 @@ export function AdminPage() {
   function addSegment(segment: string) {
     updateConfig((draft) => {
       if (draft.sequence.includes(segment)) return
-      draft.sequence.splice(draft.sequence.length - 1, 0, segment)
+      // The Buy-In needs a game after it, so it never goes last.
+      draft.sequence.splice(segment === 'buyin' ? Math.max(1, draft.sequence.length - 1) : draft.sequence.length, 0, segment)
     })
   }
 
@@ -932,17 +944,20 @@ export function AdminPage() {
       <section className="admin-section" hidden={activeSection !== 'order'}>
         <div className="admin-section-heading">
           <div><span>02</span><h2>Ordre de la soirée</h2></div>
-          <p>{config.games.quiz.name} reste premier. {config.games.fm.name} reste dernier.</p>
+          <p>{config.games.quiz.name} reste premier. Le verdict final clôt la soirée. {config.games.buyin.name} ne peut pas être le dernier jeu.</p>
         </div>
         <div className="admin-sequence">
           {config.sequence.map((segment: string, index: number) => (
             <div className="admin-segment" key={segment}>
               <b>{index + 1}</b>
-              <strong>{segmentDisplayName(config, segment)}</strong>
+              <strong>
+                {segmentDisplayName(config, segment)}
+                {miniGameKeys.includes(gameKeyForSegment(segment)) && config.games[gameKeyForSegment(segment)]?.mini && <small className="admin-mini-tag">MINI</small>}
+              </strong>
               <div>
-                <button aria-label="Monter" disabled={index <= 1 || segment === 'quiz' || segment === 'fm'} onClick={() => moveSegment(index, -1)} type="button"><ArrowUp /></button>
-                <button aria-label="Descendre" disabled={index >= config.sequence.length - 2 || segment === 'quiz' || segment === 'fm'} onClick={() => moveSegment(index, 1)} type="button"><ArrowDown /></button>
-                <button aria-label="Retirer" disabled={segment === 'quiz' || segment === 'fm'} onClick={() => removeSegment(index)} type="button"><X /></button>
+                <button aria-label="Monter" disabled={index <= 1 || segment === 'quiz'} onClick={() => moveSegment(index, -1)} type="button"><ArrowUp /></button>
+                <button aria-label="Descendre" disabled={index >= config.sequence.length - 1 || segment === 'quiz'} onClick={() => moveSegment(index, 1)} type="button"><ArrowDown /></button>
+                <button aria-label="Retirer" disabled={segment === 'quiz'} onClick={() => removeSegment(index)} type="button"><X /></button>
               </div>
             </div>
           ))}
@@ -971,9 +986,21 @@ export function AdminPage() {
                 <h3>{game.name}</h3>
                 <label className="admin-game-name"><span>Nom du jeu</span><input maxLength={40} value={game.name} onChange={(event) => updateText(['games', card.key, 'name'], event.target.value)} /></label>
                 {card.fields.map((field) => {
-                  const factor = field.factor ?? 1
                   const fieldPath = field.path.join('.')
                   const value = field.path.reduce<any>((node, key) => node?.[key], game)
+                  if (field.kind === 'switch') {
+                    return (
+                      <label className="admin-switch-field" key={fieldPath}>
+                        <span>{field.label}</span>
+                        <input
+                          checked={Boolean(value)}
+                          onChange={(event) => updateConfig((draft) => setAtPath(draft, ['games', card.key, ...field.path], event.target.checked))}
+                          type="checkbox"
+                        />
+                      </label>
+                    )
+                  }
+                  const factor = field.factor ?? 1
                   return (
                     <label key={fieldPath}>
                       <span>{field.label}</span>

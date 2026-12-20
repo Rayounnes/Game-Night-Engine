@@ -2077,6 +2077,9 @@
 .admin-segment { display: grid; grid-template-columns: 42px 1fr auto; align-items: center; gap: 12px; min-height: 58px; padding: 9px 12px; border-radius: 15px; background: rgba(255,255,255,.05); }
 .admin-segment > b { width: 34px; aspect-ratio: 1; display: grid; place-items: center; border-radius: 10px; color: var(--gold); background: rgba(255,179,71,.1); }
 .admin-segment > div { display: flex; gap: 6px; }
+.admin-mini-tag { margin-left: 10px; padding: 3px 8px; border-radius: 6px; color: #10131d; background: var(--gold, #ffb347); font-size: .62rem; font-weight: 1000; letter-spacing: .12em; vertical-align: middle; }
+.admin-rule-card label.admin-switch-field { grid-template-columns: 1fr auto; align-items: center; }
+.admin-switch-field input { width: 22px; height: 22px; accent-color: var(--gold, #ffb347); cursor: pointer; }
 .admin-segment button { width: 34px; aspect-ratio: 1; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.12); border-radius: 9px; color: #d8e0ee; background: rgba(255,255,255,.05); cursor: pointer; }
 .admin-segment button svg { width: 17px; }
 .admin-segment button:disabled { opacity: .25; cursor: not-allowed; }

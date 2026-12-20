@@ -101,6 +101,8 @@ export type ShowConfig = {
     }
     emoji: {
       name: string
+      mini: boolean
+      miniRounds: number
       durationMs: number
       transitionMs: number
       scoring: { award: number; deduct: number }
@@ -108,6 +110,8 @@ export type ShowConfig = {
     }
     street: {
       name: string
+      mini: boolean
+      miniRounds: number
       durationMs: number
       transitionMs: number
       scoring: { base: number; speedBonus: number }
@@ -115,6 +119,8 @@ export type ShowConfig = {
     }
     price: {
       name: string
+      mini: boolean
+      miniRounds: number
       durationMs: number
       transitionMs: number
       scoring: { exact: number; first: number; second: number }
@@ -122,6 +128,8 @@ export type ShowConfig = {
     }
     bar: {
       name: string
+      mini: boolean
+      miniRounds: number
       durationMs: number
       transitionMs: number
       scoring: { base: number; speedBonus: number }
@@ -129,6 +137,8 @@ export type ShowConfig = {
     }
     wanted: {
       name: string
+      mini: boolean
+      miniRounds: number
       durationMs: number
       transitionMs: number
       scoring: { base: number; speedBonus: number }
@@ -136,6 +146,8 @@ export type ShowConfig = {
     }
     focus: {
       name: string
+      mini: boolean
+      miniRounds: number
       durationMs: number
       transitionMs: number
       scoring: { base: number; speedBonus: number }
@@ -169,6 +181,8 @@ export type ShowConfig = {
     }
     dye: {
       name: string
+      mini: boolean
+      miniRounds: number
       minDurationMs: number
       maxDurationMs: number
       transitionMs: number
@@ -177,6 +191,8 @@ export type ShowConfig = {
     }
     safe: {
       name: string
+      mini: boolean
+      miniRounds: number
       durationMs: number
       transitionMs: number
       lockoutMs: number
@@ -191,6 +207,8 @@ export type ShowConfig = {
     }
     fm: {
       name: string
+      mini: boolean
+      miniRounds: number
       durationMs: number
       transitionMs: number
       scoring: { base: number; speedBonus: number }
@@ -217,6 +235,16 @@ export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' |
     fm: string
   }
   emojiTopicNames: Record<'films' | 'places' | 'people' | 'songs' | 'memes', string>
+  // Segments of the show order that currently play as mini events.
+  miniSegments: SegmentId[]
+}
+
+export const MINI_GAME_KEYS = ['emoji', 'street', 'price', 'bar', 'wanted', 'focus', 'safe', 'dye', 'fm'] as const
+export type MiniGameKey = (typeof MINI_GAME_KEYS)[number]
+
+export function miniGameKeyForSegment(segment: string): MiniGameKey | null {
+  if (segment.startsWith('emoji-')) return 'emoji'
+  return (MINI_GAME_KEYS as readonly string[]).includes(segment) ? segment as MiniGameKey : null
 }
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -253,6 +281,8 @@ export const defaultShowConfig: ShowConfig = {
     },
     emoji: {
       name: 'Emoji Gang',
+      mini: true,
+      miniRounds: 2,
       durationMs: 20_000,
       transitionMs: 4_000,
       scoring: { award: 50, deduct: 25 },
@@ -260,6 +290,8 @@ export const defaultShowConfig: ShowConfig = {
     },
     street: {
       name: 'Street Scramble',
+      mini: true,
+      miniRounds: 2,
       durationMs: 30_000,
       transitionMs: 4_000,
       scoring: { base: 50, speedBonus: 50 },
@@ -267,6 +299,8 @@ export const defaultShowConfig: ShowConfig = {
     },
     price: {
       name: 'Vice Price',
+      mini: false,
+      miniRounds: 2,
       durationMs: 30_000,
       transitionMs: 4_000,
       scoring: { exact: 250, first: 200, second: 100 },
@@ -274,6 +308,8 @@ export const defaultShowConfig: ShowConfig = {
     },
     bar: {
       name: 'Bar ou pas Bar',
+      mini: false,
+      miniRounds: 2,
       durationMs: 25_000,
       transitionMs: 4_000,
       scoring: { base: 50, speedBonus: 50 },
@@ -281,6 +317,8 @@ export const defaultShowConfig: ShowConfig = {
     },
     wanted: {
       name: 'Most Wanted',
+      mini: false,
+      miniRounds: 2,
       durationMs: 30_000,
       transitionMs: 4_000,
       scoring: { base: 50, speedBonus: 50 },
@@ -288,6 +326,8 @@ export const defaultShowConfig: ShowConfig = {
     },
     focus: {
       name: 'Vice Focus',
+      mini: true,
+      miniRounds: 2,
       durationMs: 20_000,
       transitionMs: 4_000,
       scoring: { base: 100, speedBonus: 200 },
@@ -321,6 +361,8 @@ export const defaultShowConfig: ShowConfig = {
     },
     dye: {
       name: 'Dye Pack',
+      mini: true,
+      miniRounds: 2,
       minDurationMs: 20_000,
       maxDurationMs: 45_000,
       transitionMs: 4_000,
@@ -329,6 +371,8 @@ export const defaultShowConfig: ShowConfig = {
     },
     safe: {
       name: 'Safe Cracker',
+      mini: false,
+      miniRounds: 2,
       durationMs: 90_000,
       transitionMs: 4_000,
       lockoutMs: 5_000,
@@ -343,6 +387,8 @@ export const defaultShowConfig: ShowConfig = {
     },
     fm: {
       name: 'Vice FM',
+      mini: false,
+      miniRounds: 2,
       durationMs: 60_000,
       transitionMs: 5_000,
       scoring: { base: 100, speedBonus: 50 },
@@ -386,6 +432,10 @@ export function getPublicShowSettings(): PublicShowSettings {
       switch: currentConfig.games.switch.name,
       fm: currentConfig.games.fm.name,
     },
+    miniSegments: currentConfig.sequence.filter((segment) => {
+      const key = miniGameKeyForSegment(segment)
+      return key !== null && currentConfig.games[key].mini
+    }),
     emojiTopicNames: {
       films: currentConfig.games.emoji.topics.films!.label,
       places: currentConfig.games.emoji.topics.places!.label,
@@ -794,6 +844,13 @@ export function validateShowConfig(value: unknown): string[] {
     }
   })
 
+  for (const key of MINI_GAME_KEYS) {
+    const game = isRecord(games[key]) ? games[key] : null
+    if (!game) continue
+    if (typeof game.mini !== 'boolean') errors.push(`games.${key}.mini doit être vrai ou faux.`)
+    validateInteger(game.miniRounds, `games.${key}.miniRounds`, 1, 20, errors)
+  }
+
   validateUniqueIds(quizQuestionsValue, 'games.quiz.questions', errors)
   validateUniqueIds(isRecord(games.street) ? games.street.rounds : null, 'games.street.rounds', errors)
   validateUniquePublicIds(isRecord(games.street) ? games.street.rounds : null, 'games.street.rounds', errors)
@@ -988,6 +1045,13 @@ function migrateShowConfig(value: unknown): unknown {
     }
   }
   if (!isRecord(migrated.games.safe)) migrated.games.safe = structuredClone(defaultShowConfig.games.safe)
+  // Field-level fill, whatever the schema version: older files have no mini settings.
+  for (const key of MINI_GAME_KEYS) {
+    const game = migrated.games[key]
+    if (!isRecord(game)) continue
+    if (typeof game.mini !== 'boolean') game.mini = defaultShowConfig.games[key].mini
+    if (!Number.isInteger(game.miniRounds)) game.miniRounds = defaultShowConfig.games[key].miniRounds
+  }
   if (!isRecord(migrated.games.dye)) migrated.games.dye = structuredClone(defaultShowConfig.games.dye)
   if (!isRecord(migrated.games.alibi)) migrated.games.alibi = structuredClone(defaultShowConfig.games.alibi)
   if (!isRecord(migrated.games.buyin)) migrated.games.buyin = structuredClone(defaultShowConfig.games.buyin)

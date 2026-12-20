@@ -534,6 +534,8 @@ export type PublicShowSettings = {
     switch: string
     fm: string
   }
+  // Segments of the show order that play as mini events (no intro, no scoreboard).
+  miniSegments: SegmentId[]
   emojiTopicNames: {
     films: string
     places: string

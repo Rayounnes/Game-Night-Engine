@@ -75,6 +75,28 @@ assert(kept.title === 'Soirée du propriétaire', 'version 2 file was replaced b
 assert(JSON.stringify(kept.sequence) === JSON.stringify(trimmed.sequence), `version 2 sequence changed on reload: ${kept.sequence.join(',')}`)
 console.log('✓ version 2 file keeps the segments the owner removed')
 
+// (b2) Saved files without the mini fields get them, field by field, whatever the schema version.
+const miniDefaults = { emoji: [true, 2], street: [true, 2], price: [false, 2], bar: [false, 2], wanted: [false, 2], focus: [true, 2], safe: [false, 2], dye: [true, 2], fm: [false, 2] }
+const withoutMini = structuredClone(defaultShowConfig)
+for (const key of Object.keys(miniDefaults)) {
+  delete withoutMini.games[key].mini
+  delete withoutMini.games[key].miniRounds
+}
+withoutMini.games.price.mini = true
+withoutMini.games.bar.miniRounds = 5
+const filled = probe('load', withoutMini)
+const expectedMini = { ...miniDefaults, price: [true, 2], bar: [false, 5] }
+assert(JSON.stringify(filled.mini) === JSON.stringify(expectedMini), `mini fields were not filled field by field: ${JSON.stringify(filled.mini)}`)
+const legacyWithoutMini = version1Config()
+for (const key of Object.keys(miniDefaults)) {
+  if (legacyWithoutMini.games[key]) {
+    delete legacyWithoutMini.games[key].mini
+    delete legacyWithoutMini.games[key].miniRounds
+  }
+}
+assert(JSON.stringify(probe('load', legacyWithoutMini).mini) === JSON.stringify(miniDefaults), 'a version 1 file did not get the mini defaults')
+console.log('✓ saved files without mini fields load with the defaults')
+
 // (c) Backup restore still works, for version 2 and version 1 backups.
 const restored = probe('restore', structuredClone(defaultShowConfig), { LEGACY_CONFIG: JSON.stringify(version1Config()) })
 assert(restored.title === defaultShowConfig.event.title, 'restoring a version 2 backup did not bring back the saved version')

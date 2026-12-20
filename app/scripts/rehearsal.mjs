@@ -127,6 +127,9 @@ try {
     throw new Error('Imported media serving failed')
   }
   const editedConfig = structuredClone(loadedConfig.config)
+  const miniGameKeys = ['emoji', 'street', 'price', 'bar', 'wanted', 'focus', 'safe', 'dye', 'fm']
+  // The full flows below are rehearsed as full games; minis are rehearsed at the end.
+  for (const key of miniGameKeys) editedConfig.games[key].mini = false
   editedConfig.teams.pink.name = 'TEST VICE'
   editedConfig.buzzer.points = 125
   editedConfig.games.quiz.name = 'BRAIN BATTLE'
@@ -288,11 +291,11 @@ try {
       state.emojiGang.totalClues === 2 &&
       state.emojiGang.awardPoints === 50 &&
       state.emojiGang.deductPoints === 25 &&
-      state.streetScramble.totalRounds === 10 &&
+      state.streetScramble.totalRounds === 2 &&
       state.vicePrice.totalRounds === 6 &&
       state.barOuPasBar.totalRounds === 12 &&
       state.mostWanted.totalRounds === 8 &&
-      state.focus.totalRounds === 8 &&
+      state.focus.totalRounds === 2 &&
       state.safeCracker.lockoutMs === 5_000 &&
       state.dyePack.penalty === 250 &&
       state.alibi.matchPoints === 150 &&
@@ -313,6 +316,19 @@ try {
     throw new Error('Imported media cleanup failed')
   }
   passed('admin save, media, history, order, and restore')
+
+  // Rehearse the full flows: every game plays as a full game, not as a mini event.
+  const fullRunConfig = structuredClone(restoredConfig.config)
+  for (const key of miniGameKeys) fullRunConfig.games[key].mini = false
+  const savedFullRun = await acknowledge(admin, 'admin:save-config', {
+    config: fullRunConfig,
+    expectedRevision: restoredConfig.config.revision,
+  })
+  if (!savedFullRun.ok) throw new Error(`Full-run config save failed: ${savedFullRun.errors.join(' ')}`)
+  await waitFor(
+    () => state.streetScramble.totalRounds === 10 && state.focus.totalRounds === 8 && state.settings.miniSegments.length === 0,
+    'full-run config applied',
+  )
 
   const players = []
   const playerIds = []
@@ -1318,6 +1334,90 @@ try {
   host.emit('host:finale-next')
   await waitFor(() => state.finale.status === 'winner' && state.finale.winnerTeam === 'pink', 'final winner after the payout')
   passed('Buy-In on the last game is paid before the finale winner is computed')
+
+  // Mini events: no intro, capped rounds, no scoreboard.
+  host.emit('host:quiz-reset')
+  await waitFor(() => state.showFlow.currentIndex === 0 && state.quiz.status === 'idle', 'reset for mini events')
+  const miniShow = await acknowledgeOnly(admin, 'admin:get-config')
+  const miniConfig = structuredClone(miniShow.config)
+  miniConfig.sequence = ['quiz', 'price', 'focus', 'emoji-films', 'dye', 'fm']
+  miniConfig.games.dye.mini = true
+  miniConfig.games.dye.miniRounds = 2
+  miniConfig.games.price.mini = true
+  miniConfig.games.price.miniRounds = 2
+  miniConfig.games.focus.mini = true
+  miniConfig.games.focus.miniRounds = 3
+  miniConfig.games.emoji.mini = true
+  miniConfig.games.emoji.miniRounds = 1
+  const savedMini = await acknowledge(admin, 'admin:save-config', {
+    config: miniConfig,
+    expectedRevision: miniShow.config.revision,
+  })
+  if (!savedMini.ok) throw new Error(`Mini show save failed: ${savedMini.errors.join(' ')}`)
+  await waitFor(
+    () => JSON.stringify(state.settings.miniSegments) === JSON.stringify(['price', 'focus', 'emoji-films', 'dye']) &&
+      state.vicePrice.totalRounds === 2 && state.focus.totalRounds === 3 && state.emojiGang.totalClues === 1,
+    'mini config applied',
+  )
+  host.emit('host:test-select-segment', 'price')
+  await waitFor(() => state.showFlow.currentSegment === 'price' && state.quiz.status === 'teams', 'mini show price')
+  host.emit('host:price-start')
+  await waitFor(() => state.vicePrice.status !== 'idle', 'mini price start')
+  if (state.vicePrice.status !== 'round' || state.vicePrice.roundIndex !== 0) throw new Error('A mini list game showed an intro')
+  for (let index = 0; index < 2; index += 1) {
+    await waitFor(() => state.vicePrice.status === 'round' && state.vicePrice.roundIndex === index, `mini price ${index + 1}`)
+    await Promise.all(players.map((socket) => acknowledge(socket, 'player:price-guess', '1')))
+    await waitFor(() => state.vicePrice.status === 'reveal', `mini price reveal ${index + 1}`)
+    if (index === 0) host.emit('host:price-next')
+  }
+  host.emit('host:price-next')
+  host.emit('host:price-scoreboard')
+  await sleep(150)
+  if (state.vicePrice.status !== 'reveal') throw new Error('A mini list game showed a scoreboard')
+  host.emit('host:price-finish')
+  await waitFor(() => state.vicePrice.completed && state.showFlow.currentSegment === 'focus', 'mini price finish')
+
+  host.emit('host:focus-start')
+  await waitFor(() => state.focus.status !== 'idle', 'mini focus start')
+  if (state.focus.status !== 'round') throw new Error('A mini buzzer game showed an intro')
+  for (let index = 0; index < 3; index += 1) {
+    await waitFor(() => state.focus.status === 'round' && state.focus.roundIndex === index, `mini focus ${index + 1}`)
+    host.emit('host:focus-reveal')
+    await waitFor(() => state.focus.status === 'reveal', `mini focus reveal ${index + 1}`)
+    if (index < 2) host.emit('host:focus-next')
+  }
+  host.emit('host:focus-next')
+  host.emit('host:focus-scoreboard')
+  await sleep(150)
+  if (state.focus.status !== 'reveal') throw new Error('A mini buzzer game showed a scoreboard')
+  host.emit('host:focus-finish')
+  await waitFor(() => state.focus.completed && state.showFlow.currentSegment === 'emoji-films', 'mini focus finish')
+
+  host.emit('host:emoji-start', 'films')
+  await waitFor(() => state.emojiGang.status !== 'idle', 'mini emoji start')
+  if (state.emojiGang.status !== 'clue' || state.emojiGang.totalClues !== 1) throw new Error('A mini Emoji Gang showed an intro or too many clues')
+  host.emit('host:emoji-reveal')
+  await waitFor(() => state.emojiGang.status === 'reveal', 'mini emoji reveal')
+  host.emit('host:emoji-finish')
+  await waitFor(() => state.showFlow.currentSegment === 'dye' && state.emojiGang.status === 'idle', 'mini emoji finish')
+
+  host.emit('host:dye-start')
+  await waitFor(() => state.dyePack.status !== 'idle', 'mini dye start')
+  if (state.dyePack.status !== 'ready' || state.dyePack.totalRounds !== 2) throw new Error('A mini Dye Pack showed an intro or too many bags')
+  for (let index = 0; index < 2; index += 1) {
+    await waitFor(() => state.dyePack.status === 'ready' && state.dyePack.roundIndex === index, `mini dye ${index + 1}`)
+    host.emit('host:dye-launch')
+    await waitFor(() => state.dyePack.status === 'live', `mini dye live ${index + 1}`)
+    host.emit('host:dye-explode')
+    await waitFor(() => state.dyePack.status === 'boom', `mini dye boom ${index + 1}`)
+    if (index === 0) host.emit('host:dye-next')
+  }
+  host.emit('host:dye-next')
+  await sleep(150)
+  if (state.dyePack.status !== 'boom') throw new Error('A mini Dye Pack showed a scoreboard')
+  host.emit('host:dye-finish')
+  await waitFor(() => state.dyePack.completed && state.showFlow.currentSegment === 'fm', 'mini dye finish')
+  passed('Mini events: no intro, capped rounds, no scoreboard')
 
   console.log('\nPASS: complete show rehearsal')
 } finally {

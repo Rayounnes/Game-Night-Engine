@@ -54,6 +54,7 @@ const emptyState: RoomState = {
       switch: 'The Switch',
       fm: 'Vice FM',
     },
+    miniSegments: [],
     emojiTopicNames: {
       films: 'Films',
       places: 'Lieux',

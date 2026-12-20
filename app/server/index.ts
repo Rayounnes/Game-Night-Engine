@@ -56,6 +56,7 @@ import {
   restoreShowConfigBackup,
   saveShowConfig,
   uploadLocalMedia,
+  type MiniGameKey,
   type SegmentId,
   type ShowConfig,
 } from './showConfig.ts'
@@ -73,12 +74,12 @@ let showConfig = getShowConfig()
 let roomCode = (process.env.ROOM_CODE ?? showConfig.event.roomCode).toUpperCase()
 const guestUrl = `http://${guestAddress}:${port}/play`
 let quizQuestions = showConfig.games.quiz.questions
-let emojiGangTopics = showConfig.games.emoji.topics
-let streetScrambleRounds = showConfig.games.street.rounds
-let vicePriceRounds = showConfig.games.price.rounds
-let barOuPasBarRounds = showConfig.games.bar.rounds
-let mostWantedRounds = showConfig.games.wanted.rounds
-let focusRounds = showConfig.games.focus.rounds
+let emojiGangTopics = capEmojiTopics(showConfig.games.emoji.topics)
+let streetScrambleRounds = capRounds('street', showConfig.games.street.rounds)
+let vicePriceRounds = capRounds('price', showConfig.games.price.rounds)
+let barOuPasBarRounds = capRounds('bar', showConfig.games.bar.rounds)
+let mostWantedRounds = capRounds('wanted', showConfig.games.wanted.rounds)
+let focusRounds = capRounds('focus', showConfig.games.focus.rounds)
 let theHeistWords = showConfig.games.heist.words
 let buyInDurationMs = showConfig.games.buyin.durationMs
 let buyInStep = showConfig.games.buyin.step
@@ -87,15 +88,15 @@ let alibiScenariosList = showConfig.games.alibi.scenarios
 let alibiTransitionMs = showConfig.games.alibi.transitionMs
 let alibiPrepMs = showConfig.games.alibi.prepDurationMs
 let alibiAnswerMs = showConfig.games.alibi.answerDurationMs
-let dyeThemes = showConfig.games.dye.themes
+let dyeThemes = capRounds('dye', showConfig.games.dye.themes)
 let dyeTransitionMs = showConfig.games.dye.transitionMs
-let safeRounds = showConfig.games.safe.rounds
+let safeRounds = capRounds('safe', showConfig.games.safe.rounds)
 let safeDurationMs = showConfig.games.safe.durationMs
 let safeTransitionMs = showConfig.games.safe.transitionMs
 let safeLockoutMs = showConfig.games.safe.lockoutMs
 let theSwitchBluffDurationMs = showConfig.games.switch.bluffDurationMs
 let theSwitchTransitionMs = showConfig.games.switch.transitionMs
-let viceFmRounds = showConfig.games.fm.rounds
+let viceFmRounds = capRounds('fm', showConfig.games.fm.rounds)
 let quizDurationMs = showConfig.games.quiz.durationMs
 const quizTransitionMs = 1_800
 let emojiGangDurationMs = showConfig.games.emoji.durationMs
@@ -1216,6 +1217,10 @@ function startEmojiGang(topicId: unknown) {
     revealedAnswer: null,
     results: [],
   }
+  if (isMini('emoji')) {
+    openEmojiGangClue(0)
+    return
+  }
   updateState()
   emojiGangTimer = setTimeout(() => openEmojiGangClue(0), emojiGangTransitionMs)
 }
@@ -1341,6 +1346,7 @@ function nextEmojiGangClue() {
 
 function showEmojiGangScoreboard() {
   if (
+    isMini('emoji') ||
     state.emojiGang.status !== 'reveal' ||
     state.emojiGang.clueIndex !== state.emojiGang.totalClues - 1
   ) return
@@ -1357,9 +1363,13 @@ function showEmojiGangScoreboard() {
 }
 
 function finishEmojiGang() {
-  if (state.emojiGang.status !== 'scoreboard') return
+  const miniEnd = isMini('emoji') &&
+    state.emojiGang.status === 'reveal' &&
+    state.emojiGang.clueIndex === state.emojiGang.totalClues - 1
+  if (state.emojiGang.status !== 'scoreboard' && !miniEnd) return
   const playedTopics = [...state.emojiGang.playedTopics]
   const completedTopic = state.emojiGang.topic
+  if (!playedTopics.includes(completedTopic)) playedTopics.push(completedTopic)
   state.emojiGang = createEmptyEmojiGangState(playedTopics, completedTopic)
   advanceShowFlow(`emoji-${completedTopic}` as SegmentId)
   state.showView = 'teams'
@@ -1398,6 +1408,26 @@ function normalizeAnswer(answer: string): string {
 
 function acceptedAnswerSet(answers: string[], ...canonicalAnswers: string[]): Set<string> {
   return new Set([...answers, ...canonicalAnswers].map(normalizeAnswer))
+}
+
+function isMini(key: MiniGameKey): boolean {
+  return showConfig.games[key].mini
+}
+
+// A mini event only plays its first N rounds, never more than the content it has.
+function capRounds<T>(key: MiniGameKey, items: T[]): T[] {
+  const game = showConfig.games[key]
+  return game.mini ? items.slice(0, Math.max(1, game.miniRounds)) : items
+}
+
+function capEmojiTopics(topics: ShowConfig['games']['emoji']['topics']): ShowConfig['games']['emoji']['topics'] {
+  if (!showConfig.games.emoji.mini) return topics
+  const capped = { ...topics }
+  for (const id of Object.keys(capped) as Array<keyof typeof capped>) {
+    const topic = capped[id]
+    if (topic) capped[id] = { ...topic, clues: capRounds('emoji', topic.clues) }
+  }
+  return capped
 }
 
 function canStartSegment(segmentId: SegmentId): boolean {
@@ -1541,6 +1571,10 @@ function startStreetScramble() {
     revealedAnswer: null,
     results: [],
   }
+  if (isMini('street')) {
+    openStreetScrambleRound(0)
+    return
+  }
   updateState()
   streetScrambleTimer = setTimeout(
     () => openStreetScrambleRound(0),
@@ -1657,6 +1691,7 @@ function nextStreetScrambleRound() {
 
 function showStreetScrambleScoreboard() {
   if (
+    isMini('street') ||
     state.streetScramble.status !== 'reveal' ||
     state.streetScramble.roundIndex !== state.streetScramble.totalRounds - 1
   ) return
@@ -1667,7 +1702,10 @@ function showStreetScrambleScoreboard() {
 }
 
 function finishStreetScramble() {
-  if (state.streetScramble.status !== 'scoreboard') return
+  const miniEnd = isMini('street') &&
+    state.streetScramble.status === 'reveal' &&
+    state.streetScramble.roundIndex === state.streetScramble.totalRounds - 1
+  if (state.streetScramble.status !== 'scoreboard' && !miniEnd) return
   advanceShowFlow('street')
   state.streetScramble = createEmptyStreetScrambleState(true)
   state.showView = 'teams'
@@ -1749,6 +1787,10 @@ function startVicePrice() {
     answerCount: 0,
     revealedPriceCents: null,
     results: [],
+  }
+  if (isMini('price')) {
+    openVicePriceRound(0)
+    return
   }
   updateState()
   vicePriceTimer = setTimeout(
@@ -1892,6 +1934,7 @@ function nextVicePriceRound() {
 
 function showVicePriceScoreboard() {
   if (
+    isMini('price') ||
     state.vicePrice.status !== 'reveal' ||
     state.vicePrice.roundIndex !== state.vicePrice.totalRounds - 1
   ) return
@@ -1902,7 +1945,10 @@ function showVicePriceScoreboard() {
 }
 
 function finishVicePrice() {
-  if (state.vicePrice.status !== 'scoreboard') return
+  const miniEnd = isMini('price') &&
+    state.vicePrice.status === 'reveal' &&
+    state.vicePrice.roundIndex === state.vicePrice.totalRounds - 1
+  if (state.vicePrice.status !== 'scoreboard' && !miniEnd) return
   advanceShowFlow('price')
   state.vicePrice = createEmptyVicePriceState(true)
   state.showView = 'teams'
@@ -2005,6 +2051,10 @@ function startBarOuPasBar() {
     runId: randomUUID(),
     startedAt: Date.now(),
     durationMs: barOuPasBarTransitionMs,
+  }
+  if (isMini('bar')) {
+    openBarOuPasBarRound(0)
+    return
   }
   updateState()
   barOuPasBarTimer = setTimeout(
@@ -2111,6 +2161,7 @@ function nextBarOuPasBarRound() {
 
 function showBarOuPasBarScoreboard() {
   if (
+    isMini('bar') ||
     state.barOuPasBar.status !== 'reveal' ||
     state.barOuPasBar.roundIndex !== state.barOuPasBar.totalRounds - 1
   ) return
@@ -2121,7 +2172,10 @@ function showBarOuPasBarScoreboard() {
 }
 
 function finishBarOuPasBar() {
-  if (state.barOuPasBar.status !== 'scoreboard') return
+  const miniEnd = isMini('bar') &&
+    state.barOuPasBar.status === 'reveal' &&
+    state.barOuPasBar.roundIndex === state.barOuPasBar.totalRounds - 1
+  if (state.barOuPasBar.status !== 'scoreboard' && !miniEnd) return
   advanceShowFlow('bar')
   state.barOuPasBar = createEmptyBarOuPasBarState(true)
   state.showView = 'teams'
@@ -2203,6 +2257,10 @@ function startMostWanted() {
     revealedAnswer: null,
     revealedImage: null,
     results: [],
+  }
+  if (isMini('wanted')) {
+    openMostWantedRound(0)
+    return
   }
   updateState()
   mostWantedTimer = setTimeout(
@@ -2322,6 +2380,7 @@ function nextMostWantedRound() {
 
 function showMostWantedScoreboard() {
   if (
+    isMini('wanted') ||
     state.mostWanted.status !== 'reveal' ||
     state.mostWanted.roundIndex !== state.mostWanted.totalRounds - 1
   ) return
@@ -2333,7 +2392,10 @@ function showMostWantedScoreboard() {
 }
 
 function finishMostWanted() {
-  if (state.mostWanted.status !== 'scoreboard') return
+  const miniEnd = isMini('wanted') &&
+    state.mostWanted.status === 'reveal' &&
+    state.mostWanted.roundIndex === state.mostWanted.totalRounds - 1
+  if (state.mostWanted.status !== 'scoreboard' && !miniEnd) return
   advanceShowFlow('wanted')
   state.mostWanted = createEmptyMostWantedState(true)
   state.showView = 'teams'
@@ -2414,6 +2476,10 @@ function startFocus() {
     startedAt: Date.now(),
     durationMs: focusTransitionMs,
     remainingMs: focusTransitionMs,
+  }
+  if (isMini('focus')) {
+    openFocusRound(0)
+    return
   }
   updateState()
   focusTimer = setTimeout(() => openFocusRound(0), focusTransitionMs)
@@ -2534,6 +2600,7 @@ function nextFocusRound() {
 
 function showFocusScoreboard() {
   if (
+    isMini('focus') ||
     state.focus.status !== 'reveal' ||
     state.focus.roundIndex !== state.focus.totalRounds - 1
   ) return
@@ -2544,7 +2611,10 @@ function showFocusScoreboard() {
 }
 
 function finishFocus() {
-  if (state.focus.status !== 'scoreboard') return
+  const miniEnd = isMini('focus') &&
+    state.focus.status === 'reveal' &&
+    state.focus.roundIndex === state.focus.totalRounds - 1
+  if (state.focus.status !== 'scoreboard' && !miniEnd) return
   advanceShowFlow('focus')
   state.focus = createEmptyFocusState(true)
   state.showView = 'teams'
@@ -3027,6 +3097,10 @@ function startSafeCracker() {
     startedAt: Date.now(),
     durationMs: safeTransitionMs,
   }
+  if (isMini('safe')) {
+    prepareSafeRound(0)
+    return
+  }
   updateState()
   safeTimer = setTimeout(() => prepareSafeRound(0), safeTransitionMs)
 }
@@ -3148,13 +3222,16 @@ function nextSafeRound() {
 }
 
 function showSafeScoreboard() {
-  if (state.safeCracker.status !== 'reveal') return
+  if (isMini('safe') || state.safeCracker.status !== 'reveal') return
   state.safeCracker.status = 'scoreboard'
   updateState()
 }
 
 function finishSafeCracker() {
-  if (state.safeCracker.status !== 'scoreboard') return
+  const miniEnd = isMini('safe') &&
+    state.safeCracker.status === 'reveal' &&
+    state.safeCracker.roundIndex === state.safeCracker.totalRounds - 1
+  if (state.safeCracker.status !== 'scoreboard' && !miniEnd) return
   advanceShowFlow('safe')
   clearSafeTimer()
   safeSecret = null
@@ -3225,6 +3302,10 @@ function startDyePack() {
     runId: randomUUID(),
     startedAt: Date.now(),
     durationMs: dyeTransitionMs,
+  }
+  if (isMini('dye')) {
+    prepareDyeRound(0)
+    return
   }
   updateState()
   dyeTimer = setTimeout(() => prepareDyeRound(0), dyeTransitionMs)
@@ -3301,6 +3382,7 @@ function nextDyeRound() {
   if (state.dyePack.status !== 'boom') return
   const next = state.dyePack.roundIndex + 1
   if (next >= state.dyePack.totalRounds) {
+    if (isMini('dye')) return
     state.dyePack.status = 'scoreboard'
     state.dyePack.holderId = null
     updateState()
@@ -3310,7 +3392,10 @@ function nextDyeRound() {
 }
 
 function finishDyePack() {
-  if (state.dyePack.status !== 'scoreboard') return
+  const miniEnd = isMini('dye') &&
+    state.dyePack.status === 'boom' &&
+    state.dyePack.roundIndex === state.dyePack.totalRounds - 1
+  if (state.dyePack.status !== 'scoreboard' && !miniEnd) return
   advanceShowFlow('dye')
   clearDyeTimer()
   state.dyePack = createEmptyDyePackState(true)
@@ -3819,6 +3904,10 @@ function startViceFm() {
     startedAt: Date.now(),
     durationMs: viceFmTransitionMs,
   }
+  if (isMini('fm')) {
+    openViceFmRound(0)
+    return
+  }
   updateState()
   viceFmTimer = setTimeout(() => openViceFmRound(0), viceFmTransitionMs)
 }
@@ -3942,6 +4031,7 @@ function nextViceFmRound() {
 
 function showViceFmScoreboard() {
   if (
+    isMini('fm') ||
     state.viceFm.status !== 'reveal' ||
     state.viceFm.roundIndex !== state.viceFm.totalRounds - 1
   ) return
@@ -3953,7 +4043,10 @@ function showViceFmScoreboard() {
 }
 
 function finishViceFm() {
-  if (state.viceFm.status !== 'scoreboard') return
+  const miniEnd = isMini('fm') &&
+    state.viceFm.status === 'reveal' &&
+    state.viceFm.roundIndex === state.viceFm.totalRounds - 1
+  if (state.viceFm.status !== 'scoreboard' && !miniEnd) return
   advanceShowFlow('fm')
   state.viceFm = createEmptyViceFmState(true)
   state.showView = 'teams'
@@ -4162,14 +4255,14 @@ function applyShowConfig(nextConfig: ShowConfig) {
   showConfig = nextConfig
   roomCode = (process.env.ROOM_CODE ?? showConfig.event.roomCode).toUpperCase()
   quizQuestions = showConfig.games.quiz.questions
-  emojiGangTopics = showConfig.games.emoji.topics
-  streetScrambleRounds = showConfig.games.street.rounds
-  vicePriceRounds = showConfig.games.price.rounds
-  barOuPasBarRounds = showConfig.games.bar.rounds
-  mostWantedRounds = showConfig.games.wanted.rounds
-  focusRounds = showConfig.games.focus.rounds
+  emojiGangTopics = capEmojiTopics(showConfig.games.emoji.topics)
+  streetScrambleRounds = capRounds('street', showConfig.games.street.rounds)
+  vicePriceRounds = capRounds('price', showConfig.games.price.rounds)
+  barOuPasBarRounds = capRounds('bar', showConfig.games.bar.rounds)
+  mostWantedRounds = capRounds('wanted', showConfig.games.wanted.rounds)
+  focusRounds = capRounds('focus', showConfig.games.focus.rounds)
   theHeistWords = showConfig.games.heist.words
-  viceFmRounds = showConfig.games.fm.rounds
+  viceFmRounds = capRounds('fm', showConfig.games.fm.rounds)
   quizDurationMs = showConfig.games.quiz.durationMs
   emojiGangDurationMs = showConfig.games.emoji.durationMs
   emojiGangTransitionMs = showConfig.games.emoji.transitionMs
@@ -4194,9 +4287,9 @@ function applyShowConfig(nextConfig: ShowConfig) {
   alibiTransitionMs = showConfig.games.alibi.transitionMs
   alibiPrepMs = showConfig.games.alibi.prepDurationMs
   alibiAnswerMs = showConfig.games.alibi.answerDurationMs
-  dyeThemes = showConfig.games.dye.themes
+  dyeThemes = capRounds('dye', showConfig.games.dye.themes)
   dyeTransitionMs = showConfig.games.dye.transitionMs
-  safeRounds = showConfig.games.safe.rounds
+  safeRounds = capRounds('safe', showConfig.games.safe.rounds)
   safeDurationMs = showConfig.games.safe.durationMs
   safeTransitionMs = showConfig.games.safe.transitionMs
   safeLockoutMs = showConfig.games.safe.lockoutMs
