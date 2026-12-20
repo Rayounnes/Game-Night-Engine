@@ -1473,8 +1473,13 @@ function FinaleBillScreen({ state }: { state: RoomState }) {
     ['accusation', 'Accusation'],
     ['mission', 'Mission'],
   ]
-  // Two moles can move the same amount in opposite ways. The reveals said so, so the line stays, at zero.
-  const contractsMoved = state.finale.moleReveals.some((reveal) => reveal.moved > 0)
+  // Two moles can move the same amount in opposite ways, and two crews can both be right or both
+  // be wrong, which cancels out. The reveals said so, so the line stays, at zero.
+  const announced = {
+    contracts: state.finale.moleReveals.some((reveal) => reveal.moved > 0),
+    accusation: state.finale.moleReveals.some((reveal) => reveal.verdict !== 'none'),
+    mission: state.finale.moleReveals.some((reveal) => reveal.mission?.done === true),
+  }
   return (
     <motion.section
       className="screen-content finale-bill-screen"
@@ -1487,7 +1492,7 @@ function FinaleBillScreen({ state }: { state: RoomState }) {
         {(['pink', 'cyan'] as const).map((team) => (
           <div className={`bill-crew bill-${team}`} key={team}>
             <h2>{crewWord(state, true)} {state.settings.teams[team].name}</h2>
-            {lines.filter(([key]) => bill[team][key] !== 0 || (key === 'contracts' && contractsMoved)).map(([key, label]) => (
+            {lines.filter(([key]) => bill[team][key] !== 0 || announced[key]).map(([key, label]) => (
               <p key={key}>{label} <b>{bill[team][key] === 0 ? '$0' : formatMoney(bill[team][key], { sign: true })}</b></p>
             ))}
             <p className="bill-net">Net <b>{bill[team].net === 0 ? '$0' : formatMoney(bill[team].net, { sign: true })}</b></p>
@@ -1741,7 +1746,8 @@ function FocusRoundScreen({ state }: { state: RoomState }) {
           <motion.div className="focus-buzz-overlay" initial={{ opacity: 0, scale: .85 }} animate={{ opacity: 1, scale: 1 }}>
             <BellRing aria-hidden="true" />
             <span>A BUZZÉ</span>
-            <strong>{buzzedPlayer?.nickname}</strong>
+            {/* The letter count sizes the name to the picture frame: a long first name was cut by it. */}
+            <strong style={{ '--name-chars': Math.max(6, [...(buzzedPlayer?.nickname ?? '')].length) } as CSSProperties}>{buzzedPlayer?.nickname}</strong>
           </motion.div>
         )}
       </div>
@@ -1760,7 +1766,7 @@ function FocusRoundScreen({ state }: { state: RoomState }) {
         <p className="focus-instruction">L’image devient plus nette. Buzze sur ton téléphone.</p>
       )}
 
-      <div className="focus-lock-count">{focus.lockedPlayerIds.length}/8 tentatives perdues</div>
+      <div className="focus-lock-count">{focus.lockedPlayerIds.length}/{state.players.length} tentatives perdues</div>
       <TeamScoresBar state={state} />
     </motion.section>
   )
@@ -1996,7 +2002,7 @@ function BarRoundScreen({ state }: { state: RoomState }) {
   if (!game.round) return null
 
   return (
-    <motion.section className="screen-content bar-round-screen" initial={{ opacity: 0, y: 50 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -40 }}>
+    <motion.section className={`screen-content bar-round-screen ${game.status === 'reveal' ? 'is-reveal' : ''}`} initial={{ opacity: 0, y: 50 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -40 }}>
       <div className="quiz-topline">
         <div>
           <p className="eyebrow">{headerName(state, 'bar')}</p>
@@ -2007,7 +2013,8 @@ function BarRoundScreen({ state }: { state: RoomState }) {
         </div>
       </div>
 
-      <blockquote className="bar-line">« {game.round.line} »</blockquote>
+      {/* A long punchline is set smaller, so the verdict under it stays on the TV. */}
+      <blockquote className={`bar-line ${game.round.line.length > 140 ? 'is-xlong' : game.round.line.length > 70 ? 'is-long' : ''}`}>« {game.round.line} »</blockquote>
 
       {game.status === 'reveal' ? (
         <div className={`bar-verdict verdict-${game.revealedVerdict}`}>
@@ -2015,13 +2022,15 @@ function BarRoundScreen({ state }: { state: RoomState }) {
           <span>VERDICT</span>
           <h1>{game.revealedVerdict === 'bar' ? 'BAR' : 'PAS BAR'}</h1>
           {game.revealedSource && <p>{game.revealedSource}</p>}
-          <div className="bar-vote-split">
-            <div><span>BAR</span><strong>{game.choiceCounts.bar}</strong></div>
-            <div><span>PAS BAR</span><strong>{game.choiceCounts.pasBar}</strong></div>
-          </div>
-          <div className="emoji-team-gains">
-            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>{formatMoneyDelta(viceGain)}</strong></div>
-            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>{formatMoneyDelta(cityGain)}</strong></div>
+          <div className="bar-payout">
+            <div className="bar-vote-split">
+              <div><span>BAR</span><strong>{game.choiceCounts.bar}</strong></div>
+              <div><span>PAS BAR</span><strong>{game.choiceCounts.pasBar}</strong></div>
+            </div>
+            <div className="emoji-team-gains">
+              <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>{formatMoneyDelta(viceGain)}</strong></div>
+              <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>{formatMoneyDelta(cityGain)}</strong></div>
+            </div>
           </div>
           <CorrectPlayers players={state.players} results={correctResults} />
         </div>
@@ -2243,7 +2252,7 @@ function VicePriceScreen({ state }: { state: RoomState }) {
 
   return (
     <motion.section
-      className="screen-content vice-price-screen"
+      className={`screen-content vice-price-screen ${price.status === 'reveal' ? 'is-reveal' : ''}`}
       initial={{ opacity: 0, x: 80 }}
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: -80 }}
@@ -2316,25 +2325,28 @@ function VicePriceScreen({ state }: { state: RoomState }) {
             </div>
           </div>
 
-          <div className="price-winners">
-            {scoringResults
-              .sort((left, right) => (left.rank ?? 99) - (right.rank ?? 99))
-              .map((result) => {
-                const player = state.players.find((candidate) => candidate.id === result.playerId)
-                return player ? (
-                  <div key={result.playerId}>
-                    <PlayerAvatar avatar={player.avatar} size="small" />
-                    <span>{result.rank === 1 ? 'MEILLEUR PRIX' : 'DEUXIÈME'}</span>
-                    <strong>{player.nickname}</strong>
-                    <em>{formatMoneyDelta(result.points)}</em>
-                  </div>
-                ) : null
-              })}
-          </div>
+          {/* Who scored and what each crew takes share one row: stacked, the reveal left the TV at 1080p. */}
+          <div className="price-payout">
+            <div className="price-winners">
+              {scoringResults
+                .sort((left, right) => (left.rank ?? 99) - (right.rank ?? 99))
+                .map((result) => {
+                  const player = state.players.find((candidate) => candidate.id === result.playerId)
+                  return player ? (
+                    <div key={result.playerId}>
+                      <PlayerAvatar avatar={player.avatar} size="small" />
+                      <span>{result.rank === 1 ? 'MEILLEUR PRIX' : 'DEUXIÈME'}</span>
+                      <strong>{player.nickname}</strong>
+                      <em>{formatMoneyDelta(result.points)}</em>
+                    </div>
+                  ) : null
+                })}
+            </div>
 
-          <div className="emoji-team-gains">
-            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>{formatMoneyDelta(viceGain)}</strong></div>
-            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>{formatMoneyDelta(cityGain)}</strong></div>
+            <div className="emoji-team-gains">
+              <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>{formatMoneyDelta(viceGain)}</strong></div>
+              <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>{formatMoneyDelta(cityGain)}</strong></div>
+            </div>
           </div>
         </div>
       ) : (
@@ -2721,6 +2733,8 @@ function LeaderboardScreen({ state }: { state: RoomState }) {
   const rankedPlayers = state.quiz.ranking
     .map((playerId) => state.players.find((player) => player.id === playerId))
     .filter((player): player is Player => Boolean(player))
+  // The same cut as the server makes when it forms the crews, so the colours are right with fewer than eight players.
+  const splitIndex = Math.ceil(rankedPlayers.length / 2)
 
   return (
     <motion.section
@@ -2732,12 +2746,12 @@ function LeaderboardScreen({ state }: { state: RoomState }) {
       <div className="leaderboard-heading">
         <p className="eyebrow">{state.settings.gameNames.quiz.toUpperCase()} TERMINÉ</p>
         <h1>Classement final</h1>
-        <p>Les quatre premiers affronteront les quatre derniers.</p>
+        <p>Le haut du classement affrontera le bas.</p>
       </div>
       <div className="ranking-grid">
         {rankedPlayers.map((player, index) => (
           <motion.article
-            className={`ranking-row ${index < 4 ? 'top-half' : 'bottom-half'}`}
+            className={`ranking-row ${index < splitIndex ? 'top-half' : 'bottom-half'}`}
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: index * 0.07 }}

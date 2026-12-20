@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import type { AvatarId } from '../types'
 import { PlayerAvatar } from './PlayerAvatar'
 
@@ -29,6 +30,9 @@ export function PlayerIdCard({
 }: PlayerIdCardProps) {
   const displayName = nickname.trim() || 'TON NOM'
   const licenseNumber = makeLicenseNumber(playerId || displayName)
+  // Ten letters fit the name line of the TV's cards at full size. There a longer first name is set smaller
+  // instead of being cut. Only the TV's styles read this value: a phone's card has the room.
+  const nameFit = Math.max(0.6, Math.min(1, 10 / [...displayName].length))
 
   return (
     <article className={`vice-id-card ${compact ? 'vice-id-card-compact' : ''} ${connected ? '' : 'is-offline'}`}>
@@ -61,7 +65,7 @@ export function PlayerIdCard({
           </div>
           <div className="vice-id-name">
             <dt>NAME</dt>
-            <dd>{displayName}</dd>
+            <dd style={{ '--name-fit': nameFit } as CSSProperties}>{displayName}</dd>
           </div>
           <div className="vice-id-city">
             <dt>CITY</dt>

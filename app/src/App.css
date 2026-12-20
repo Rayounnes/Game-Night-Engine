@@ -5693,14 +5693,19 @@ body {
 }
 .finale-numbers-screen h1 { margin: 0; font-size: clamp(2.6rem, 5vw, 5rem); }
 /* Sized for a TV across the room: the label is what gives each number its meaning. */
+/* Four to a row. A row that is not full sits in the middle (a short night has few tiles). */
 .night-tiles {
+  --tile-gap: clamp(12px, 1.05vw, 20px);
   width: min(1720px, 100%);
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: clamp(12px, 1.05vw, 20px);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--tile-gap);
   margin-top: 8px;
 }
 .night-tile {
+  flex: 0 0 calc((100% - 3 * var(--tile-gap)) / 4);
+  min-width: 0;
   display: grid;
   align-content: start;
   gap: clamp(2px, 0.35vw, 7px);
@@ -6015,3 +6020,142 @@ body {
 .raid-button { width: 100%; height: 100dvh; border: 0; color: #fff; font: inherit; font-size: 3.4rem; font-weight: 1000; letter-spacing: .06em; background: linear-gradient(180deg, #c8203a, #2a4ad0); }
 .raid-button:active { filter: brightness(1.25); }
 .raid-launcher .host-main-action { width: 100%; }
+
+/* ---- TV readability floor ----
+   A sentence, an instruction or a name that a player has to read on the TV is at least 20 px at 1080p.
+   The older screens were sized on a laptop. Short labels and the print on the ID cards are not touched here. */
+.screen-page .emoji-instruction,
+.screen-page .emoji-winners > p,
+.screen-page .focus-reveal-copy > p,
+.screen-page .street-reveal-block > p,
+.screen-page .heist-live-copy > p,
+.screen-page .fm-clue-block > p,
+.screen-page .focus-instruction,
+.screen-page .safe-crew-name,
+.screen-page .safe-crew-misses,
+.screen-page .bar-verdict > p,
+.screen-page .heist-setup-screen > p,
+.screen-page .heist-summary-screen > p:not(.eyebrow),
+.screen-page .fm-winner-screen > p:not(.eyebrow),
+.screen-page .city-transition-screen > p:not(.eyebrow),
+.screen-page .quiz-transition-screen > p:not(.eyebrow),
+.screen-page .score-vice > span,
+.screen-page .score-city > span,
+.screen-page .gain-vice > span,
+.screen-page .gain-city > span,
+.screen-page .team-player > span,
+.screen-page .option-votes { font-size: max(1.05vw, 20px); }
+/* Two reveal screens left the TV at 1080p and the money bar was cut at the bottom: Vice Focus before this
+   block (the answer is taller than the instruction it replaces), Bar ou pas Bar with it. */
+.screen-page .focus-image-frame { transition: height .3s ease; }
+.screen-page .focus-image-frame.is-revealed { height: min(44vh, 480px); }
+.screen-page .bar-verdict > svg { width: 46px; height: 46px; }
+.screen-page .bar-verdict h1 { font-size: clamp(3.4rem, 6.4vw, 6.4rem); }
+
+/* The same floor for what shows only once players have answered: names, amounts and roles. */
+.screen-page .ranking-row > strong,
+.screen-page .rank-score { font-size: max(1.25vw, 24px); }
+.screen-page .emoji-buzzed-player > p,
+.screen-page .street-reveal-winner > strong,
+.screen-page .street-reveal-winner > em,
+.screen-page .focus-reveal-copy > div > strong,
+.screen-page .focus-reveal-copy > div > em,
+.screen-page .safe-clue-list em,
+.screen-page .price-winners strong,
+.screen-page .switch-player-card > span:not(.player-avatar),
+.screen-page .switch-bag > b,
+.screen-page .heist-setup-rule,
+.screen-page .heist-clue-giver > span:not(.player-avatar),
+.screen-page .heist-live-copy > span,
+.screen-page .team-card > span { font-size: max(1.05vw, 20px); }
+/* The guide's label sat on the accent of the name under it. */
+.screen-page .heist-live-copy > span { display: block; margin-bottom: 10px; }
+
+/* Vice Price reveal. A guess is one line, name then price, at the floor size, on a lane of its own, so two
+   guesses never share a line. A label hangs from its dot at the same share of its own width as the dot is
+   along the line, so it cannot leave the box at either end. The gold line stops under the track: a label
+   is no longer centred under its dot, so a full-height line would put names on the wrong side of it.
+   Lanes and height are in em, so the box follows the text on a wider screen. */
+.screen-page .price-line { height: calc(92px + 10.2em); font-size: max(1.05vw, 20px); }
+.screen-page .price-line-start { top: auto; bottom: 16px; }
+.screen-page .price-actual-marker { height: 68px; }
+.screen-page .price-player-marker {
+  top: calc(18px + var(--marker-lane) * 1.3em);
+  display: flex;
+  align-items: baseline;
+  gap: .4em;
+  line-height: 1.1;
+}
+.screen-page .price-player-marker,
+.screen-page .price-player-marker.is-beyond,
+.screen-page .price-player-marker.is-winner { transform: translateX(calc(var(--marker-left) * -1)); }
+.screen-page .price-player-marker::before {
+  top: calc(-24px - var(--marker-lane) * 1.3em);
+  left: var(--marker-left);
+  transform: translateX(-50%);
+}
+.screen-page .price-player-marker.is-over { opacity: .6; }
+.screen-page .price-player-marker b,
+.screen-page .price-player-marker em { font-size: inherit; }
+.screen-page .price-player-marker em { font-weight: 500; }
+/* Who scored and what each crew takes, on one row: stacked, the reveal left the TV at 1080p. */
+.screen-page .price-payout { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 16px; }
+.screen-page .price-payout > .price-winners:empty { display: none; }
+.screen-page .price-payout > .emoji-team-gains { margin: 0; }
+
+/* Bar ou pas Bar. The reveal stacked the punchline, the verdict, the votes, the crews' gains and the
+   winners: most rounds left the TV at 1080p. At the verdict the punchline steps back (it has been read),
+   a long one is set smaller from the start, and the votes and the gains share a row. */
+.screen-page .bar-line { transition: font-size .3s ease, min-height .3s ease, padding .3s ease; }
+.screen-page .bar-line.is-long { font-size: clamp(1.9rem, 3.9vw, 4rem); }
+.screen-page .bar-line.is-xlong { font-size: clamp(1.6rem, 2.9vw, 3rem); }
+.screen-page .bar-round-screen.is-reveal .bar-line { min-height: 0; margin: 16px auto; padding: 20px 36px; font-size: clamp(1.8rem, 3.4vw, 3.5rem); }
+.screen-page .bar-round-screen.is-reveal .bar-line.is-long { font-size: clamp(1.6rem, 2.7vw, 2.75rem); }
+.screen-page .bar-round-screen.is-reveal .bar-line.is-xlong { font-size: clamp(1.4rem, 2.2vw, 2.25rem); }
+.screen-page .bar-payout { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px; width: 100%; margin: 6px 0; }
+.screen-page .bar-payout > .bar-vote-split { flex: 0 1 520px; margin: 0; }
+.screen-page .bar-payout > .emoji-team-gains { flex: 0 1 560px; margin: 0; }
+
+/* Vice Focus: the name of who buzzed is as large as the picture frame allows. A long first name was cut by
+   the frame. The frame is as wide as its picture, about three quarters of its height for a portrait. */
+.screen-page .focus-buzz-overlay > strong {
+  max-width: 100%;
+  padding: 0 10px;
+  font-size: min(7rem, calc(min(72vh, 760px) / var(--name-chars, 8)));
+  overflow-wrap: anywhere;
+}
+
+/* ID cards on the TV: --name-fit comes from the card and is under 1 for a first name longer than ten
+   letters, which is then set smaller instead of being cut (« Jean-Baptiste » was). On the TV only: the
+   card on a phone is wider for its type, and its name must not shrink. */
+.screen-page .vice-id-name dd { font-size: calc(clamp(.72rem, 1.45vw, 1.55rem) * var(--name-fit, 1)); }
+.screen-page .vice-id-card-compact .vice-id-name dd { font-size: calc(clamp(.46rem, .82vw, .88rem) * var(--name-fit, 1)); }
+
+/* The last texts under the floor that say something a player needs: the topic of an intro, the kind of
+   clue on Vice FM, what was decided in The Switch, how many words or versions counted, what each amount of
+   the Buy-In is, and the running quiz ranking. */
+.screen-page .transition-topic,
+.screen-page .fm-clue-block > span,
+.screen-page .switch-duel-copy > p,
+.screen-page .heist-summary-score > span,
+.screen-page .buyin-figures dt,
+.screen-page .reveal-ranking > div > strong,
+.screen-page .reveal-ranking > div > em { font-size: max(1.05vw, 20px); }
+
+/* Lobby on a TV. The QR code is the first thing every guest needs, and it was 108 px wide once one player
+   had joined: about 7 cm on a 55-inch TV, so each guest had to walk up to the screen. On a screen large
+   enough it takes the height left above the two rows of ID cards, and it no longer shrinks when the first
+   player joins. A smaller window (a laptop) keeps the compact card. At 920 px high the code is the size
+   it was; it grows with every pixel above that, so a browser that is not in full screen still gains. */
+@media (min-width: 1800px) and (min-height: 920px) {
+  .screen-page .lobby-content { grid-template-rows: auto minmax(0, 1fr); }
+  .screen-page .lobby-content .lobby-stage { grid-template-columns: minmax(0, 1fr) auto; }
+  .screen-page .lobby-content .join-card { width: auto; padding: 16px; }
+  .screen-page .lobby-content .join-card-head { margin-bottom: 10px; font-size: 16px; }
+  .screen-page .lobby-content .join-card-head b { font-size: 16px; }
+  .screen-page .lobby-content .qr-frame { padding: 12px; }
+  .screen-page .lobby-content .qr-frame svg { width: min(14vw, calc(100vh - 810px)); height: min(14vw, calc(100vh - 810px)); }
+  .screen-page .lobby-content .room-code-block { margin-top: 8px; padding: 6px 0 2px; }
+  .screen-page .lobby-content .room-code-block strong { font-size: 2rem; }
+  .screen-page .lobby-content .join-card > p { margin-top: 4px; font-size: max(1.05vw, 20px); }
+}
