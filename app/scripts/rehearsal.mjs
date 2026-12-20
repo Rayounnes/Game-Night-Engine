@@ -197,6 +197,7 @@ try {
     acceptedAnswers: ['test focus'],
   })
   editedConfig.games.heist.words.push('Mot de répétition')
+  editedConfig.games.heist.pointsPerWord = 125
   editedConfig.games.safe.lockoutMs = 3_000
   editedConfig.games.dye.penalty = 300
   editedConfig.games.alibi.matchPoints = 175
@@ -266,6 +267,9 @@ try {
       state.buyIn.durationMs === 25_000 &&
       state.settings.gameNames.switch === 'LE DERNIER ÉCHANGE' &&
       state.theSwitch.durationMs === 23_000 &&
+      // The screens print these two amounts, so they must follow the config.
+      state.theHeist.pointsPerWord === 125 &&
+      state.theSwitch.bagPoints === 650 &&
       state.viceFm.totalRounds === 11,
     'admin config applied',
   )

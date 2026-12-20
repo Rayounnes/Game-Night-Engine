@@ -270,6 +270,8 @@ export type TheHeistState = {
   durationMs: number
   wordIndex: number
   wordsPerTurn: number
+  // Points a found word is worth (shown as money).
+  pointsPerWord: number
   secretWord: string | null
   wordOutcomes: Array<'correct' | 'passed'>
   correctCount: number
@@ -287,6 +289,8 @@ export type TheSwitchState = {
   deciderId: string | null
   startedAt: number | null
   durationMs: number
+  // Points the full bag is worth (shown as money).
+  bagPoints: number
   choice: SwitchChoice | null
   insiderBag: SwitchBagContent | null
   moneyHolderId: string | null

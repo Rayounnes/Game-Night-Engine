@@ -1431,12 +1431,12 @@ export function AdminPage() {
           <p>Le jeu crée automatiquement les duels entre les deux crews.</p>
         </div>
         <div className="admin-switch-overview">
-          <article><b>01</b><strong>Le sac</strong><span>L’initié voit si son sac contient $50K ou s’il est vide.</span></article>
+          <article><b>01</b><strong>Le sac</strong><span>L’initié voit si son sac contient {formatMoney(config.games.switch.points)} ou s’il est vide.</span></article>
           <article><b>02</b><strong>Le bluff</strong><span>Il dispose de {config.games.switch.bluffDurationMs / 1000} secondes pour convaincre son adversaire.</span></article>
           <article><b>03</b><strong>La décision</strong><span>Le décideur choisit de garder les sacs ou de les échanger.</span></article>
-          <article><b>04</b><strong>Le gain</strong><span>Le détenteur des $50K rapporte {formatMoney(config.games.switch.points)} à son crew.</span></article>
+          <article><b>04</b><strong>Le gain</strong><span>Le joueur qui finit avec le sac plein rapporte {formatMoney(config.games.switch.points)} à son crew.</span></article>
         </div>
-        <p className="admin-switch-note">Le temps de bluff, le nom du jeu et les points se règlent dans « Temps et argent ».</p>
+        <p className="admin-switch-note">Le temps de bluff, le nom du jeu et le gain se règlent dans « Temps et argent ».</p>
       </section>
 
       <section className="admin-section" hidden={activeSection !== 'fm'}>

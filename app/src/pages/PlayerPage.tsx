@@ -1233,7 +1233,7 @@ function TheSwitchTransitionPhone({ connected, state }: { connected: boolean; pl
       <motion.section className="waiting-card switch-phone-card glass-panel" initial={{ opacity: 0, scale: .9 }} animate={{ opacity: 1, scale: 1 }}>
         <BriefcaseBusiness aria-hidden="true" />
         <p className="eyebrow">{state.settings.gameNames.switch.toUpperCase()}</p>
-        <h1>Un sac contient $50K</h1>
+        <h1>Un sac contient {formatMoney(state.theSwitch.bagPoints)}</h1>
         <p className="waiting-message">L’autre est vide. Prépare ton meilleur bluff.</p>
       </motion.section>
     </main>
@@ -1256,13 +1256,14 @@ function TheSwitchRoundPhone({ answerPending, bag, connected, error, onChoice, p
   const isInsider = player.id === game.insiderId
   const isDecider = player.id === game.deciderId
   const wonMoney = player.id === game.moneyHolderId
+  const bagMoney = formatMoney(game.bagPoints)
   const remainingMs = useCountdown(game.startedAt, game.durationMs, game.status === 'bluff', state.serverNow)
 
   let title = `Duel ${game.roundIndex + 1}/${game.totalRounds}`
   let message = 'Regarde le grand écran.'
   if (game.status === 'setup' || game.status === 'bluff') {
     if (isInsider) {
-      title = bag === 'money' ? 'TON SAC CONTIENT $50K' : bag === 'empty' ? 'TON SAC EST VIDE' : 'OUVERTURE DU SAC…'
+      title = bag === 'money' ? `TON SAC CONTIENT ${bagMoney}` : bag === 'empty' ? 'TON SAC EST VIDE' : 'OUVERTURE DU SAC…'
       message = game.status === 'bluff' ? 'Bluffe. Convaincs ton adversaire de garder ou d’échanger.' : 'Mémorise ton sac. Ne montre pas ton écran.'
     } else if (isDecider) {
       title = `${insider?.nickname ?? 'Ton adversaire'} connaît son sac`
@@ -1272,7 +1273,7 @@ function TheSwitchRoundPhone({ answerPending, bag, connected, error, onChoice, p
     title = isDecider ? 'À TOI DE CHOISIR' : `${decider?.nickname ?? 'Le décideur'} choisit`
     message = isDecider ? 'Garde les sacs en place ou échange-les.' : 'La décision arrive.'
   } else if (game.status === 'result') {
-    title = wonMoney ? 'TU REPARS AVEC $50K' : `${moneyHolder?.nickname ?? 'Un joueur'} A LES $50K`
+    title = wonMoney ? `TU REPARS AVEC ${bagMoney}` : `${moneyHolder?.nickname ?? 'Un joueur'} A LES ${bagMoney}`
     message = wonMoney ? `${formatMoneyDelta(game.pointsAwarded)} pour ton crew.` : `${crewWord(state)} ${game.winnerTeam ? state.settings.teams[game.winnerTeam].name : ''} : ${formatMoneyDelta(game.pointsAwarded)}.`
   }
 
@@ -1685,13 +1686,13 @@ function ViceFmTransitionPhone({
   return (
     <main className="phone-page phone-waiting fm-transition-phone">
       <MiamiBackdrop />
-      <PhoneTopbar connected={connected} label="GRANDE FINALE" />
+      <PhoneTopbar connected={connected} label="PROCHAIN JEU" />
       <motion.section className="waiting-card glass-panel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
         <Radio size={62} aria-hidden="true" />
         <p className="eyebrow">{state.settings.gameNames.fm.toUpperCase()}</p>
         <h1>Monte<br />le son.</h1>
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
-        <p className="waiting-message">Dix pistes. La finale vaut double.</p>
+        <p className="waiting-message">{fm.totalRounds} piste{fm.totalRounds === 1 ? '' : 's'}. Réponds vite pour gagner plus.</p>
         <div className="pulse-line"><span /></div>
         <small>{crewWord(state, true)} {teamName(state, player.team)}</small>
       </motion.section>
@@ -2188,7 +2189,7 @@ function TheHeistSummaryPhone({
       <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
         <Trophy size={58} aria-hidden="true" />
         <p className="eyebrow">{crewWord(state, true)} {teamName(state, heist.currentTeam)}</p>
-        <h1>+{heist.correctCount * 100}</h1>
+        <h1>{formatMoneyDelta(heist.correctCount * heist.pointsPerWord)}</h1>
         <strong className="result-score">{heist.correctCount} MOTS TROUVÉS</strong>
         <p className="waiting-message">
           {playedThisTurn ? 'Bien joué.' : 'À votre tour bientôt.'}
@@ -2689,7 +2690,7 @@ function StreetTransitionPhone({
   return (
     <main className="phone-page phone-waiting street-transition-phone">
       <MiamiBackdrop />
-      <PhoneTopbar connected={connected} label="PREMIER JEU EN CREW" />
+      <PhoneTopbar connected={connected} label="PROCHAIN JEU" />
       <motion.section className="waiting-card glass-panel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
         <Shuffle size={62} aria-hidden="true" />
         <p className="eyebrow">{state.settings.gameNames.street.toUpperCase()}</p>

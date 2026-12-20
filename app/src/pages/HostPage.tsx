@@ -706,7 +706,7 @@ export function HostPage() {
             mostWanted.status === 'idle' &&
             !mostWanted.completed && (
             <>
-              <p className="host-note">Huit suspects. Trente secondes. Jusqu'à $10K.</p>
+              <p className="host-note">{mostWanted.totalRounds} photo{mostWanted.totalRounds === 1 ? '' : 's'} modifiée{mostWanted.totalRounds === 1 ? '' : 's'}. Les plus rapides gagnent plus.</p>
               <button
                 className="primary-button host-main-action"
                 disabled={!canStart}
@@ -891,7 +891,7 @@ export function HostPage() {
             theHeist.status === 'idle' &&
             !theHeist.completed && (
             <>
-              <p className="host-note">Quatre manches. Dix mots. $10K par mot.</p>
+              <p className="host-note">{theHeist.totalTurns} manches. {theHeist.wordsPerTurn} mots par manche. {formatMoney(theHeist.pointsPerWord)} par mot.</p>
               <button
                 className="primary-button host-main-action"
                 disabled={!canStart}
@@ -920,7 +920,7 @@ export function HostPage() {
                 onClick={() => socket.emit('host:heist-start-turn')}
                 type="button"
               >
-                Lancer les 60 secondes
+                Lancer les {Math.round(theHeist.durationMs / 1000)} secondes
               </button>
             </>
           )}
@@ -934,7 +934,7 @@ export function HostPage() {
               </div>
               <div className="heist-host-actions">
                 <button className="primary-button" onClick={() => socket.emit('host:heist-correct')} type="button">
-                  Trouvé · +100
+                  Trouvé · {formatMoneyDelta(theHeist.pointsPerWord)}
                 </button>
                 <button className="secondary-button" onClick={() => socket.emit('host:heist-pass')} type="button">
                   Passer
@@ -950,7 +950,7 @@ export function HostPage() {
             <>
               <div className="host-question-summary">
                 <span>MANCHE TERMINÉE</span>
-                <strong>{theHeist.correctCount} mots · {formatMoneyDelta(theHeist.correctCount * 100)}</strong>
+                <strong>{theHeist.correctCount} mots · {formatMoneyDelta(theHeist.correctCount * theHeist.pointsPerWord)}</strong>
                 <small>{theHeist.passedCount} mots passés</small>
               </div>
               <button className="primary-button host-main-action" onClick={() => socket.emit('host:heist-next')} type="button">
@@ -1202,7 +1202,7 @@ export function HostPage() {
               <div className="host-question-summary">
                 <span>BLUFF · {switchSeconds} SECONDES</span>
                 <strong>{switchInsider?.nickname} doit convaincre {switchDecider?.nickname}</strong>
-                <small>Un sac contient $50K. L’autre est vide.</small>
+                <small>Un sac contient {formatMoney(theSwitch.bagPoints)}. L’autre est vide.</small>
               </div>
               <button className="danger-button host-main-action" onClick={() => socket.emit('host:switch-end-bluff')} type="button">Passer à la décision</button>
             </>
@@ -1226,7 +1226,7 @@ export function HostPage() {
             <>
               <div className="host-question-summary">
                 <span>{theSwitch.choice === 'keep' ? 'SACS GARDÉS' : 'SACS ÉCHANGÉS'}</span>
-                <strong>{switchMoneyHolder?.nickname} repart avec $50K</strong>
+                <strong>{switchMoneyHolder?.nickname} repart avec {formatMoney(theSwitch.bagPoints)}</strong>
                 <small>{formatMoneyDelta(theSwitch.pointsAwarded)} pour le {state.settings.labels.crew.toLowerCase()} {theSwitch.winnerTeam ? state.settings.teams[theSwitch.winnerTeam].name : ''}</small>
               </div>
               <button className="primary-button host-main-action" onClick={() => socket.emit('host:switch-next')} type="button">{finalSwitchRound ? `Afficher le ${state.settings.labels.ledger}` : 'Duel suivant'}</button>
@@ -1257,7 +1257,7 @@ export function HostPage() {
             viceFm.status === 'idle' &&
             !viceFm.completed && (
             <>
-              <p className="host-note">Dix pistes. Soixante secondes. La finale vaut double.</p>
+              <p className="host-note">{viceFm.totalRounds} piste{viceFm.totalRounds === 1 ? '' : 's'}. Les plus rapides gagnent plus.</p>
               <button
                 className="primary-button host-main-action"
                 disabled={!canStart}

@@ -445,7 +445,7 @@ function TheSwitchTransitionScreen({ state }: { state: RoomState }) {
       <p className="eyebrow">DERNIER COUP</p>
       <BeatLine game="switch" state={state} />
       <h1>{state.settings.gameNames.switch}</h1>
-      <p>UN SAC CONTIENT $50K. L’AUTRE EST VIDE.</p>
+      <p>UN SAC CONTIENT {formatMoney(game.bagPoints)}. L’AUTRE EST VIDE.</p>
       <strong className="transition-countdown">{Math.ceil(remainingMs / 1000)}</strong>
     </motion.section>
   )
@@ -458,7 +458,7 @@ function TheSwitchRoundScreen({ state }: { state: RoomState }) {
   const moneyHolder = state.players.find((player) => player.id === game.moneyHolderId)
   const remainingMs = useCountdown(game.startedAt, game.durationMs, game.status === 'bluff', state.serverNow)
   const insiderHasMoney = game.status === 'result' && game.moneyHolderId === game.insiderId
-  const bagMoney = game.pointsAwarded > 0 ? formatMoney(game.pointsAwarded) : '$50K'
+  const bagMoney = formatMoney(game.bagPoints)
   const deciderHasMoney = game.status === 'result' && game.moneyHolderId === game.deciderId
 
   const headline = game.status === 'setup'
@@ -467,7 +467,7 @@ function TheSwitchRoundScreen({ state }: { state: RoomState }) {
       ? `${insider?.nickname ?? 'L’initié'} doit convaincre son adversaire`
       : game.status === 'decision'
         ? `${decider?.nickname ?? 'Le décideur'} tranche maintenant`
-        : `${moneyHolder?.nickname ?? 'Un joueur'} repart avec $50K`
+        : `${moneyHolder?.nickname ?? 'Un joueur'} repart avec ${bagMoney}`
 
   return (
     <motion.section className={`screen-content switch-round-screen switch-${game.status}`} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -18 }}>
@@ -1001,12 +1001,12 @@ function ViceFmTransitionScreen({ state }: { state: RoomState }) {
       exit={{ opacity: 0, scale: 1.05 }}
     >
       <div className="fm-radio-halo" aria-hidden="true"><Radio /></div>
-      <p className="eyebrow">GRANDE FINALE</p>
+      <p className="eyebrow">PROCHAIN JEU</p>
       <BeatLine game="fm" state={state} />
       <h1>{state.settings.gameNames.fm}</h1>
       <div className="transition-topic">100.7 · VICE CITY</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
-      <p>Dix pistes. Soixante secondes. La finale vaut double.</p>
+      <p>{fm.totalRounds} piste{fm.totalRounds === 1 ? '' : 's'}. Réponds vite pour gagner plus.</p>
     </motion.section>
   )
 }
@@ -1325,7 +1325,7 @@ function TheHeistTransitionScreen({ state }: { state: RoomState }) {
       <h1>{state.settings.gameNames.heist}</h1>
       <div className="transition-topic">OUVRE LE COFFRE</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
-      <p>Quatre manches. Soixante secondes. $10K par mot.</p>
+      <p>{heist.totalTurns} manches. {heist.wordsPerTurn} mots par manche. {formatMoney(heist.pointsPerWord)} par mot.</p>
     </motion.section>
   )
 }
@@ -1349,7 +1349,7 @@ function TheHeistSetupScreen({ state }: { state: RoomState }) {
         <strong>{clueGiver?.nickname ?? 'Préparation…'}</strong>
       </div>
       <p>Le mot secret apparaît seulement sur son téléphone.</p>
-      <div className="heist-setup-rule">10 MOTS · 60 SECONDES · $10K PAR MOT</div>
+      <div className="heist-setup-rule">{heist.wordsPerTurn} MOTS · {Math.round(heist.durationMs / 1000)} SECONDES · {formatMoney(heist.pointsPerWord)} PAR MOT</div>
       <TeamScoresBar state={state} />
     </motion.section>
   )
@@ -1398,7 +1398,7 @@ function TheHeistTurnScreen({ state }: { state: RoomState }) {
       <div className="heist-live-stats">
         <div><span>TROUVÉS</span><strong>{heist.correctCount}</strong></div>
         <div><span>PASSÉS</span><strong>{heist.passedCount}</strong></div>
-        <div><span>BUTIN</span><strong>{formatMoneyDelta(heist.correctCount * 100)}</strong></div>
+        <div><span>BUTIN</span><strong>{formatMoneyDelta(heist.correctCount * heist.pointsPerWord)}</strong></div>
       </div>
       <TeamScoresBar state={state} />
     </motion.section>
@@ -1420,7 +1420,7 @@ function TheHeistSummaryScreen({ state }: { state: RoomState }) {
       <HeistVaultProgress state={state} />
       <div className="heist-summary-score">
         <span>{heist.correctCount} MOTS TROUVÉS</span>
-        <strong>{formatMoneyDelta(heist.correctCount * 100)}</strong>
+        <strong>{formatMoneyDelta(heist.correctCount * heist.pointsPerWord)}</strong>
       </div>
       <p>{heist.passedCount} mot{heist.passedCount === 1 ? '' : 's'} passé{heist.passedCount === 1 ? '' : 's'}.</p>
       <TeamScoresBar state={state} />
@@ -1599,7 +1599,7 @@ function MostWantedTransitionScreen({ state }: { state: RoomState }) {
       <h1>{state.settings.gameNames.wanted}</h1>
       <div className="transition-topic">IDENTIFIE LA CIBLE</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
-      <p>Huit photos modifiées. Trente secondes. Tape le nom.</p>
+      <p>{wanted.totalRounds} photo{wanted.totalRounds === 1 ? '' : 's'} modifiée{wanted.totalRounds === 1 ? '' : 's'}. Tape le nom. Réponds vite pour gagner plus.</p>
     </motion.section>
   )
 }
@@ -1729,7 +1729,7 @@ function VicePriceTransitionScreen({ state }: { state: RoomState }) {
       <h1>{state.settings.gameNames.price}</h1>
       <div className="transition-topic">LE PLUS PROCHE GAGNE</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
-      <p>Six produits. Trente secondes. Ne dépasse pas le prix.</p>
+      <p>{price.totalRounds} produit{price.totalRounds === 1 ? '' : 's'}. Ne dépasse pas le prix.</p>
     </motion.section>
   )
 }
@@ -1907,12 +1907,12 @@ function StreetTransitionScreen({ state }: { state: RoomState }) {
       exit={{ opacity: 0, scale: 1.05 }}
     >
       <div className="drive-lanes" aria-hidden="true"><i /><i /><i /></div>
-      <p className="eyebrow">PREMIER JEU EN CREW</p>
+      <p className="eyebrow">PROCHAIN JEU</p>
       <BeatLine game="street" state={state} />
       <h1>{state.settings.gameNames.street}</h1>
       <div className="transition-topic">DÉMÊLE LES MOTS</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
-      <p>Dix mots. Trente secondes. Tape la réponse.</p>
+      <p>{street.totalRounds} mot{street.totalRounds === 1 ? '' : 's'}. Buzze dès que tu as le mot. Réponds à voix haute.</p>
     </motion.section>
   )
 }

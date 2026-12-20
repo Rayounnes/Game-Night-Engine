@@ -2642,6 +2642,8 @@ function createEmptyTheHeistState(completed = false): RoomState['theHeist'] {
     durationMs: theHeistDurationMs,
     wordIndex: 0,
     wordsPerTurn: theHeistWordsPerTurn,
+    // Sent so every screen prints the configured gain instead of a fixed figure.
+    pointsPerWord: showConfig.games.heist.pointsPerWord,
     secretWord: null,
     wordOutcomes: [],
     correctCount: 0,
@@ -2853,6 +2855,8 @@ function createEmptyTheSwitchState(completed = false): RoomState['theSwitch'] {
     deciderId: null,
     startedAt: null,
     durationMs: theSwitchBluffDurationMs,
+    // What the full bag is worth. Not a secret: only which bag holds it is.
+    bagPoints: showConfig.games.switch.points,
     choice: null,
     insiderBag: null,
     moneyHolderId: null,
