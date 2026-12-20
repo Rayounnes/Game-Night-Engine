@@ -299,6 +299,7 @@ Host Mac
 - The host console, the television page, the admin and the test mode answer only on the Mac.
 - Only the player page is visible across the private Wi-Fi.
 - Anyone using that Wi-Fi could open the player page and join, up to the eight-player limit.
+- A phone needs a browser from 2023 or later: iOS 16.4 or newer, or a current Chrome.
 
 ## 13. Content Rating
 
@@ -334,6 +335,7 @@ Every game has content in the show file. The owner still has to read it and repl
 - Listen to the sounds in Test mode and say what to change.
 - Read the safe clues, the alibi stories and the loading tips.
 - Should the host console show only the current game's panel?
+- The join page fills in the room code by itself. Should guests have to type it?
 
 ## 16. Implementation Status
 
@@ -345,6 +347,7 @@ Everything in this document is built. The app is checked by:
 
 Still to do:
 
+- Join from a real phone over the Wi-Fi. Early on, this Mac's security filters blocked phones, so every phone check since then used the simulator.
 - Play one full test night with real people.
 - Time the night.
 - Listen to the sounds.
