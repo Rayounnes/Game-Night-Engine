@@ -193,6 +193,18 @@ const noStreetLoaded = probe('load', noStreet)
 assert(JSON.stringify(noStreetLoaded.moles.voteAfter) === JSON.stringify(['focus']), `a vote point on a game that is not played was kept: ${JSON.stringify(noStreetLoaded.moles.voteAfter)}`)
 console.log('✓ saved files without moles settings load with the defaults')
 
+// (b8) Saved files without the crowd bets settings get the defaults, field by field.
+const withoutBets = structuredClone(defaultShowConfig)
+delete withoutBets.crowdBets
+assert(JSON.stringify(probe('load', withoutBets).crowdBets) === JSON.stringify({ enabled: true, stakePoints: 50 }), 'crowd bets were not defaulted')
+const halfBets = structuredClone(defaultShowConfig)
+halfBets.crowdBets = { stakePoints: 200 }
+assert(JSON.stringify(probe('load', halfBets).crowdBets) === JSON.stringify({ enabled: true, stakePoints: 200 }), 'partial crowd bets were not filled field by field')
+const offBets = structuredClone(defaultShowConfig)
+offBets.crowdBets = { enabled: false }
+assert(JSON.stringify(probe('load', offBets).crowdBets) === JSON.stringify({ enabled: false, stakePoints: 50 }), 'a saved off switch was not kept')
+console.log('✓ saved files without crowd bets settings load with the defaults')
+
 // (c) Backup restore still works, for version 2 and version 1 backups.
 const restored = probe('restore', structuredClone(defaultShowConfig), { LEGACY_CONFIG: JSON.stringify(version1Config()) })
 assert(restored.title === defaultShowConfig.event.title, 'restoring a version 2 backup did not bring back the saved version')

@@ -1128,6 +1128,7 @@ export function HostPage() {
           {alibi.status === 'prep' && (
             <>
               <p className="host-note">Les suspects se mettent d’accord. Les questions restent cachées.</p>
+              {state.crowdBet.phase === 'open' && <p className="host-note">Paris du public : {state.crowdBet.placed}/{state.crowdBet.of}</p>}
               <button className="danger-button host-main-action" onClick={() => socket.emit('host:alibi-end-prep')} type="button">Terminer la préparation</button>
             </>
           )}
@@ -1217,6 +1218,7 @@ export function HostPage() {
                 <span>BLUFF · {switchSeconds} SECONDES</span>
                 <strong>{switchInsider?.nickname} doit convaincre {switchDecider?.nickname}</strong>
                 <small>Un sac contient {formatMoney(theSwitch.bagPoints)}. L’autre est vide.</small>
+                {state.crowdBet.phase === 'open' && <small>Paris du public : {state.crowdBet.placed}/{state.crowdBet.of}</small>}
               </div>
               <button className="danger-button host-main-action" onClick={() => socket.emit('host:switch-end-bluff')} type="button">Passer à la décision</button>
             </>

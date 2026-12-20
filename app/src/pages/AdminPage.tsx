@@ -1028,6 +1028,18 @@ export function AdminPage() {
             )}
           </>
         )}
+        {config.crowdBets && (
+          <>
+            <div className="admin-section-heading admin-subheading">
+              <div><h2>Les paris du public</h2></div>
+              <p>Pendant un duel de The Switch ou The Alibi, les autres joueurs peuvent parier une fois sur l’issue.</p>
+            </div>
+            <div className="admin-fields-grid">
+              <label className="admin-switch-field"><span>Paris du public</span><input checked={Boolean(config.crowdBets.enabled)} onChange={(event) => updateConfig((draft) => setAtPath(draft, ['crowdBets', 'enabled'], event.target.checked))} type="checkbox" /></label>
+              <label><span>Mise d’un pari (K$)</span><input min="0" max="100" step="0.5" type="number" value={config.crowdBets.stakePoints / 10} onChange={(event) => updateNumber(['crowdBets', 'stakePoints'], event.target.value, 10)} /></label>
+            </div>
+          </>
+        )}
         {config.sound && (
           <>
             <div className="admin-section-heading admin-subheading">

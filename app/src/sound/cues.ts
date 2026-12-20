@@ -307,6 +307,9 @@ export function cuesForChange(prev: RoomState | null, next: RoomState): CueName[
   // The Buy-In bets are sealed.
   if (prev.buyIn.status !== 'sealed' && next.buyIn.status === 'sealed') found.add('vault')
 
+  // The crowd bets pay (only when somebody bet: an empty bet never reaches the result phase).
+  if (prev.crowdBet.phase !== 'result' && next.crowdBet.phase === 'result') found.add('cash')
+
   // The Switch: time to decide.
   if (prev.theSwitch.status !== 'decision' && next.theSwitch.status === 'decision') found.add('swell')
 

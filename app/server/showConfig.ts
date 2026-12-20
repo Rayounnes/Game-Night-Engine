@@ -83,6 +83,12 @@ export type EndingConfig = {
   nightInNumbers: boolean
 }
 
+export type CrowdBetsConfig = {
+  enabled: boolean
+  // What a bettor wins or loses for their crew, the same for everybody.
+  stakePoints: number
+}
+
 export type MolesConfig = {
   enabled: boolean
   // Points moved to the mole's real crew for each completed contract.
@@ -145,6 +151,8 @@ export type ShowConfig = {
   ending: EndingConfig
   // The traitor in each crew.
   moles: MolesConfig
+  // The six who watch a duel may bet on it.
+  crowdBets: CrowdBetsConfig
   // TV sound. enabled/volume are the starting values of the live mute and volume.
   sound: SoundConfig
   sequence: SegmentId[]
@@ -301,7 +309,7 @@ export type ShowConfig = {
   }
 }
 
-export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' | 'sound' | 'labels' | 'ending' | 'moles' | 'sequence' | 'revision'> & {
+export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' | 'sound' | 'labels' | 'ending' | 'moles' | 'crowdBets' | 'sequence' | 'revision'> & {
   gameNames: {
     quiz: string
     emoji: string
@@ -381,6 +389,10 @@ export const defaultShowConfig: ShowConfig = {
     accusationPoints: 1000,
     missionPoints: 500,
     missionGoal: 2,
+  },
+  crowdBets: {
+    enabled: true,
+    stakePoints: 50,
   },
   sound: {
     enabled: true,
@@ -567,6 +579,7 @@ export function getPublicShowSettings(): PublicShowSettings {
     labels: structuredClone(currentConfig.labels),
     ending: structuredClone(currentConfig.ending),
     moles: structuredClone(currentConfig.moles),
+    crowdBets: structuredClone(currentConfig.crowdBets),
     sequence: [...currentConfig.sequence],
     gameNames: {
       quiz: currentConfig.games.quiz.name,
@@ -899,6 +912,14 @@ export function validateShowConfig(value: unknown): string[] {
         errors.push('The Buy-In ne peut pas être joué quand les comptes sont déjà scellés : sa mise dépend du total du crew.')
       }
     }
+  }
+
+  const crowdBets = isRecord(value.crowdBets) ? value.crowdBets : null
+  if (!crowdBets) {
+    errors.push('crowdBets est obligatoire.')
+  } else {
+    if (typeof crowdBets.enabled !== 'boolean') errors.push('crowdBets.enabled doit être vrai ou faux.')
+    validateInteger(crowdBets.stakePoints, 'crowdBets.stakePoints', 0, 1000, errors)
   }
 
   const moles = isRecord(value.moles) ? value.moles : null
@@ -1314,6 +1335,12 @@ function migrateShowConfig(value: unknown): unknown {
     missionPoints: typeof savedMoles.missionPoints === 'number' ? savedMoles.missionPoints : moleDefaults.missionPoints,
     missionGoal: typeof savedMoles.missionGoal === 'number' ? savedMoles.missionGoal : moleDefaults.missionGoal,
     accusationBefore,
+  }
+  const savedBets = isRecord(migrated.crowdBets) ? migrated.crowdBets : {}
+  const betDefaults = defaultShowConfig.crowdBets
+  migrated.crowdBets = {
+    enabled: typeof savedBets.enabled === 'boolean' ? savedBets.enabled : betDefaults.enabled,
+    stakePoints: typeof savedBets.stakePoints === 'number' ? savedBets.stakePoints : betDefaults.stakePoints,
   }
   // Field-level fill: saved shows from before the heist theme have no labels or beats.
   const savedLabels = isRecord(migrated.labels) ? migrated.labels : {}

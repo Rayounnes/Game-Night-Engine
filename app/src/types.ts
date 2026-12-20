@@ -555,6 +555,11 @@ export type MolesSettings = {
   missionGoal: number
 }
 
+export type CrowdBetsSettings = {
+  enabled: boolean
+  stakePoints: number
+}
+
 export type PublicShowSettings = {
   revision: number
   event: {
@@ -570,6 +575,7 @@ export type PublicShowSettings = {
   labels: LabelSettings
   ending: EndingSettings
   moles: MolesSettings
+  crowdBets: CrowdBetsSettings
   beats: Record<
     'quiz' | 'emoji' | 'street' | 'price' | 'bar' | 'wanted' | 'focus' | 'heist' | 'safe' | 'dye' | 'alibi' | 'buyin' | 'switch' | 'fm',
     string
@@ -775,6 +781,32 @@ export type ArmBlackoutResult =
   | { ok: true }
   | { ok: false; error: string }
 
+// The crowd bet on a duel. While it is open the public state carries counts only: who bet what stays on
+// the server until the result.
+export type CrowdBetKind = 'switch' | 'alibi'
+export type CrowdBetChoice = 'insider' | 'decider' | 'holds' | 'falls'
+export type CrowdBetResultView = {
+  truth: CrowdBetChoice
+  picks: Array<{ playerId: string; choice: CrowdBetChoice }>
+  // What the bets moved for each crew. Never a total.
+  delta: Record<CrewId, number>
+}
+export type CrowdBetState = {
+  kind: CrowdBetKind | null
+  phase: 'idle' | 'open' | 'closed' | 'result'
+  startedAt: number | null
+  durationMs: number
+  stake: number
+  placed: number
+  of: number
+  result: CrowdBetResultView | null
+}
+// What one phone knows about its own bet card.
+export type CrowdBetCard = { kind: CrowdBetKind; picked: CrowdBetChoice | null }
+export type CrowdBetPlaceResult =
+  | { ok: true; choice: CrowdBetChoice }
+  | { ok: false; error: string }
+
 export type TestSegmentId = SegmentId | 'finale'
 
 export type RoomState = {
@@ -803,6 +835,7 @@ export type RoomState = {
   finale: FinaleState
   moles: MolesState
   step: StepState | null
+  crowdBet: CrowdBetState
   blackout: BlackoutHit | null
   ledger: LedgerState
   sound: LiveSoundState
@@ -865,6 +898,7 @@ export type JoinResult =
       currentViceFmAnswer: CurrentViceFmAnswer | null
       currentDossier: Dossier | null
       currentBallot: BallotState | null
+      currentCrowdBet: CrowdBetCard | null
       state: RoomState
     }
   | { ok: false; error: string }

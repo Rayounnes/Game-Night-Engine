@@ -18,6 +18,9 @@ import {
   type AvatarId,
   type BallotResult,
   type BallotState,
+  type CrowdBetCard,
+  type CrowdBetChoice,
+  type CrowdBetPlaceResult,
   type BarChoice,
   type BarVoteResult,
   type BuzzerBuzzResult,
@@ -81,6 +84,7 @@ export function PlayerPage() {
   const [buyInBet, setBuyInBet] = useState<number | null>(null)
   const [dossier, setDossier] = useState<Dossier | null>(null)
   const [ballot, setBallot] = useState<BallotState | null>(null)
+  const [crowdBetCard, setCrowdBetCard] = useState<CrowdBetCard | null>(null)
   const resuming = useRef(false)
 
   useEffect(() => {
@@ -108,7 +112,12 @@ export function PlayerPage() {
       setBallot(value && typeof value === 'object' && 'sealed' in value ? value as BallotState : null)
     }
     socket.on('player:ballot', onBallot)
+    const onCrowdBet = (value: unknown) => {
+      setCrowdBetCard(value && typeof value === 'object' && 'kind' in value ? value as CrowdBetCard : null)
+    }
+    socket.on('player:crowd-bet', onCrowdBet)
     return () => {
+      socket.off('player:crowd-bet', onCrowdBet)
       socket.off('player:ballot', onBallot)
       socket.off('player:dossier', onDossier)
       socket.off('player:heist-secret', onHeistSecret)
@@ -238,6 +247,7 @@ export function PlayerPage() {
     setBuyInBet(result.currentBuyInBet)
     setDossier(result.currentDossier)
     setBallot(result.currentBallot)
+    setCrowdBetCard(result.currentCrowdBet)
     if (result.currentViceFmAnswer) {
       const key = fmAnswerKey(
         result.state.viceFm.runId,
@@ -552,6 +562,14 @@ export function PlayerPage() {
         onAlibiAnswer={sendAlibiAnswer}
         onBuyInBet={sendBuyInBet}
         ballot={ballot}
+        crowdBetCard={crowdBetCard}
+        onCrowdBet={(choice: CrowdBetChoice) => new Promise<CrowdBetPlaceResult>((resolve) => {
+          socket.timeout(3_000).emit('player:crowd-bet', choice, (timeoutError: Error | null, result?: CrowdBetPlaceResult) => {
+            const outcome: CrowdBetPlaceResult = timeoutError || !result ? { ok: false, error: 'Connexion perdue. Réessaie.' } : result
+            if (outcome.ok) setCrowdBetCard((card) => (card ? { ...card, picked: outcome.choice } : card))
+            resolve(outcome)
+          })
+        })}
         onBallot={(target: string) => new Promise<BallotResult>((resolve) => {
           socket.timeout(3_000).emit('player:ballot-cast', target, (timeoutError: Error | null, result?: BallotResult) => {
             resolve(timeoutError || !result ? { ok: false, error: 'Connexion perdue. Réessaie.' } : result)
@@ -673,6 +691,8 @@ function PlayerExperience({
   onStreetBuzz,
   buyInBet,
   ballot,
+  crowdBetCard,
+  onCrowdBet,
   onAlibiAnswer,
   onBallot,
   onBuyInBet,
@@ -691,6 +711,8 @@ function PlayerExperience({
   wantedDrafts,
 }: {
   ballot: BallotState | null
+  crowdBetCard: CrowdBetCard | null
+  onCrowdBet: (choice: CrowdBetChoice) => Promise<CrowdBetPlaceResult>
   onBallot: (target: string) => Promise<BallotResult>
   answerPending: boolean
   barVotes: Record<string, BarChoice>
@@ -749,6 +771,12 @@ function PlayerExperience({
   if (state.step && state.step.phase !== 'due') {
     if (state.step.phase === 'sealed' && state.step.kind === 'accusation') return <DossierInvitePhone connected={connected} player={player} state={state} />
     return <LookAtTv />
+  }
+
+  // A crowd bet on a duel: one card, one tap, then the TV prompt.
+  if (crowdBetCard && state.crowdBet.phase === 'open' && player.team) {
+    if (crowdBetCard.picked) return <LookAtTv />
+    return <CrowdBetPhone card={crowdBetCard} connected={connected} key={`bet-${state.crowdBet.startedAt}`} onBet={onCrowdBet} player={player} state={state} />
   }
 
   if (buyIn.status === 'betting') {
@@ -3084,6 +3112,62 @@ function BallotPhone({ connected, onBallot, player, state }: {
         </div>
         <p className="ballot-message">{message}</p>
         <button className="primary-button ballot-seal" disabled={!picked || pending} onClick={seal} type="button">SCELLER</button>
+      </section>
+    </main>
+  )
+}
+
+function CrowdBetPhone({ card, connected, onBet, player, state }: {
+  card: CrowdBetCard
+  connected: boolean
+  onBet: (choice: CrowdBetChoice) => Promise<CrowdBetPlaceResult>
+  player: Player
+  state: RoomState
+}) {
+  const bet = state.crowdBet
+  const [pending, setPending] = useState(false)
+  const [message, setMessage] = useState('')
+  const remainingMs = useCountdown(bet.startedAt, bet.durationMs, true, state.serverNow)
+  const nameOf = (id: string | null) => state.players.find((candidate) => candidate.id === id)
+  const duel = card.kind === 'switch'
+    ? [nameOf(state.theSwitch.insiderId), nameOf(state.theSwitch.deciderId)]
+    : state.alibi.suspectIds.map((id) => nameOf(id))
+  const choices: Array<{ choice: CrowdBetChoice; label: string; owner?: Player }> = card.kind === 'switch'
+    ? [
+        { choice: 'insider', label: duel[0]?.nickname ?? '', owner: duel[0] },
+        { choice: 'decider', label: duel[1]?.nickname ?? '', owner: duel[1] },
+      ]
+    : [
+        { choice: 'holds', label: 'Il tient' },
+        { choice: 'falls', label: 'Il tombe' },
+      ]
+  const question = card.kind === 'switch'
+    ? 'Qui repart avec l’argent ?'
+    : `L’alibi de ${duel.map((suspect) => suspect?.nickname ?? '').join(' et ')} tient-il ?`
+  async function place(choice: CrowdBetChoice) {
+    if (pending) return
+    setPending(true)
+    setMessage('')
+    const result = await onBet(choice)
+    setPending(false)
+    if (!result.ok) setMessage(result.error)
+  }
+  return (
+    <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
+      <MiamiBackdrop />
+      <PhoneTopbar connected={connected} label="PARI" />
+      <section className="ballot-card bet-card glass-panel">
+        <h1>{question}</h1>
+        <PhoneTimer durationMs={bet.durationMs} remainingMs={remainingMs} />
+        <div className="bet-choices">
+          {choices.map((entry) => (
+            <button className="ballot-choice bet-choice" disabled={pending} key={entry.choice} onClick={() => place(entry.choice)} type="button">
+              {entry.owner && <PlayerAvatar avatar={entry.owner.avatar} size="small" />}
+              <span>{entry.label}</span>
+            </button>
+          ))}
+        </div>
+        <p className="ballot-message">{message}</p>
       </section>
     </main>
   )

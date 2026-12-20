@@ -12,7 +12,7 @@ import { formatEventDate } from '../formatEventDate'
 import { blackoutIsLive } from '../blackout'
 import { TAKE_COUNT_MS } from '../types'
 import { crewTotal, crewTotalLabel, crewTotalText, crewWord, finalCrewOf, formatMoney, formatMoneyClimbing, formatMoneyDelta, ledgerTitle } from '../money'
-import type { NightTile, Player, RoomState } from '../types'
+import type { CrowdBetChoice, NightTile, Player, RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
 import { useSound } from '../sound/useSound'
@@ -506,6 +506,59 @@ function TheSwitchTransitionScreen({ state }: { state: RoomState }) {
   )
 }
 
+// While a crowd bet is open: how many have bet, nothing about who chose what.
+function CrowdBetCount({ kind, state }: { kind: 'switch' | 'alibi'; state: RoomState }) {
+  const bet = state.crowdBet
+  if (bet.kind !== kind || bet.phase !== 'open' || bet.of === 0) return null
+  return (
+    <p className="crowd-bet-line">
+      {bet.placed}/{bet.of} ont parié{bet.stake > 0 ? ` · mise ${formatMoney(bet.stake)}` : ''}
+    </p>
+  )
+}
+
+// At the result: who bet on each choice, and what the bets moved for each crew. Never a total.
+function CrowdBetResult({ columns, kind, state }: {
+  columns: Array<{ choice: CrowdBetChoice; label: string }>
+  kind: 'switch' | 'alibi'
+  state: RoomState
+}) {
+  const bet = state.crowdBet
+  const result = bet.kind === kind && bet.phase === 'result' ? bet.result : null
+  if (!result) return null
+  const moved = (['pink', 'cyan'] as const).filter((team) => result.delta[team] !== 0)
+  return (
+    <div className="crowd-bet-result">
+      <div className="crowd-bet-columns">
+        {columns.map((column) => {
+          const bettors = result.picks
+            .filter((pick) => pick.choice === column.choice)
+            .map((pick) => state.players.find((player) => player.id === pick.playerId))
+            .filter((player): player is Player => Boolean(player))
+          return (
+            <div className={`crowd-bet-column ${result.truth === column.choice ? 'is-right' : 'is-wrong'}`} key={column.choice}>
+              <strong>{column.label}</strong>
+              <ul>
+                {bettors.map((player) => (
+                  <li className={`team-${player.team ?? 'none'}`} key={player.id}>
+                    <PlayerAvatar avatar={player.avatar} size="small" />
+                    <span>{player.nickname}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )
+        })}
+      </div>
+      {moved.length > 0 && (
+        <p className="crowd-bet-money">
+          Paris du public · {moved.map((team) => `${state.settings.teams[team].name} ${formatMoneyDelta(result.delta[team])}`).join(' · ')}
+        </p>
+      )}
+    </div>
+  )
+}
+
 function TheSwitchRoundScreen({ state }: { state: RoomState }) {
   const game = state.theSwitch
   const insider = state.players.find((player) => player.id === game.insiderId)
@@ -560,6 +613,17 @@ function TheSwitchRoundScreen({ state }: { state: RoomState }) {
       {game.status === 'bluff' && <p className="switch-instruction">{decider?.nickname}, écoute bien. Tu décideras à la fin du chrono.</p>}
       {game.status === 'decision' && <p className="switch-instruction">{decider?.nickname}, choisis GARDER ou ÉCHANGER sur ton téléphone.</p>}
       {game.status === 'result' && <p className="switch-result-points">{formatMoneyDelta(game.pointsAwarded)} · {crewWord(state, true)} {game.winnerTeam ? state.settings.teams[game.winnerTeam].name.toUpperCase() : ''}</p>}
+      {game.status === 'bluff' && <CrowdBetCount kind="switch" state={state} />}
+      {game.status === 'result' && (
+        <CrowdBetResult
+          columns={[
+            { choice: 'insider', label: `Pour ${insider?.nickname ?? 'l’initié'}` },
+            { choice: 'decider', label: `Pour ${decider?.nickname ?? 'le décideur'}` },
+          ]}
+          kind="switch"
+          state={state}
+        />
+      )}
       <TeamScoresBar state={state} />
     </motion.section>
   )
@@ -907,6 +971,7 @@ function AlibiScreen({ state }: { state: RoomState }) {
 
       {game.status === 'setup' && <p className="alibi-hint">Les suspects sont convoqués.</p>}
       {game.status === 'prep' && <p className="alibi-hint">Mettez-vous d’accord.</p>}
+      {game.status === 'prep' && <CrowdBetCount kind="alibi" state={state} />}
       {game.status === 'question' && <p className="alibi-hint">{game.answeredIds.length}/{game.suspectIds.length} ont répondu</p>}
       {game.status === 'compare' && <p className="alibi-hint">Les versions collent-elles ?</p>}
       {game.status === 'verdict' && (
@@ -939,6 +1004,14 @@ function AlibiSummaryScreen({ state }: { state: RoomState }) {
         <span>{matches} VERSION{matches > 1 ? 'S' : ''} QUI COLLENT</span>
         <strong>{formatMoneyDelta(game.turnPoints)}</strong>
       </div>
+      <CrowdBetResult
+        columns={[
+          { choice: 'holds', label: 'L’alibi tient' },
+          { choice: 'falls', label: 'L’alibi tombe' },
+        ]}
+        kind="alibi"
+        state={state}
+      />
       <TeamScoresBar state={state} />
     </motion.section>
   )

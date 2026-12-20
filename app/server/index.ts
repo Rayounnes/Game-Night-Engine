@@ -42,6 +42,11 @@ import {
   type PublicQuizQuestion,
   type PublicVicePriceRound,
   type AlibiAnswerResult,
+  type CrowdBetCard,
+  type CrowdBetChoice,
+  type CrowdBetKind,
+  type CrowdBetPlaceResult,
+  type CrowdBetState,
   type RoomState,
   type SafeCodeResult,
   type SwitchBagContent,
@@ -187,6 +192,7 @@ const state: RoomState = {
   finale: createEmptyFinaleState(),
   moles: { inPlay: false, reason: null, detail: null, report: null },
   step: null,
+  crowdBet: createEmptyCrowdBet(),
   blackout: null,
   ledger: { dark: false },
   sound: { muted: !showConfig.sound.enabled, volume: showConfig.sound.volume },
@@ -664,6 +670,7 @@ function registerPlayerSocket(io: Server) {
         updateState()
         socket.emit('player:dossier', dossierFor(joinedPlayerId))
         socket.emit('player:ballot', ballotStateFor(joinedPlayerId))
+        socket.emit('player:crowd-bet', crowdBetCardFor(joinedPlayerId))
         acknowledge({
           ok: true,
           playerId: joinedPlayerId,
@@ -680,6 +687,7 @@ function registerPlayerSocket(io: Server) {
           currentViceFmAnswer: getCurrentViceFmAnswer(joinedPlayerId),
           currentDossier: dossierFor(joinedPlayerId),
           currentBallot: ballotStateFor(joinedPlayerId),
+          currentCrowdBet: crowdBetCardFor(joinedPlayerId),
           state: publicState(),
         })
       },
@@ -786,6 +794,14 @@ function registerPlayerSocket(io: Server) {
       (answer: unknown, acknowledge: (result: ViceFmAnswerResult) => void) => {
         if (typeof acknowledge !== 'function') return
         acknowledge(recordViceFmAnswer(joinedPlayerId, answer))
+      },
+    )
+
+    socket.on(
+      'player:crowd-bet',
+      (choice: unknown, acknowledge: (result: CrowdBetPlaceResult) => void) => {
+        if (typeof acknowledge !== 'function') return
+        acknowledge(placeCrowdBet(joinedPlayerId, choice))
       },
     )
 
@@ -1109,6 +1125,7 @@ function formTeams() {
   state.alibi = createEmptyAlibiState()
   state.buyIn = createEmptyBuyInState()
   state.theSwitch = createEmptyTheSwitchState()
+  resetCrowdBet()
   state.viceFm = createEmptyViceFmState()
   state.finale = createEmptyFinaleState()
   updateState()
@@ -1207,6 +1224,7 @@ function resetShowState(target: TestSegmentId) {
   state.alibi = createEmptyAlibiState()
   state.buyIn = createEmptyBuyInState()
   state.theSwitch = createEmptyTheSwitchState()
+  resetCrowdBet()
   state.viceFm = createEmptyViceFmState()
   state.finale = toFinale ? createFinaleState('ready') : createEmptyFinaleState()
   if (toFinale) state.showView = 'teams'
@@ -2978,6 +2996,7 @@ function startTheSwitch() {
     ? { insiderId: pinkPlayer.id, deciderId: cyanPlayers[index]!.id }
     : { insiderId: cyanPlayers[index]!.id, deciderId: pinkPlayer.id })
   clearTheSwitchTimer()
+  resetCrowdBet()
   state.showView = 'game'
   state.theSwitch = {
     ...createEmptyTheSwitchState(),
@@ -2996,6 +3015,7 @@ function prepareTheSwitchRound(roundIndex: number) {
   const pair = switchPairs[roundIndex]
   if (!pair) return
   clearTheSwitchTimer()
+  resetCrowdBet()
   state.theSwitch = {
     ...state.theSwitch,
     status: 'setup',
@@ -3020,6 +3040,7 @@ function startTheSwitchBluff() {
   state.theSwitch.status = 'bluff'
   state.theSwitch.startedAt = Date.now()
   state.theSwitch.durationMs = theSwitchBluffDurationMs
+  openCrowdBet('switch', state.theSwitch.startedAt, theSwitchBluffDurationMs)
   updateState()
   emitTheSwitchBag()
   theSwitchTimer = setTimeout(openTheSwitchDecision, theSwitchBluffDurationMs)
@@ -3030,6 +3051,7 @@ function openTheSwitchDecision() {
   clearTheSwitchTimer()
   state.theSwitch.status = 'decision'
   state.theSwitch.startedAt = null
+  closeCrowdBet()
   updateState()
   emitTheSwitchBag()
 }
@@ -3066,6 +3088,7 @@ function resolveTheSwitchChoice(
   state.theSwitch.moneyHolderId = moneyHolderId
   state.theSwitch.winnerTeam = moneyHolder.team
   state.theSwitch.pointsAwarded = showConfig.games.switch.points
+  settleCrowdBet(moneyHolderId === state.theSwitch.insiderId ? 'insider' : 'decider')
   updateState()
   emitTheSwitchBag()
   return { ok: true, choice: rawChoice }
@@ -3076,6 +3099,7 @@ function nextTheSwitchRound() {
   const nextRoundIndex = state.theSwitch.roundIndex + 1
   if (nextRoundIndex >= state.theSwitch.totalRounds) {
     state.theSwitch.status = 'scoreboard'
+    resetCrowdBet()
     state.theSwitch.insiderId = null
     state.theSwitch.deciderId = null
     state.theSwitch.insiderBag = null
@@ -3090,6 +3114,7 @@ function nextTheSwitchRound() {
 function finishTheSwitch() {
   if (state.theSwitch.status !== 'scoreboard') return
   advanceShowFlow('switch')
+  resetCrowdBet()
   state.theSwitch = createEmptyTheSwitchState(true)
   switchPairs = []
   state.showView = 'teams'
@@ -3594,6 +3619,7 @@ function startAlibi() {
 function prepareAlibiTurn(turnIndex: number) {
   clearAlibiTimer()
   alibiAnswers.clear()
+  resetCrowdBet()
   const planned = alibiTeams[turnIndex % alibiTeams.length]!
   const candidates = [planned, ...alibiTeams.filter((team) => team !== planned)]
   const team = candidates.find((candidate) => connectedCrew(candidate).length >= 2)
@@ -3647,6 +3673,7 @@ function startAlibiPrep() {
   state.alibi.status = 'prep'
   state.alibi.startedAt = Date.now()
   state.alibi.durationMs = alibiPrepMs
+  openCrowdBet('alibi', state.alibi.startedAt, alibiPrepMs)
   updateState()
   alibiTimer = setTimeout(() => openAlibiQuestion(0), alibiPrepMs)
 }
@@ -3661,6 +3688,7 @@ function openAlibiQuestion(questionIndex: number) {
   if (!question) return
   clearAlibiTimer()
   alibiAnswers.clear()
+  closeCrowdBet()
   state.alibi = {
     ...state.alibi,
     status: 'question',
@@ -3737,6 +3765,9 @@ function nextAlibi() {
     else {
       state.alibi.status = 'summary'
       state.alibi.question = null
+      // The alibi holds when more than half of the turn's questions were judged a match.
+      const matches = state.alibi.turnResults.filter((result) => result.matched).length
+      settleCrowdBet(matches * 2 > state.alibi.turnResults.length ? 'holds' : 'falls')
       updateState()
     }
     return
@@ -3745,6 +3776,7 @@ function nextAlibi() {
     const next = state.alibi.turnIndex + 1
     if (next >= state.alibi.totalTurns) {
       state.alibi.status = 'scoreboard'
+      resetCrowdBet()
       state.alibi.suspectIds = []
       state.alibi.scenario = null
       updateState()
@@ -3757,6 +3789,7 @@ function nextAlibi() {
 function finishAlibi() {
   if (state.alibi.status !== 'scoreboard') return
   advanceShowFlow('alibi')
+  resetCrowdBet()
   clearAlibiTimer()
   alibiAnswers.clear()
   state.alibi = createEmptyAlibiState(true)
@@ -4238,7 +4271,7 @@ function addCrewPoints(
   team: CrewId,
   points: number,
   preferredPlayerId?: string | null,
-  options: { source?: GameKey; attribute?: boolean } = {},
+  options: { source?: PointSource; attribute?: boolean } = {},
 ) {
   const members = state.players.filter((player) => player.team === team)
   const target = members.find((player) => player.id === preferredPlayerId) ?? members[0]
@@ -4745,11 +4778,13 @@ function startTestStep(kind: StepKind) {
 // ---------------------------------------------------------------------------------------------
 
 type GameKey = keyof RoomState['settings']['beats']
+// `crowdBet` is the source of the money the crowd bets move.
+type PointSource = GameKey | 'crowdBet'
 
 type NightStats = {
   fastestBuzz: { playerId: string; ms: number } | null
   earned: Map<string, number>
-  biggestLoss: { team: CrewId; points: number; source: GameKey } | null
+  biggestLoss: { team: CrewId; points: number; source: PointSource } | null
   wrongBuzzes: Map<string, number>
   dyeCaught: Map<string, number>
   bluff: { insiderId: string; deciderId: string; duel: number } | null
@@ -4798,7 +4833,7 @@ function gameKeyForSegment(segment: string): GameKey {
 }
 
 // Every change of a crew's money goes through here, so the totals and the stats cannot drift apart.
-function creditPlayer(player: Player, points: number, source?: GameKey, attribute = true) {
+function creditPlayer(player: Player, points: number, source?: PointSource, attribute = true) {
   if (!points) return
   player.teamScore += points
   if (points > 0 && attribute) {
@@ -4875,7 +4910,7 @@ const MAX_NIGHT_TILES = 8
 function computeNightTiles(): NightTile[] {
   const nickname = (id: string) => state.players.find((player) => player.id === id)?.nickname ?? '?'
   const crewName = (team: CrewId) => `${showConfig.labels.crew} ${showConfig.teams[team].name}`
-  const gameName = (key: GameKey) => showConfig.games[key].name
+  const gameName = (key: PointSource) => key === 'crowdBet' ? 'Paris du public' : showConfig.games[key].name
   const tiles: NightTile[] = []
   const add = (tile: NightTile) => tiles.push(tile)
 
@@ -4912,6 +4947,142 @@ function computeNightTiles(): NightTile[] {
     add({ id: 'alibi', label: 'Alibi en béton', who: names.join(' et '), kind: 'count', value: pair.value, detail: 'versions qui collent' })
   }
   return tiles.slice(0, MAX_NIGHT_TILES)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Crowd bets. In a duel the players who are not in it may bet once on how it ends. Who bet what stays
+// in `crowdPicks` until the result; the public state carries counts only, and a player's own bet
+// reaches that player alone. The money goes to the bettor, so it counts for the crew and the stats.
+// ---------------------------------------------------------------------------------------------
+
+const crowdPicks = new Map<string, CrowdBetChoice>()
+
+function createEmptyCrowdBet(): CrowdBetState {
+  return {
+    kind: null,
+    phase: 'idle',
+    startedAt: null,
+    durationMs: 0,
+    stake: showConfig.crowdBets.stakePoints,
+    placed: 0,
+    of: 0,
+    result: null,
+  }
+}
+
+function crowdBetChoices(kind: CrowdBetKind): CrowdBetChoice[] {
+  return kind === 'switch' ? ['insider', 'decider'] : ['holds', 'falls']
+}
+
+function crowdBetDuelIds(kind: CrowdBetKind): string[] {
+  if (kind === 'switch') {
+    return [state.theSwitch.insiderId, state.theSwitch.deciderId].filter((id): id is string => Boolean(id))
+  }
+  return state.alibi.suspectIds
+}
+
+function mayBet(player: Player, kind: CrowdBetKind): boolean {
+  return Boolean(player.team) && !crowdBetDuelIds(kind).includes(player.id)
+}
+
+function refreshCrowdBetCounts() {
+  const bet = state.crowdBet
+  if (bet.phase !== 'open' || !bet.kind) return
+  const kind = bet.kind
+  bet.placed = crowdPicks.size
+  // A player who bet and then lost their connection still counts, so the count never exceeds the total.
+  bet.of = state.players.filter((player) => mayBet(player, kind) && (player.connected || crowdPicks.has(player.id))).length
+}
+
+function toCrowdBetState(): CrowdBetState {
+  const bet = state.crowdBet
+  return {
+    ...bet,
+    result: bet.result
+      ? { ...bet.result, picks: bet.result.picks.map((pick) => ({ ...pick })), delta: { ...bet.result.delta } }
+      : null,
+  }
+}
+
+function crowdBetCardFor(playerId: string): CrowdBetCard | null {
+  const bet = state.crowdBet
+  const player = state.players.find((candidate) => candidate.id === playerId)
+  if (bet.phase !== 'open' || !bet.kind || !player || !mayBet(player, bet.kind)) return null
+  return { kind: bet.kind, picked: crowdPicks.get(playerId) ?? null }
+}
+
+function emitCrowdBetTo(playerId: string) {
+  const card = crowdBetCardFor(playerId)
+  for (const socketId of playerSocketIds.get(playerId) ?? []) {
+    for (const io of playerIos) io.sockets.sockets.get(socketId)?.emit('player:crowd-bet', card)
+  }
+}
+
+function emitCrowdBets() {
+  for (const player of state.players) emitCrowdBetTo(player.id)
+}
+
+function openCrowdBet(kind: CrowdBetKind, startedAt: number, durationMs: number) {
+  crowdPicks.clear()
+  state.crowdBet = { ...createEmptyCrowdBet(), kind, phase: showConfig.crowdBets.enabled ? 'open' : 'idle', startedAt, durationMs }
+  if (!showConfig.crowdBets.enabled) state.crowdBet = createEmptyCrowdBet()
+  refreshCrowdBetCounts()
+  emitCrowdBets()
+}
+
+// The window ends (the decision opens, the first question opens). The picks wait for the result.
+function closeCrowdBet() {
+  if (state.crowdBet.phase !== 'open') return
+  state.crowdBet = { ...state.crowdBet, phase: 'closed', startedAt: null }
+  emitCrowdBets()
+}
+
+function resetCrowdBet() {
+  crowdPicks.clear()
+  state.crowdBet = createEmptyCrowdBet()
+  emitCrowdBets()
+}
+
+function placeCrowdBet(playerId: string | undefined, rawChoice: unknown): CrowdBetPlaceResult {
+  const bet = state.crowdBet
+  const player = playerId ? state.players.find((candidate) => candidate.id === playerId) : undefined
+  if (!player?.connected) return { ok: false, error: 'Joueur inconnu.' }
+  if (!showConfig.crowdBets.enabled || bet.phase !== 'open' || !bet.kind) {
+    return { ok: false, error: 'Les paris ne sont pas ouverts.' }
+  }
+  if (!player.team) return { ok: false, error: 'Rejoins un crew pour parier.' }
+  if (crowdBetDuelIds(bet.kind).includes(player.id)) return { ok: false, error: 'Tu joues ce duel : pas de pari.' }
+  if (typeof rawChoice !== 'string' || !(crowdBetChoices(bet.kind) as string[]).includes(rawChoice)) {
+    return { ok: false, error: 'Choix invalide.' }
+  }
+  if (crowdPicks.has(player.id)) return { ok: false, error: 'Ton pari est déjà placé.' }
+  const choice = rawChoice as CrowdBetChoice
+  crowdPicks.set(player.id, choice)
+  emitCrowdBetTo(player.id)
+  updateState()
+  return { ok: true, choice }
+}
+
+// The duel is decided: right bets add the stake to the bettor's crew, wrong ones take it. No bet, no change.
+function settleCrowdBet(truth: CrowdBetChoice) {
+  const bet = state.crowdBet
+  if (!bet.kind || (bet.phase !== 'open' && bet.phase !== 'closed')) return
+  const stake = showConfig.crowdBets.stakePoints
+  const picks: Array<{ playerId: string; choice: CrowdBetChoice }> = []
+  const delta: Record<CrewId, number> = { pink: 0, cyan: 0 }
+  for (const [playerId, choice] of crowdPicks) {
+    const player = state.players.find((candidate) => candidate.id === playerId)
+    if (!player?.team) continue
+    const change = choice === truth ? stake : -stake
+    creditPlayer(player, change, 'crowdBet')
+    delta[player.team] += change
+    picks.push({ playerId, choice })
+  }
+  crowdPicks.clear()
+  state.crowdBet = picks.length === 0
+    ? { ...createEmptyCrowdBet(), kind: bet.kind, phase: 'closed' }
+    : { ...bet, phase: 'result', startedAt: null, placed: picks.length, result: { truth, picks, delta } }
+  emitCrowdBets()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -5194,6 +5365,7 @@ function applyShowConfig(nextConfig: ShowConfig) {
   state.alibi = createEmptyAlibiState()
   state.buyIn = createEmptyBuyInState()
   state.theSwitch = createEmptyTheSwitchState()
+  resetCrowdBet()
   state.viceFm = createEmptyViceFmState()
   state.finale = createEmptyFinaleState()
 }
@@ -5201,6 +5373,7 @@ function applyShowConfig(nextConfig: ShowConfig) {
 function updateState(patch: Partial<RoomState> = {}) {
   const now = Date.now()
   Object.assign(state, patch, { updatedAt: now, serverNow: now })
+  refreshCrowdBetCounts()
   syncLedger()
   for (const socket of hostIo.sockets.sockets.values()) {
     const includeHeistSecret = socket.handshake.auth?.role === 'host'
@@ -5241,6 +5414,7 @@ function hostState(includeHostSecrets: boolean): RoomState {
     },
     safeCracker: toSafeCrackerState(includeHostSecrets),
     dyePack: { ...state.dyePack },
+    crowdBet: toCrowdBetState(),
     alibi: toAlibiState(),
     buyIn: toBuyInState(),
     theSwitch: {
@@ -5314,6 +5488,7 @@ function publicState(): RoomState {
     },
     safeCracker: toSafeCrackerState(false),
     dyePack: { ...state.dyePack },
+    crowdBet: toCrowdBetState(),
     alibi: toAlibiState(),
     buyIn: toBuyInState(),
     theSwitch: {

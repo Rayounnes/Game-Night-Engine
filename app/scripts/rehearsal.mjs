@@ -2799,8 +2799,369 @@ try {
   await waitFor(() => state.step === null, 'payout show accusation done')
   passed('moles part 2: the Buy-In payout comes before a step; no mission when Vice FM does not follow the accusation')
 
+  // ===============================================================================================
+  // Crowd bets on the duels (The Switch, The Alibi). Every block saves the show it needs.
+  // ===============================================================================================
+  const crowdCards = new Map()
+  const crowdLog = players.map(() => [])
+  players.forEach((socket, index) => socket.on('player:crowd-bet', (payload) => {
+    crowdCards.set(index, payload)
+    crowdLog[index].push(payload)
+  }))
+  const STAKE = 100
+  const BET_KEYS = 'durationMs,kind,of,phase,placed,result,stake,startedAt'
+  const clearCrowdLog = () => crowdLog.forEach((log) => { log.length = 0 })
+  const placeBet = (index, choice) => acknowledge(players[index], 'player:crowd-bet', choice)
+  const realScores = () => new Map(state.players.map((player) => [player.id, player.teamScore]))
+
+  async function crowdConfig(label, edit) {
+    return await saveMoleConfig(label, (config) => {
+      for (const key of miniGameKeys) config.games[key].mini = false
+      config.games.quiz.questions = config.games.quiz.questions.slice(0, 1)
+      config.moles = { ...config.moles, enabled: false }
+      config.ending = { darkLedger: false, darkFrom: 'fm', nightInNumbers: false }
+      config.crowdBets = { enabled: true, stakePoints: STAKE }
+      config.games.switch.transitionMs = 0
+      config.games.alibi.transitionMs = 0
+      edit(config)
+    })
+  }
+
+  async function pickGame(segment, label) {
+    const before = state.updatedAt
+    host.emit('host:test-select-segment', segment)
+    await waitFor(() => state.updatedAt !== before && state.showFlow.currentSegment === segment && state.quiz.status === 'teams', `picker ${segment}: ${label}`)
+  }
+
+  const everyone = () => [...Array(players.length).keys()]
+  const noCards = (label) => {
+    if (everyone().some((index) => crowdCards.get(index))) throw new Error(`${label}: a phone still has a bet card`)
+  }
+
+  // Counts only, on every public view and on the host console: no pick, no result.
+  function assertBetsHidden(label, placedCount) {
+    for (const [name, view] of [['TV', screenState], ['host', state], ...everyone().map((index) => [`phone ${index + 1}`, playerStates.get(index)])]) {
+      if (Object.keys(view.crowdBet).sort().join() !== BET_KEYS) throw new Error(`${label}: unexpected bet fields on the ${name}: ${Object.keys(view.crowdBet)}`)
+      if (view.crowdBet.result !== null || JSON.stringify(view).includes('"picks"')) throw new Error(`${label}: a pick reached the ${name} before the result`)
+      if (view.crowdBet.placed !== placedCount) throw new Error(`${label}: the ${name} counts ${view.crowdBet.placed} bets, expected ${placedCount}`)
+    }
+  }
+
+  // A phone only ever gets its own pick.
+  function assertOwnPicksOnly(label, placed) {
+    for (const index of everyone()) {
+      for (const card of crowdLog[index]) {
+        if (card && card.picked !== null && card.picked !== placed.get(index)) throw new Error(`${label}: phone ${index + 1} got a pick that is not its own: ${JSON.stringify(card)}`)
+      }
+    }
+  }
+
+  // What the bets should have moved: +stake for a right one, -stake for a wrong one.
+  function betEffects(bets, truth) {
+    const byPlayer = new Map()
+    const byCrew = { pink: 0, cyan: 0 }
+    for (const [index, choice] of bets) {
+      const change = choice === truth ? STAKE : -STAKE
+      byPlayer.set(playerIds[index], change)
+      byCrew[teamOfIndex(index)] += change
+    }
+    return { byPlayer, byCrew }
+  }
+
+  function assertPaid(label, before, extra, bets, truth) {
+    const effects = betEffects(bets, truth)
+    for (const player of state.players) {
+      const expected = (before.get(player.id) ?? 0) + (extra.get(player.id) ?? 0) + (effects.byPlayer.get(player.id) ?? 0)
+      if (player.teamScore !== expected) throw new Error(`${label}: ${player.nickname} has ${player.teamScore}, expected ${expected}`)
+    }
+    for (const view of [state, screenState]) {
+      const result = view.crowdBet.result
+      if (!result || result.truth !== truth || result.picks.length !== bets.length) throw new Error(`${label}: wrong bet result ${JSON.stringify(result)}`)
+      if (result.delta.pink !== effects.byCrew.pink || result.delta.cyan !== effects.byCrew.cyan) throw new Error(`${label}: wrong crew amounts ${JSON.stringify(result.delta)}`)
+      for (const [index, choice] of bets) {
+        if (!result.picks.some((pick) => pick.playerId === playerIds[index] && pick.choice === choice)) throw new Error(`${label}: pick of phone ${index + 1} missing`)
+      }
+    }
+  }
+
+  {
+  // ---- The Switch, with the ledger dark. Money first (a match in The Alibi), so a hidden total is not zero. ----
+  await crowdConfig('crowd switch', (config) => {
+    config.sequence = ['quiz', 'alibi', 'switch']
+    config.ending = { darkLedger: true, darkFrom: 'switch', nightInNumbers: false }
+    config.games.alibi.turns = 2
+    config.games.alibi.questionsPerTurn = 1
+  })
+  await pickGame('alibi', 'crowd switch')
+  host.emit('host:alibi-start')
+  for (let turn = 0; turn < 2; turn += 1) {
+    await waitFor(() => state.alibi.status === 'setup' && state.alibi.turnIndex === turn, `crowd switch alibi setup ${turn + 1}`, 12_000)
+    host.emit('host:alibi-start-prep')
+    await waitFor(() => state.alibi.status === 'prep', 'crowd switch alibi prep')
+    host.emit('host:alibi-end-prep')
+    await waitFor(() => state.alibi.status === 'question', 'crowd switch alibi question')
+    host.emit('host:alibi-reveal')
+    await waitFor(() => state.alibi.status === 'compare', 'crowd switch alibi compare')
+    host.emit('host:alibi-match')
+    await waitFor(() => state.alibi.status === 'verdict', 'crowd switch alibi verdict')
+    host.emit('host:alibi-next')
+    await waitFor(() => state.alibi.status === 'summary', 'crowd switch alibi summary')
+    if (state.crowdBet.phase === 'result' && state.crowdBet.result) throw new Error('A bet result appeared although nobody bet')
+    host.emit('host:alibi-next')
+  }
+  await waitFor(() => state.alibi.status === 'scoreboard', 'crowd switch alibi scoreboard')
+  host.emit('host:alibi-finish')
+  await waitFor(() => state.showFlow.currentSegment === 'switch' && state.ledger.dark, 'crowd switch: the ledger is dark')
+  host.emit('host:switch-start')
+  await waitFor(() => state.theSwitch.status === 'setup' && state.theSwitch.roundIndex === 0, 'crowd switch setup', 10_000)
+  clearCrowdLog()
+  const duelIdx = [indexOfPlayer(state.theSwitch.insiderId), indexOfPlayer(state.theSwitch.deciderId)]
+  const watchers = everyone().filter((index) => !duelIdx.includes(index))
+  if (watchers.length !== 6) throw new Error('The Switch left an unexpected number of watchers')
+  // Before the window.
+  const tooEarly = await placeBet(watchers[0], 'insider')
+  if (tooEarly.ok || state.crowdBet.phase !== 'idle') throw new Error('A bet was accepted before the bluff')
+  host.emit('host:switch-start-bluff')
+  await waitFor(() => state.crowdBet.phase === 'open' && screenState.crowdBet.phase === 'open' && playerStates.get(watchers[0])?.crowdBet.phase === 'open', 'crowd switch bets open with the bluff')
+  if (state.crowdBet.kind !== 'switch' || state.crowdBet.of !== 6 || state.crowdBet.placed !== 0 || state.crowdBet.stake !== STAKE) {
+    throw new Error(`Unexpected open bet: ${JSON.stringify(state.crowdBet)}`)
+  }
+  if (state.crowdBet.startedAt !== state.theSwitch.startedAt || state.crowdBet.durationMs !== state.theSwitch.durationMs) throw new Error('The bet window does not follow the bluff clock')
+  await waitFor(() => watchers.every((index) => crowdCards.get(index)?.kind === 'switch' && crowdCards.get(index).picked === null) && duelIdx.every((index) => !crowdCards.get(index)), 'cards for the watchers only')
+  // Refusals.
+  const betRefusals = [
+    ['a duel player', await placeBet(duelIdx[0], 'insider')],
+    ['the other duel player', await placeBet(duelIdx[1], 'decider')],
+    ['a choice of the other game', await placeBet(watchers[0], 'holds')],
+    ['a word of the game', await placeBet(watchers[0], 'keep')],
+    ['an empty choice', await placeBet(watchers[0], '')],
+    ['a number', await placeBet(watchers[0], 1)],
+    ['an object', await placeBet(watchers[0], { choice: 'insider' })],
+    ['null', await placeBet(watchers[0], null)],
+    ['a list', await placeBet(watchers[0], ['insider'])],
+  ]
+  for (const [what, result] of betRefusals) {
+    if (result.ok) throw new Error(`A bet from ${what} was accepted`)
+    if (typeof result.error !== 'string' || result.error.length === 0 || /sac|argent|initié|insider|decider|money|empty/i.test(result.error)) throw new Error(`The refusal for ${what} says too much or nothing: ${result.error}`)
+  }
+  players[watchers[0]].emit('player:crowd-bet', 'insider')
+  await sleep(100)
+  if (state.crowdBet.placed !== 0 || state.crowdBet.of !== 6) throw new Error('A refused bet changed the counts')
+  // Five bets: three on the insider, two on the decider. The sixth watcher does not bet.
+  const placed = new Map()
+  const plan = [[watchers[0], 'insider'], [watchers[1], 'insider'], [watchers[2], 'decider'], [watchers[3], 'insider'], [watchers[4], 'decider']]
+  for (const [index, choice] of plan) {
+    const result = await placeBet(index, choice)
+    if (!result.ok || result.choice !== choice) throw new Error(`A valid bet was refused: ${result.error}`)
+    placed.set(index, choice)
+    await waitFor(() => crowdCards.get(index)?.picked === choice && state.crowdBet.placed === placed.size && screenState.crowdBet.placed === placed.size, `bet ${placed.size} counted`)
+  }
+  const secondBet = await placeBet(watchers[0], 'decider')
+  const sameBet = await placeBet(watchers[0], 'insider')
+  if (secondBet.ok || sameBet.ok) throw new Error('A second bet was accepted')
+  assertBetsHidden('switch bets open', 5)
+  assertOwnPicksOnly('switch bets open', placed)
+  // Reconnection: the card of a player who has not bet, the pick of one who has, nothing for a duel player.
+  const backIdle = await reconnectAs(watchers[5])
+  if (backIdle.currentCrowdBet?.kind !== 'switch' || backIdle.currentCrowdBet.picked !== null) throw new Error('A reconnecting watcher did not get the open card')
+  const backBet = await reconnectAs(watchers[0])
+  if (backBet.currentCrowdBet?.picked !== 'insider') throw new Error('A reconnecting bettor did not get their pick back')
+  const backDuel = await reconnectAs(duelIdx[0])
+  if (backDuel.currentCrowdBet !== null) throw new Error('A duel player got a bet card on reconnection')
+  if (JSON.stringify(backIdle.state).includes('"picks"') || backIdle.state.crowdBet.result !== null) throw new Error('The join state carried a pick')
+  // Dark ledger with bets placed: nothing adds up to a crew total.
+  assertDark('The Switch with bets open')
+  // The window closes with the bluff.
+  host.emit('host:switch-end-bluff')
+  await waitFor(() => state.theSwitch.status === 'decision' && state.crowdBet.phase === 'closed' && screenState.crowdBet.phase === 'closed', 'crowd switch bets closed with the decision')
+  const tooLate = await placeBet(watchers[5], 'decider')
+  if (tooLate.ok) throw new Error('A bet was accepted after the decision opened')
+  await waitFor(() => everyone().every((index) => !crowdCards.get(index)), 'cards withdrawn when the window closed')
+  assertBetsHidden('switch bets closed', 5)
+  const switchBefore = realScores()
+  host.emit('host:switch-decide', 'keep')
+  await waitFor(() => state.theSwitch.status === 'result' && screenState.crowdBet.phase === 'result', 'crowd switch result')
+  const switchTruth = state.theSwitch.moneyHolderId === state.theSwitch.insiderId ? 'insider' : 'decider'
+  assertPaid('switch result', switchBefore, new Map([[state.theSwitch.moneyHolderId, 500]]), [...placed], switchTruth)
+  assertDark('The Switch with bets paid')
+  for (const view of [screenState, playerStates.get(watchers[0]), playerStates.get(duelIdx[0])]) {
+    if (view.crowdBet.phase !== 'result' || view.crowdBet.result.picks.length !== 5) throw new Error('The result of the bets did not reach every public view')
+  }
+  noCards('switch result')
+  // Duel two: nobody bets. Nothing moves but the money in the bag, and the bets show nothing.
+  host.emit('host:switch-next')
+  await waitFor(() => state.theSwitch.status === 'setup' && state.theSwitch.roundIndex === 1 && state.crowdBet.phase === 'idle' && state.crowdBet.result === null, 'crowd switch second duel')
+  host.emit('host:switch-start-bluff')
+  await waitFor(() => state.crowdBet.phase === 'open', 'crowd switch second bets open')
+  host.emit('host:switch-end-bluff')
+  await waitFor(() => state.theSwitch.status === 'decision', 'crowd switch second decision')
+  const noBetBefore = realScores()
+  host.emit('host:switch-decide', 'switch')
+  await waitFor(() => state.theSwitch.status === 'result', 'crowd switch second result')
+  for (const player of state.players) {
+    const expected = (noBetBefore.get(player.id) ?? 0) + (player.id === state.theSwitch.moneyHolderId ? 500 : 0)
+    if (player.teamScore !== expected) throw new Error('A duel without bets changed a score by something else than the bag')
+  }
+  if (state.crowdBet.result !== null || screenState.crowdBet.result !== null || state.crowdBet.phase === 'result') throw new Error('An empty bet produced a result')
+  passed('crowd bets: The Switch opens with the bluff and closes with the decision; exact totals right and wrong; no bet changes nothing')
+  passed('crowd bets: refusals (duel players, no crew, second bet, bad choice, bad payload, before and after the window) say why and nothing else')
+  passed('crowd bets: reconnection brings back the card, the pick, or nothing for a duel player')
+  passed('crowd bets: before the result only counts leave the server, and a phone only gets its own pick')
+  passed('crowd bets: the dark ledger still shows no total with bets placed and paid')
+
+  // ---- The Alibi: holds with more than half of the questions matched, falls otherwise. ----
+  await crowdConfig('crowd alibi', (config) => {
+    config.sequence = ['quiz', 'alibi']
+    config.games.alibi.turns = 2
+    config.games.alibi.questionsPerTurn = 2
+  })
+  await pickGame('alibi', 'crowd alibi')
+  host.emit('host:alibi-start')
+  const alibiTurns = [
+    { judges: ['match', 'match'], truth: 'holds', bets: [['falls'], ['holds'], ['holds'], ['falls']] },
+    { judges: ['match', 'mismatch'], truth: 'falls', bets: [['holds'], ['falls'], ['falls']] },
+  ]
+  for (const [turnIndex, turn] of alibiTurns.entries()) {
+    await waitFor(() => state.alibi.status === 'setup' && state.alibi.turnIndex === turnIndex, `crowd alibi setup ${turnIndex + 1}`, 12_000)
+    if (state.crowdBet.phase !== 'idle' || state.crowdBet.result !== null) throw new Error('The previous turn left a bet behind')
+    clearCrowdLog()
+    const suspects = state.alibi.suspectIds.map(indexOfPlayer)
+    // The suspects' own crew mates come first: they bet against their own crew.
+    const crowd = everyone().filter((index) => !suspects.includes(index)).sort((left, right) => Number(teamOfIndex(right) === state.alibi.team) - Number(teamOfIndex(left) === state.alibi.team))
+    const early = await placeBet(crowd[0], 'holds')
+    if (early.ok) throw new Error('An alibi bet was accepted before the preparation')
+    host.emit('host:alibi-start-prep')
+    await waitFor(() => state.alibi.status === 'prep' && state.crowdBet.phase === 'open' && screenState.crowdBet.phase === 'open', `crowd alibi bets open ${turnIndex + 1}`)
+    if (state.crowdBet.kind !== 'alibi' || state.crowdBet.of !== 6 || state.crowdBet.startedAt !== state.alibi.startedAt || state.crowdBet.durationMs !== state.alibi.durationMs) throw new Error(`Unexpected alibi bet window: ${JSON.stringify(state.crowdBet)}`)
+    await waitFor(() => crowd.every((index) => crowdCards.get(index)?.kind === 'alibi' && crowdCards.get(index).picked === null) && suspects.every((index) => !crowdCards.get(index)), `alibi cards ${turnIndex + 1}`)
+    for (const [what, result] of [
+      ['a suspect', await placeBet(suspects[0], 'holds')],
+      ['the other suspect', await placeBet(suspects[1], 'falls')],
+      ['a choice of The Switch', await placeBet(crowd[0], 'insider')],
+      ['a number', await placeBet(crowd[0], 0)],
+      ['an object', await placeBet(crowd[0], { choice: 'holds' })],
+    ]) {
+      if (result.ok) throw new Error(`An alibi bet from ${what} was accepted`)
+    }
+    const alibiPlaced = new Map()
+    for (const [offset, [choice]] of turn.bets.entries()) {
+      // A player of the suspects' own crew may bet against it.
+      const result = await placeBet(crowd[offset], choice)
+      if (!result.ok) throw new Error(`A valid alibi bet was refused: ${result.error}`)
+      alibiPlaced.set(crowd[offset], choice)
+    }
+    await waitFor(() => state.crowdBet.placed === alibiPlaced.size && screenState.crowdBet.placed === alibiPlaced.size, `alibi bets counted ${turnIndex + 1}`)
+    if (!crowd.some((index) => alibiPlaced.has(index) && teamOfIndex(index) === state.alibi.team)) throw new Error('No crew mate of the suspects bet in this check')
+    assertBetsHidden('alibi bets open', alibiPlaced.size)
+    assertOwnPicksOnly('alibi bets open', alibiPlaced)
+    host.emit('host:alibi-end-prep')
+    await waitFor(() => state.alibi.status === 'question' && state.crowdBet.phase === 'closed', `alibi bets closed with the first question ${turnIndex + 1}`)
+    const lateBet = await placeBet(crowd[5], 'holds')
+    if (lateBet.ok) throw new Error('An alibi bet was accepted once the first question opened')
+    await waitFor(() => everyone().every((index) => !crowdCards.get(index)), 'alibi cards withdrawn')
+    const turnBefore = realScores()
+    const matchPaid = new Map()
+    for (const [questionIndex, judge] of turn.judges.entries()) {
+      if (questionIndex > 0) {
+        host.emit('host:alibi-next')
+        await waitFor(() => state.alibi.status === 'question' && state.alibi.questionIndex === questionIndex, `alibi question ${questionIndex + 1}`)
+      }
+      host.emit('host:alibi-reveal')
+      await waitFor(() => state.alibi.status === 'compare', 'alibi compare')
+      host.emit(judge === 'match' ? 'host:alibi-match' : 'host:alibi-mismatch')
+      await waitFor(() => state.alibi.status === 'verdict', 'alibi verdict')
+      if (judge === 'match') matchPaid.set(state.alibi.suspectIds[0], (matchPaid.get(state.alibi.suspectIds[0]) ?? 0) + 150)
+      if (state.crowdBet.phase === 'result') throw new Error('The bets were paid before the summary')
+    }
+    for (const player of state.players) {
+      if (player.teamScore !== (turnBefore.get(player.id) ?? 0) + (matchPaid.get(player.id) ?? 0)) throw new Error('A bet moved money before the turn summary')
+    }
+    host.emit('host:alibi-next')
+    await waitFor(() => state.alibi.status === 'summary' && screenState.crowdBet.phase === 'result', `alibi summary ${turnIndex + 1}`)
+    assertPaid(`alibi turn ${turnIndex + 1}`, turnBefore, matchPaid, [...alibiPlaced], turn.truth)
+    if (everyone().some((index) => crowdCards.get(index))) throw new Error('A bet card is still on a phone at the summary')
+    if (turnIndex === 0) host.emit('host:alibi-next')
+  }
+  passed('crowd bets: The Alibi opens with the preparation, closes with the first question, pays at the summary (holds above half, falls at half), exact totals')
+
+  // ---- Feature off: nothing opens, the event is refused, the scores are those of the plain games. ----
+  await crowdConfig('crowd off', (config) => {
+    config.sequence = ['quiz', 'switch', 'alibi']
+    config.crowdBets = { enabled: false, stakePoints: STAKE }
+    config.games.alibi.turns = 1
+    config.games.alibi.questionsPerTurn = 1
+  })
+  await pickGame('switch', 'crowd off')
+  host.emit('host:switch-start')
+  await waitFor(() => state.theSwitch.status === 'setup', 'crowd off switch setup', 10_000)
+  const offDuel = [indexOfPlayer(state.theSwitch.insiderId), indexOfPlayer(state.theSwitch.deciderId)]
+  const offWatchers = everyone().filter((index) => !offDuel.includes(index))
+  host.emit('host:switch-start-bluff')
+  await waitFor(() => state.theSwitch.status === 'bluff', 'crowd off switch bluff')
+  await sleep(100)
+  if (state.crowdBet.phase !== 'idle' || screenState.crowdBet.phase !== 'idle' || everyone().some((index) => crowdCards.get(index))) throw new Error('A bet opened although crowd bets are off')
+  if ((await placeBet(offWatchers[0], 'insider')).ok) throw new Error('A bet was accepted although crowd bets are off')
+  host.emit('host:switch-end-bluff')
+  await waitFor(() => state.theSwitch.status === 'decision', 'crowd off switch decision')
+  const offBefore = realScores()
+  host.emit('host:switch-decide', 'keep')
+  await waitFor(() => state.theSwitch.status === 'result', 'crowd off switch result')
+  for (const player of state.players) {
+    if (player.teamScore !== (offBefore.get(player.id) ?? 0) + (player.id === state.theSwitch.moneyHolderId ? 500 : 0)) throw new Error('A score changed with crowd bets off (The Switch)')
+  }
+  if (state.crowdBet.phase !== 'idle' || state.crowdBet.result !== null) throw new Error('The bets left a trace with the feature off (The Switch)')
+  await pickGame('alibi', 'crowd off alibi')
+  host.emit('host:alibi-start')
+  await waitFor(() => state.alibi.status === 'setup', 'crowd off alibi setup', 12_000)
+  host.emit('host:alibi-start-prep')
+  await waitFor(() => state.alibi.status === 'prep', 'crowd off alibi prep')
+  await sleep(100)
+  if (state.crowdBet.phase !== 'idle' || everyone().some((index) => crowdCards.get(index))) throw new Error('An alibi bet opened although crowd bets are off')
+  host.emit('host:alibi-end-prep')
+  await waitFor(() => state.alibi.status === 'question', 'crowd off alibi question')
+  const offAlibiBefore = realScores()
+  host.emit('host:alibi-reveal')
+  await waitFor(() => state.alibi.status === 'compare', 'crowd off alibi compare')
+  host.emit('host:alibi-match')
+  await waitFor(() => state.alibi.status === 'verdict', 'crowd off alibi verdict')
+  host.emit('host:alibi-next')
+  await waitFor(() => state.alibi.status === 'summary', 'crowd off alibi summary')
+  for (const player of state.players) {
+    if (player.teamScore !== (offAlibiBefore.get(player.id) ?? 0) + (player.id === state.alibi.suspectIds[0] ? 150 : 0)) throw new Error('A score changed with crowd bets off (The Alibi)')
+  }
+  if (state.crowdBet.phase !== 'idle' || state.crowdBet.result !== null) throw new Error('The bets left a trace with the feature off (The Alibi)')
+  passed('crowd bets: feature off, no bet opens, the event is refused, scores are those of the plain games')
+
+  // ---- Settings: validation, and what reaches the TV and the phones. ----
+  await resetToLobby('crowd settings')
+  const betSettings = await acknowledgeOnly(admin, 'admin:get-config')
+  for (const [what, crowdBets] of [
+    ['a stake above 1000', { enabled: true, stakePoints: 1001 }],
+    ['a negative stake', { enabled: true, stakePoints: -1 }],
+    ['a fractional stake', { enabled: true, stakePoints: 2.5 }],
+    ['a stake that is text', { enabled: true, stakePoints: '50' }],
+    ['a flag that is text', { enabled: 'yes', stakePoints: 50 }],
+  ]) {
+    const bad = structuredClone(betSettings.config)
+    bad.crowdBets = crowdBets
+    const refused = await acknowledge(admin, 'admin:save-config', { config: bad, expectedRevision: betSettings.config.revision })
+    if (refused.ok || !refused.errors.some((error) => error.includes('crowdBets'))) throw new Error(`The settings accepted ${what}: ${JSON.stringify(refused).slice(0, 300)}`)
+  }
+  const goodBets = structuredClone(betSettings.config)
+  goodBets.crowdBets = { enabled: true, stakePoints: 1000 }
+  const savedBets = await acknowledge(admin, 'admin:save-config', { config: goodBets, expectedRevision: betSettings.config.revision })
+  if (!savedBets.ok) throw new Error(`A valid bet setting was refused: ${savedBets.errors?.join(' ')}`)
+  await waitFor(() => state.settings.crowdBets.stakePoints === 1000 && screenState.settings.crowdBets.stakePoints === 1000 && playerStates.get(0).settings.crowdBets.enabled === true, 'bet settings reached every view')
+  passed('crowd bets: settings are validated and reach the host, the TV and the phones')
+
+  }
+
   // ---- Not enough players: no moles, and the host console says why. ----
-  await resetToLobby('too few players')
+  await saveMoleConfig('too few players', (config) => {
+    config.sequence = ['quiz', 'street', 'focus', 'wanted', 'fm']
+    config.moles = { ...config.moles, enabled: true, accusationBefore: 'fm', voteAfter: ['street', 'focus'] }
+    config.ending = { darkLedger: true, darkFrom: 'fm', nightInNumbers: true }
+  })
   for (const index of [5, 6, 7]) {
     host.emit('host:remove-player', playerIds[index])
     await waitFor(() => !state.players.some((player) => player.id === playerIds[index]), `player ${index + 1} removed`)
@@ -2817,6 +3178,31 @@ try {
   if ([0, 1, 2, 3, 4].some((index) => dossiers.get(index))) throw new Error('A phone got a dossier while no mole was dealt')
   if (screenState.moles.inPlay || playerStates.get(0).moles.inPlay) throw new Error('The TV or a phone was told that moles are in play')
   passed('moles: a crew under three players gives none, and the host console says why')
+
+  // ---- A player without a crew cannot bet, and does not count among those who may. ----
+  await crowdConfig('crowd crewless', (config) => {
+    config.sequence = ['quiz', 'alibi']
+    config.games.alibi.turns = 1
+    config.games.alibi.questionsPerTurn = 1
+  })
+  await pickGame('alibi', 'crowd crewless')
+  host.emit('host:alibi-start')
+  await waitFor(() => state.alibi.status === 'setup', 'crowd crewless alibi setup', 12_000)
+  const crewlessSocket = io(playerUrl)
+  sockets.push(crewlessSocket)
+  await waitFor(() => crewlessSocket.connected, 'crewless player connect')
+  const crewlessJoin = await acknowledge(crewlessSocket, 'player:join', { roomCode: 'VICE27', nickname: 'Invité', avatar: 'sunset' })
+  if (!crewlessJoin.ok) throw new Error(`The crewless player could not join: ${crewlessJoin.error}`)
+  await waitFor(() => state.players.some((player) => player.id === crewlessJoin.playerId && player.team === null), 'crewless player in the room')
+  host.emit('host:alibi-start-prep')
+  await waitFor(() => state.alibi.status === 'prep' && state.crowdBet.phase === 'open', 'crowd crewless bets open')
+  const crewlessBet = await acknowledge(crewlessSocket, 'player:crowd-bet', 'holds')
+  if (crewlessBet.ok || !/crew/i.test(crewlessBet.error)) throw new Error(`A player without a crew could bet, or the refusal is unclear: ${JSON.stringify(crewlessBet)}`)
+  if (state.crowdBet.of !== 3 || state.crowdBet.placed !== 0) throw new Error(`The player without a crew counts among those who may bet: ${JSON.stringify(state.crowdBet)}`)
+  await resetToLobby('crowd crewless')
+  host.emit('host:remove-player', crewlessJoin.playerId)
+  await waitFor(() => !state.players.some((player) => player.id === crewlessJoin.playerId), 'crewless player removed')
+  passed('crowd bets: a player without a crew is refused and not counted')
 
   console.log('\nPASS: complete show rehearsal')
 } finally {

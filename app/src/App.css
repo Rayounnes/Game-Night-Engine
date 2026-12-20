@@ -5955,3 +5955,20 @@ body {
 .admin-vote-points label.is-off { opacity: .4; }
 /* The names of the winners are read from across the room. */
 .fm-winner-players > div > span:last-child { font-size: clamp(1.05rem, 1.25vw, 1.6rem); }
+
+/* Crowd bet card: one size, two large choices. */
+.bet-card { min-height: 340px; align-content: start; }
+.bet-choices { display: grid; gap: 12px; }
+.bet-choice { min-height: 84px; justify-content: center; font-size: 1.4rem; text-align: center; }
+
+/* Crowd bets on the TV: a calm line during the bet, a second line at the result. */
+.crowd-bet-line { margin: 0; color: rgba(255, 255, 255, .78); font-size: clamp(1.25rem, 1.6vw, 1.8rem); font-weight: 800; }
+.crowd-bet-result { display: grid; gap: 8px; justify-items: center; }
+.crowd-bet-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(16px, 3vw, 48px); width: min(1100px, 100%); }
+.crowd-bet-column { display: grid; gap: 6px; justify-items: center; align-content: start; padding: 8px 12px; border-radius: 12px; }
+.crowd-bet-column strong { font-size: clamp(1.25rem, 1.6vw, 1.8rem); letter-spacing: .04em; }
+.crowd-bet-column.is-right strong { color: var(--gold); }
+.crowd-bet-column.is-wrong strong { color: rgba(255, 255, 255, .6); }
+.crowd-bet-column ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin: 0; padding: 0; list-style: none; }
+.crowd-bet-column li { display: flex; align-items: center; gap: 8px; font-size: clamp(1.25rem, 1.5vw, 1.7rem); font-weight: 800; }
+.crowd-bet-money { margin: 0; color: #f1b95d; font-size: clamp(1.25rem, 1.6vw, 1.8rem); font-weight: 900; }

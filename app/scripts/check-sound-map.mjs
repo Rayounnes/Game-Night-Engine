@@ -281,4 +281,16 @@ check('steps: a vote opening plays the stinger, sealing plays the vault, nothing
   assert.deepEqual(cuesForChange(sealed, done), [])
 })
 
+check('crowd bets: the payout has the cash cue, the open window and an empty bet are silent', () => {
+  const open = next(base(), (s) => { s.crowdBet = { ...s.crowdBet, kind: 'switch', phase: 'open', startedAt: 10, durationMs: 1000, of: 6 } })
+  const counted = next(open, (s) => { s.crowdBet.placed = 3 })
+  assert.deepEqual(cuesForChange(open, counted), [], 'a bet is silent')
+  const closed = next(counted, (s) => { s.crowdBet.phase = 'closed' })
+  assert.deepEqual(cuesForChange(counted, closed), [])
+  const paid = next(closed, (s) => { s.crowdBet.phase = 'result'; s.crowdBet.result = { truth: 'insider', picks: [], delta: { pink: 0, cyan: 0 } } })
+  assert.deepEqual(cuesForChange(closed, paid), ['cash'])
+  const empty = next(closed, (s) => { s.crowdBet.kind = null; s.crowdBet.phase = 'idle' })
+  assert.deepEqual(cuesForChange(closed, empty), [])
+})
+
 console.log(`PASS: sound mapping (${passed} checks)`)
