@@ -1,6 +1,6 @@
 // Checks the pure raid rules: which gaps qualify, the draw, who is caught. No server.
 import assert from 'node:assert/strict'
-import { drawRaidGaps, pickCaught, pickFastest, qualifyingGaps } from '../server/raids.ts'
+import { drawRaidGaps, pickCaught, pickFastest, qualifyingGaps, raidsPlanned } from '../server/raids.ts'
 
 let passed = 0
 function check(label, run) {
@@ -30,6 +30,19 @@ check('with moles: a vote or the accusation takes the gap', () => {
 
 check('no Buy-In in the show: nothing is excluded for a payout', () => {
   assert.deepEqual(qualifyingGaps({ ...base, sequence: ['quiz', 'street', 'price', 'fm'] }, false), ['street', 'price'])
+})
+
+check('a raid is planned only with the feature on, a number above zero and a gap that can take one', () => {
+  const rules = { ...base, sequence }
+  assert.equal(raidsPlanned(rules, true, { enabled: true, count: 3 }), true)
+  assert.equal(raidsPlanned(rules, true, { enabled: true, count: 1 }), true)
+  // The secret job about raids is not dealt in these three nights: only the host's button would start one.
+  assert.equal(raidsPlanned(rules, true, { enabled: true, count: 0 }), false)
+  assert.equal(raidsPlanned(rules, true, { enabled: false, count: 3 }), false)
+  // Quiz, one game, the finale: the only gap is before the last game, where the accusation is due.
+  assert.equal(raidsPlanned({ ...base, sequence: ['quiz', 'heist', 'fm'] }, true, { enabled: true, count: 3 }), false)
+  // The same night without moles has that gap free.
+  assert.equal(raidsPlanned({ ...base, sequence: ['quiz', 'heist', 'fm'] }, false, { enabled: true, count: 3 }), true)
 })
 
 check('the draw takes count gaps among those given, fewer when fewer qualify, none for 0', () => {

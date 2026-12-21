@@ -78,7 +78,7 @@ import {
   type SideJobNames,
 } from './moles.ts'
 import { pickLoadingTip } from './loadingTips.ts'
-import { drawRaidGaps, pickCaught, pickFastest, qualifyingGaps } from './raids.ts'
+import { drawRaidGaps, pickCaught, pickFastest, qualifyingGaps, raidsPlanned } from './raids.ts'
 import { formatMoney } from '../src/money.ts'
 import type { BarOuPasBarRoundDefinition } from './barOuPasBarRounds.ts'
 import type { EmojiGangClue } from './emojiGangTopics.ts'
@@ -4405,7 +4405,9 @@ function dealSideJobs() {
   const eligible = state.players.filter((player) => player.team && !moleRegistry.has(player.id))
   const pool = availableSideJobTypes(showConfig.sequence, {
     crowdBetsOn: showConfig.crowdBets.enabled,
-    raidsOn: showConfig.raids.enabled,
+    // « Réflexes » needs a raid of the night's own: with the number of raids at zero, or no gap that can
+    // take one, only the host's button starts a raid, and a job must not hang on that.
+    raidsOn: raidsPlanned(raidRules(), state.moles.inPlay, showConfig.raids),
   }, roundsOfSegment)
   const names = sideJobGameNames()
   // Two players of one crew do not get the same type when another is free: tracked per crew.
@@ -5336,14 +5338,16 @@ function clearRaidPlan() {
   stopRaid()
 }
 
+// What decides where a raid may strike: the order, and the gaps a vote or the accusation takes.
+function raidRules() {
+  return { sequence: showConfig.sequence, accusationBefore: showConfig.moles.accusationBefore, voteAfter: showConfig.moles.voteAfter }
+}
+
 // When the crews are formed: which gaps of the night get a raid.
 function drawRaids() {
   raidGapsDrawn = new Set()
   if (!showConfig.raids.enabled) return
-  const gaps = qualifyingGaps(
-    { sequence: showConfig.sequence, accusationBefore: showConfig.moles.accusationBefore, voteAfter: showConfig.moles.voteAfter },
-    state.moles.inPlay,
-  )
+  const gaps = qualifyingGaps(raidRules(), state.moles.inPlay)
   raidGapsDrawn = drawRaidGaps(gaps, showConfig.raids.count)
 }
 

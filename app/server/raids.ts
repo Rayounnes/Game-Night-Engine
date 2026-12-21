@@ -20,6 +20,13 @@ export function qualifyingGaps(rules: StepRules, molesInPlay: boolean): SegmentI
   })
 }
 
+// Will the night have a raid of its own? The feature on, a number above zero, and a gap that can take
+// one. A secret job about raids is dealt only then: the host can still start a raid by hand, but a job
+// must not hang on that.
+export function raidsPlanned(rules: StepRules, molesInPlay: boolean, raids: { enabled: boolean; count: number }): boolean {
+  return raids.enabled && raids.count > 0 && qualifyingGaps(rules, molesInPlay).length > 0
+}
+
 // `count` of the qualifying gaps, at random. Fewer when fewer qualify.
 export function drawRaidGaps(gaps: SegmentId[], count: number, random: () => number = Math.random): Set<SegmentId> {
   const pool = [...gaps]
