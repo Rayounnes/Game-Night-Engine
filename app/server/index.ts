@@ -349,6 +349,9 @@ hostApp.get('/{*path}', (_request, response) => {
 })
 
 guestApp.use('/assets', express.static(join(distDirectory, 'assets')))
+// The backdrop pictures and the icon the player page asks for. Without them a phone got 404s and no backdrop.
+guestApp.use('/world', express.static(join(distDirectory, 'world')))
+guestApp.get('/favicon.svg', (_request, response) => response.sendFile(join(distDirectory, 'favicon.svg')))
 guestApp.use('/most-wanted', express.static(getUploadedMediaDirectory('most-wanted')))
 guestApp.use('/vice-price', express.static(getUploadedMediaDirectory('vice-price')))
 guestApp.use('/vice-fm', express.static(getUploadedMediaDirectory('vice-fm')))
