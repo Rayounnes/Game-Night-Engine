@@ -1423,7 +1423,8 @@ function SafeCrackerTransitionPhone({ connected, player, state }: { connected: b
       <motion.section className="waiting-card glass-panel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
         <Vault size={62} aria-hidden="true" />
         <p className="eyebrow">{state.settings.gameNames.safe.toUpperCase()}</p>
-        <h1>Ouvre<br />le coffre.</h1>
+        {/* Not « Ouvre le coffre. »: that is The Heist's line, two games later in the night. */}
+        <h1>Trouve<br />le code.</h1>
         <strong className="transition-phone-countdown">{Math.ceil(remainingMs / 1000)}</strong>
         <p className="waiting-message">Ton indice reste secret. Parle avec ton crew.</p>
         <div className="pulse-line"><span /></div>
