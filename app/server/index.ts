@@ -339,6 +339,11 @@ hostApp.use('/most-wanted', express.static(getUploadedMediaDirectory('most-wante
 hostApp.use('/vice-price', express.static(getUploadedMediaDirectory('vice-price')))
 hostApp.use('/vice-fm', express.static(getUploadedMediaDirectory('vice-fm')))
 hostApp.use(express.static(distDirectory, { index: false }))
+// The host port has no player socket: a join from it never got an answer and the form stayed on
+// « CRÉATION… ». The player page on this Mac lives on the simulator port, also loopback only.
+hostApp.get('/play', (_request, response) => {
+  response.redirect(`http://${hostAddress}:${simulatorPort}/play`)
+})
 hostApp.get('/{*path}', (_request, response) => {
   response.sendFile(join(distDirectory, 'index.html'))
 })

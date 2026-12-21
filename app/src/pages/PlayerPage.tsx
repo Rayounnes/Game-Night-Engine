@@ -275,7 +275,8 @@ export function PlayerPage() {
     setError('')
     setJoining(true)
 
-    socket.emit(
+    // With a time limit: without an answer the form must not stay on « CRÉATION… » for ever.
+    socket.timeout(8000).emit(
       'player:join',
       {
         roomCode: effectiveRoomCode,
@@ -284,8 +285,12 @@ export function PlayerPage() {
         playerId: playerId || undefined,
         resumeToken: resumeToken || undefined,
       },
-      (result: JoinResult) => {
+      (timedOut: Error | null, result: JoinResult) => {
         setJoining(false)
+        if (timedOut) {
+          setError('Pas de réponse du serveur. Réessaie.')
+          return
+        }
         if (!result.ok) {
           setError(result.error)
           return
