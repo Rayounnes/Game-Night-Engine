@@ -10,6 +10,7 @@ import { PlayerAvatar } from '../components/PlayerAvatar'
 import { PlayerIdCard } from '../components/PlayerIdCard'
 import { VicePriceIcon } from '../components/VicePriceIcon'
 import { formatPrice } from '../formatPrice'
+import { deName } from '../french'
 import { phoneClockState } from '../blackout'
 import { crewTotalLabel, crewTotalText, crewWord, formatMoney, formatMoneyDelta } from '../money'
 import {
@@ -3188,7 +3189,7 @@ function CrowdBetPhone({ card, connected, onBet, player, state }: {
       ]
   const question = card.kind === 'switch'
     ? 'Qui repart avec l’argent ?'
-    : `L’alibi de ${duel.map((suspect) => suspect?.nickname ?? '').join(' et ')} tient-il ?`
+    : `L’alibi ${deName(duel.map((suspect) => suspect?.nickname ?? '').join(' et '))} tient-il ?`
   async function place(choice: CrowdBetChoice) {
     if (pending) return
     setPending(true)

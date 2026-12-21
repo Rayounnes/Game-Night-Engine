@@ -3,6 +3,7 @@ import type { Socket } from 'socket.io-client'
 import { PlayerAvatar } from '../components/PlayerAvatar'
 import { HoldToReveal } from '../components/HoldToReveal'
 import { SoundControl } from '../components/SoundControl'
+import { deName } from '../french'
 import { crewWord, formatMoney, formatMoneyDelta } from '../money'
 import type { FinaleStep, NightTile, RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
@@ -1520,7 +1521,7 @@ function MolesPanel({ state }: { state: RoomState }) {
             ))}
             {(moles.report?.missions ?? []).map((mission) => (
               <div className="moles-entry" key={`mission-${mission.owner}`}>
-                <strong>Mission de {mission.owner}</strong>
+                <strong>Mission {deName(mission.owner)}</strong>
                 <span>{mission.progress}/{mission.goal}{mission.done ? ' · réussie' : ''}</span>
               </div>
             ))}

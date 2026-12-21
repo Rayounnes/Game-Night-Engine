@@ -3252,7 +3252,9 @@ try {
       await sleep(150)
       if (state.loading.tip !== tip) throw new Error('The tip changed during the gap')
       if (tip.includes('{joueur}')) throw new Error('The placeholder was not replaced')
-      if (tip.startsWith('Chargement des excuses de ') && !nicknames().includes(tip.slice('Chargement des excuses de '.length, -1))) throw new Error(`The name in the tip is not a connected player with a crew: ${tip}`)
+      // « de Léa » or « d’Ali »: the e goes before a name that starts with a vowel sound.
+      const excuses = /^Chargement des excuses (?:de |d’)(.+)…$/.exec(tip)
+      if (excuses && !nicknames().includes(excuses[1])) throw new Error(`The name in the tip is not a connected player with a crew: ${tip}`)
       seen.push(tip)
     }
     if (new Set(seen.slice(0, 2)).size !== 2) throw new Error(`A tip came back before the list was used: ${seen}`)

@@ -1,4 +1,5 @@
 // The tips of the loading screen, and the pure rule that picks one. No state, no sockets.
+import { startsWithVowelSound } from '../src/french.ts'
 
 export const defaultLoadingTips: string[] = [
   `Appuyer plus fort sur le buzzer ne le rend pas plus rapide. {joueur} vérifie quand même.`,
@@ -50,5 +51,15 @@ export function pickLoadingTip(
   used.add(tip)
   if (!tip.includes(TIP_PLACEHOLDER)) return tip
   const name = names[Math.floor(random() * names.length)]!
-  return tip.split(TIP_PLACEHOLDER).join(name)
+  return fillTip(tip, name)
+}
+
+// The name takes the place of {joueur}. Before a name that starts with a vowel sound, « de » and « que »
+// lose their e: « les excuses d’Alexandra », not « de Alexandra ». A tip the owner writes gets it too.
+export function fillTip(tip: string, name: string): string {
+  const elided = startsWithVowelSound(name)
+  return tip
+    .replace(/\b(d|qu)e \{joueur\}/gi, (match, stem: string) => (elided ? `${stem}’${name}` : match))
+    .split(TIP_PLACEHOLDER)
+    .join(name)
 }
