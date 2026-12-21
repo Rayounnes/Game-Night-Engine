@@ -1728,6 +1728,10 @@
 .heist-phone-role { color: var(--gold); font-size: .72rem; font-weight: 1000; letter-spacing: .18em; }
 .heist-secret-word { margin: 12px 0; color: #fff; font-size: clamp(2.6rem, 13vw, 4rem); line-height: .95; overflow-wrap: anywhere; }
 .heist-phone-progress { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+/* Two classes on purpose: `.waiting-card h1` took the word's top margin away, so the « MOT SECRET » label
+   touched the word, and the instruction sat on the two counters. */
+.heist-phone-card .heist-secret-word { margin: 10px 0 14px; }
+.heist-phone-card .heist-phone-progress { margin-top: 16px; }
 .heist-phone-progress span { padding: 10px; border-radius: 12px; background: rgba(255,255,255,.07); font-size: .75rem; font-weight: 900; }
 .heist-secret-summary strong { color: var(--gold); font-size: 1.5rem; }
 .heist-host-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
@@ -1825,7 +1829,10 @@
 .wanted-answer-card h1 { margin: 10px 0 12px; text-align: center; }
 .wanted-phone-photo {
   width: 100%;
-  height: min(36vh, 300px);
+  /* The photo takes what the rest of the card leaves (about 520px), so the answer field and its button
+     stay on the screen of a phone whose browser shows its bars (about 660px high). It was 36vh: on such
+     a phone the button was cut at the bottom. On a tall screen it is 300px, as before. */
+  height: clamp(150px, calc(100svh - 520px), 300px);
   display: block;
   border: 1px solid rgba(255,255,255,.25);
   border-radius: 20px;
@@ -5323,6 +5330,9 @@ body {
 .switch-phone-card h1 { font-size: clamp(1.75rem, 8vw, 2.8rem); line-height: .98; }
 .switch-phone-timer { color: #f1b69e; font-size: 3.5rem; font-family: var(--display-font); }
 .switch-choice-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
+/* The card is not a grid, so its `gap` does nothing: the sentence sat on the timer and on the two buttons. */
+.switch-phone-card .waiting-message + .phone-timer,
+.switch-phone-card .waiting-message + .switch-choice-buttons { margin-top: 16px; }
 .switch-choice-buttons button { min-height: 62px; }
 .switch-phone-card.is-winner { border-color: rgba(241, 185, 93, .62); box-shadow: 0 0 45px rgba(241, 185, 93, .18); }
 
