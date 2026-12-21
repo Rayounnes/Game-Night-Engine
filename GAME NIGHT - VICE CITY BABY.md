@@ -343,7 +343,8 @@ Everything in this document is built. The app is checked by:
 
 - a scripted rehearsal that plays a complete show, with moles, votes, raids, bets and side jobs;
 - separate checks for money, moles, side jobs and saved shows from older versions;
-- a walk of every television screen at 1920 by 1080, with the real content and long first names.
+- a walk of every television screen at 1920 by 1080, with the real content and long first names;
+- a walk of every phone screen of every game, on a large phone and a small one, with the same content and names.
 
 Still to do:
 
@@ -368,3 +369,4 @@ Still to do:
 | December 20, 2026 | Added sound, the money theme, the dark ledger and the night in numbers. |
 | December 20, 2026 | Added the mole system, crowd bets, loading screens, police raids and side jobs. |
 | December 20, 2026 | Final pass: television readability and fit, larger lobby QR code, no impossible secret job. |
+| December 20, 2026 | Final pass on phones: every game walked on two phone sizes, Most Wanted fits a small phone, « d’Alexandra » instead of « de Alexandra ». |
