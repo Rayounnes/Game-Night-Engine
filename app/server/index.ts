@@ -1,10 +1,23 @@
 import { randomInt, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import express from 'express'
 import { createServer, type IncomingMessage } from 'node:http'
 import { Server, type Socket } from 'socket.io'
+import {
+  clearedSessionCookie,
+  createHostGate,
+  GATED_PAGES,
+  HOST_SOCKET_PATH,
+  hostedConfigProblem,
+  isSameOrigin,
+  loginPage,
+  publicUrlFromEnv,
+  safeNextPage,
+  sessionCookie,
+} from './hosted.ts'
 import {
   AVATARS,
   type AnswerResult,
@@ -109,10 +122,21 @@ const distDirectory = process.env.DIST_DIR ?? join(__dirname, '..', 'dist')
 const port = Number(process.env.PORT ?? 4173)
 const simulatorPort = Number(process.env.SIMULATOR_PORT ?? 4174)
 const hostAddress = '127.0.0.1'
-const guestAddress = process.env.GUEST_HOST ?? findPrivateAddress()
+// Hosted mode (HOSTED=1): one listener on a host on the internet. The host console, the television,
+// the admin and the test mode then sit behind HOST_PASSWORD, and the server refuses to start without it.
+const hosted = process.env.HOSTED === '1'
+const hostedProblem = hosted ? hostedConfigProblem(process.env.HOST_PASSWORD) : null
+if (hostedProblem) {
+  console.error(hostedProblem)
+  process.exit(1)
+}
+const hostGate = hosted ? createHostGate(process.env.HOST_PASSWORD!) : null
+const guestAddress = hosted ? '' : process.env.GUEST_HOST ?? findPrivateAddress()
 let showConfig = getShowConfig()
 let roomCode = (process.env.ROOM_CODE ?? showConfig.event.roomCode).toUpperCase()
-const guestUrl = `http://${guestAddress}:${port}/play`
+// Hosted: the address comes from the host's own settings, or from the first sign-in when it gives none.
+const hostedPublicUrl = hosted ? publicUrlFromEnv(process.env) : ''
+const guestUrl = hosted ? (hostedPublicUrl ? `${hostedPublicUrl}/play` : '') : `http://${guestAddress}:${port}/play`
 let quizQuestions = showConfig.games.quiz.questions
 let emojiGangTopics = capEmojiTopics(showConfig.games.emoji.topics)
 let streetScrambleRounds = capRounds('street', showConfig.games.street.rounds)
@@ -311,22 +335,37 @@ const allowListedOrigin = (allowedOrigins: Set<string>) =>
     callback(null, !origin || allowedOrigins.has(origin))
   }
 
+// Hosted: a socket must come from a page of this site, and a host socket must carry a signed-in
+// session. Both are checked before the connection exists, so nothing is read from a stranger.
+const hostedRequest = (needsSession: boolean) =>
+  (request: IncomingMessage, callback: (error: string | null, success: boolean) => void) => {
+    const fromThisSite = isSameOrigin(request.headers.origin, request.headers.host)
+    callback(null, fromThisSite && (!needsSession || hostGate!.isSignedIn(request.headers.cookie)))
+  }
+
+// Hosted: both socket servers share the one listener, each on its own path. `destroyUpgrade: false`
+// stops each from closing the other's connections.
 const hostIo = new Server(hostServer, {
   ...socketOptions,
   maxHttpBufferSize: 36 * 1024 * 1024,
-  allowRequest: allowListedOrigin(allowedHostOrigins),
+  ...(hosted ? { path: HOST_SOCKET_PATH, destroyUpgrade: false } : {}),
+  allowRequest: hosted ? hostedRequest(true) : allowListedOrigin(allowedHostOrigins),
 })
 const playerSocketOptions = {
   ...socketOptions,
-  allowRequest: allowListedOrigin(allowedPlayerOrigins),
+  ...(hosted ? { destroyUpgrade: false } : {}),
+  allowRequest: hosted ? hostedRequest(false) : allowListedOrigin(allowedPlayerOrigins),
 }
-const guestIo = new Server(guestServer, playerSocketOptions)
+const guestIo = new Server(hosted ? hostServer : guestServer, playerSocketOptions)
 const simulatorIo = new Server(simulatorServer, playerSocketOptions)
 const playerIos = [guestIo, simulatorIo]
 
 hostApp.disable('x-powered-by')
 guestApp.disable('x-powered-by')
 
+if (hosted) {
+  setUpHostedPages()
+} else {
 guestApp.use((request, _response, next) => {
   console.log(`[guest] ${request.socket.remoteAddress ?? 'unknown'} ${request.method} ${request.path}`)
   next()
@@ -365,6 +404,85 @@ guestApp.get('/play', (_request, response) => {
 guestApp.use((_request, response) => {
   response.status(404).type('text').send('Not found')
 })
+}
+
+// Hosted mode: one site. Players get the player page and its files with no password. The host
+// console, the television, the admin and the test mode ask for the password first.
+function setUpHostedPages() {
+  const gate = hostGate!
+  // The page tells its scripts where the host socket is.
+  const sendPage = (response: express.Response) => {
+    const page = readFileSync(join(distDirectory, 'index.html'), 'utf8')
+    response.type('html').send(page.replace('<head>', `<head>\n    <meta name="gn-host-io" content="${HOST_SOCKET_PATH}" />`))
+  }
+  // One proxy of the host stands in front: the visitor's address and https come from its headers.
+  hostApp.set('trust proxy', 1)
+  hostApp.use((_request, response, next) => {
+    response.setHeader('X-Content-Type-Options', 'nosniff')
+    response.setHeader('X-Frame-Options', 'DENY')
+    response.setHeader('Referrer-Policy', 'no-referrer')
+    next()
+  })
+  hostApp.get('/health', (_request, response) => {
+    response.type('text').send('ok')
+  })
+  hostApp.use('/assets', express.static(join(distDirectory, 'assets')))
+  hostApp.use('/world', express.static(join(distDirectory, 'world')))
+  hostApp.get('/favicon.svg', (_request, response) => response.sendFile(join(distDirectory, 'favicon.svg')))
+  for (const folder of ['most-wanted', 'vice-price', 'vice-fm'] as const) {
+    hostApp.use(`/${folder}`, express.static(getUploadedMediaDirectory(folder)))
+    hostApp.use(`/${folder}`, express.static(join(distDirectory, folder)))
+  }
+  hostApp.get('/', (_request, response) => response.redirect('/play'))
+  hostApp.get('/play', (_request, response) => sendPage(response))
+
+  hostApp.get('/login', (request, response) => {
+    const next = safeNextPage(request.query.next)
+    if (gate.isSignedIn(request.headers.cookie)) {
+      response.redirect(next)
+      return
+    }
+    response.setHeader('Cache-Control', 'no-store')
+    response.type('html').send(loginPage({ next }))
+  })
+  hostApp.post('/login', express.urlencoded({ extended: false, limit: '2kb' }), (request, response) => {
+    const client = request.ip ?? 'unknown'
+    const next = safeNextPage(request.body?.next)
+    response.setHeader('Cache-Control', 'no-store')
+    const token = gate.signIn(client, request.body?.password)
+    if (!token) {
+      const wait = gate.lockedFor(client)
+      const error = wait > 0 ? `Trop d’essais. Réessaie dans ${wait} secondes.` : 'Mot de passe incorrect.'
+      response.status(wait > 0 ? 429 : 401).type('html').send(loginPage({ next, error }))
+      return
+    }
+    // The host has just proved who they are: their address is the one guests are sent to.
+    if (!state.guestUrl) updateState({ guestUrl: `${request.protocol}://${request.get('host')}/play` })
+    response.setHeader('Set-Cookie', sessionCookie(token))
+    response.redirect(303, next)
+  })
+  hostApp.post('/logout', (request, response) => {
+    gate.signOut(request.headers.cookie)
+    response.setHeader('Set-Cookie', clearedSessionCookie())
+    response.redirect(303, '/login')
+  })
+  // Tells a host page whether its session still stands (it does not after the server restarts).
+  hostApp.get('/session', (request, response) => {
+    response.setHeader('Cache-Control', 'no-store')
+    response.status(gate.isSignedIn(request.headers.cookie) ? 204 : 401).end()
+  })
+  hostApp.get([...GATED_PAGES], (request, response) => {
+    response.setHeader('Cache-Control', 'no-store')
+    if (!gate.isSignedIn(request.headers.cookie)) {
+      response.redirect(`/login?next=${encodeURIComponent(request.path)}`)
+      return
+    }
+    sendPage(response)
+  })
+  hostApp.use((_request, response) => {
+    response.status(404).type('text').send('Not found')
+  })
+}
 
 hostIo.on('connection', (socket) => {
   const includeHeistSecret = socket.handshake.auth?.role === 'host'
@@ -5636,7 +5754,13 @@ function validateJoin(request: JoinRequest): string | null {
   return null
 }
 
+// Hosted mode: only a signed-in visitor gets a socket on the host server at all (see `hostedRequest`).
+function isSignedInHostSocket(socket: Socket): boolean {
+  return hosted && socket.nsp.server === hostIo
+}
+
 function isTrustedTestSocket(socket: Socket): boolean {
+  if (hosted) return socket.handshake.auth?.role === 'host' && isSignedInHostSocket(socket)
   const origin = socket.handshake.headers.origin
   const trustedOrigin = origin === undefined || allowedHostOrigins.has(origin)
   const address = socket.handshake.address
@@ -5647,6 +5771,7 @@ function isTrustedTestSocket(socket: Socket): boolean {
 }
 
 function isTrustedAdminSocket(socket: Socket): boolean {
+  if (hosted) return socket.handshake.auth?.role === 'admin' && isSignedInHostSocket(socket)
   const origin = socket.handshake.headers.origin
   const trustedOrigin = origin === undefined || allowedHostOrigins.has(origin)
   const address = socket.handshake.address
@@ -5923,16 +6048,26 @@ function isPrivateIpv4(address: string): boolean {
   )
 }
 
-hostServer.listen(port, hostAddress, () => {
-  console.log(`Host controls: http://${hostAddress}:${port}/host`)
-  console.log(`TV screen:     http://${hostAddress}:${port}/screen`)
-})
+if (hosted) {
+  // On a host, the platform's proxy reaches the app on every interface. HOSTED_BIND narrows it
+  // (127.0.0.1 to try hosted mode on the Mac).
+  const bind = process.env.HOSTED_BIND ?? '0.0.0.0'
+  hostServer.listen(port, bind, () => {
+    console.log(`Hosted mode on ${bind}:${port}. Players: /play. Host, TV, admin, test: behind the password.`)
+    console.log(hostedPublicUrl ? `Guest join: ${guestUrl}` : 'Guest address: set at the first sign-in.')
+  })
+} else {
+  hostServer.listen(port, hostAddress, () => {
+    console.log(`Host controls: http://${hostAddress}:${port}/host`)
+    console.log(`TV screen:     http://${hostAddress}:${port}/screen`)
+  })
 
-simulatorServer.listen(simulatorPort, hostAddress, () => {
-  console.log(`iOS Simulator: http://${hostAddress}:${simulatorPort}/play`)
-})
+  simulatorServer.listen(simulatorPort, hostAddress, () => {
+    console.log(`iOS Simulator: http://${hostAddress}:${simulatorPort}/play`)
+  })
 
-guestServer.listen(port, guestAddress, () => {
-  console.log(`Guest join:    ${guestUrl}`)
-  console.log('Only devices on this private Wi-Fi can connect.')
-})
+  guestServer.listen(port, guestAddress, () => {
+    console.log(`Guest join:    ${guestUrl}`)
+    console.log('Only devices on this private Wi-Fi can connect.')
+  })
+}

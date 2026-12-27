@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, Check, Copy, History, Image as ImageIcon, Music, Plus, RotateCcw, Save, Settings2, Trash2, Upload, X } from 'lucide-react'
 import { io, type Socket } from 'socket.io-client'
+import { returnToSignInWhenSignedOut, socketPathFor } from '../hostSocket'
 import { formatMoney } from '../money'
 import { VICE_PRICE_ICONS } from '../types'
 
@@ -137,7 +138,7 @@ type AdminRestoreResult =
 
 export function AdminPage() {
   const socket = useMemo<Socket>(
-    () => io({ autoConnect: false, auth: { role: 'admin' } }),
+    () => io({ autoConnect: false, auth: { role: 'admin' }, ...socketPathFor('admin') }),
     [],
   )
   const [connected, setConnected] = useState(false)
@@ -176,11 +177,13 @@ export function AdminPage() {
     socket.on('connect', onConnect)
     socket.on('disconnect', onDisconnect)
     socket.on('admin:config', onConfig)
+    const stopWatching = returnToSignInWhenSignedOut(socket, 'admin')
     socket.connect()
     return () => {
       socket.off('connect', onConnect)
       socket.off('disconnect', onDisconnect)
       socket.off('admin:config', onConfig)
+      stopWatching()
       socket.disconnect()
     }
   }, [socket])

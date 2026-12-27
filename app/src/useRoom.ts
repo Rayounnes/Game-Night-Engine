@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { io, type Socket } from 'socket.io-client'
+import { returnToSignInWhenSignedOut, socketPathFor } from './hostSocket'
 import type { RoomState } from './types'
 
 export const emptyState: RoomState = {
@@ -360,7 +361,7 @@ export const emptyState: RoomState = {
 
 export function useRoom(role: 'host' | 'screen' | 'player' | 'admin' = 'screen') {
   const socket = useMemo<Socket>(
-    () => io({ autoConnect: false, auth: { role } }),
+    () => io({ autoConnect: false, auth: { role }, ...socketPathFor(role) }),
     [role],
   )
   const [state, setState] = useState<RoomState>(emptyState)
@@ -374,15 +375,17 @@ export function useRoom(role: 'host' | 'screen' | 'player' | 'admin' = 'screen')
     socket.on('connect', onConnect)
     socket.on('disconnect', onDisconnect)
     socket.on('room:state', onState)
+    const stopWatching = returnToSignInWhenSignedOut(socket, role)
     socket.connect()
 
     return () => {
       socket.off('connect', onConnect)
       socket.off('disconnect', onDisconnect)
       socket.off('room:state', onState)
+      stopWatching()
       socket.disconnect()
     }
-  }, [socket])
+  }, [socket, role])
 
   return { socket, state, connected }
 }
