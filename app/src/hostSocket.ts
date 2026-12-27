@@ -7,6 +7,11 @@ function hostSocketPath(): string | null {
   return document.querySelector('meta[name="gn-host-io"]')?.getAttribute('content') ?? null
 }
 
+// True when the game runs online behind the host password, false on the Mac.
+export function isHostedOnline(): boolean {
+  return hostSocketPath() !== null
+}
+
 export function socketPathFor(role: 'host' | 'screen' | 'player' | 'admin'): { path?: string } {
   const path = hostSocketPath()
   return role !== 'player' && path ? { path } : {}

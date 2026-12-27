@@ -75,7 +75,9 @@ try {
   }
   assert.equal((await get('/session')).status, 401)
   for (const path of ['/index.html', '/data/show.json', '/server/index.ts', '/.env', '/nothing']) assert.equal((await get(path)).status, 404, path)
-  assert.equal(play.headers.get('x-frame-options'), 'DENY')
+  // The test mode frames the television: the site may frame itself, no other site may.
+  assert.equal(play.headers.get('x-frame-options'), 'SAMEORIGIN')
+  assert.equal(play.headers.get('content-security-policy'), "frame-ancestors 'self'")
   ok('without the password: the player page answers, the host pages send to the sign-in, the rest is 404')
 
   // ---- Sockets without a session.

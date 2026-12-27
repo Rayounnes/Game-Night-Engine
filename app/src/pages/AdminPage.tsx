@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, Check, Copy, History, Image as ImageIcon, Music, Plus, RotateCcw, Save, Settings2, Trash2, Upload, X } from 'lucide-react'
 import { io, type Socket } from 'socket.io-client'
-import { returnToSignInWhenSignedOut, socketPathFor } from '../hostSocket'
+import { isHostedOnline, returnToSignInWhenSignedOut, socketPathFor } from '../hostSocket'
 import { formatMoney } from '../money'
 import { VICE_PRICE_ICONS } from '../types'
 
@@ -886,7 +886,7 @@ export function AdminPage() {
     <main className="admin-page">
       <header className="admin-header">
         <div>
-          <p className="eyebrow">CONSOLE HÔTE · LOCAL UNIQUEMENT</p>
+          <p className="eyebrow">CONSOLE HÔTE{isHostedOnline() ? '' : ' · LOCAL UNIQUEMENT'}</p>
           <h1>Éditeur de la soirée</h1>
         </div>
         <div className="admin-header-actions">

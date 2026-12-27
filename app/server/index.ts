@@ -419,7 +419,9 @@ function setUpHostedPages() {
   hostApp.set('trust proxy', 1)
   hostApp.use((_request, response, next) => {
     response.setHeader('X-Content-Type-Options', 'nosniff')
-    response.setHeader('X-Frame-Options', 'DENY')
+    // The test mode shows the television in a frame: this site may frame itself, no other site may.
+    response.setHeader('X-Frame-Options', 'SAMEORIGIN')
+    response.setHeader('Content-Security-Policy', "frame-ancestors 'self'")
     response.setHeader('Referrer-Policy', 'no-referrer')
     next()
   })

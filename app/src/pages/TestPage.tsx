@@ -1,5 +1,6 @@
 import { ExternalLink } from 'lucide-react'
 import { TestControlDock } from '../components/TestControlDock'
+import { isHostedOnline } from '../hostSocket'
 import { useRoom } from '../useRoom'
 
 export function TestPage() {
@@ -9,7 +10,7 @@ export function TestPage() {
     <main className="test-mode-page">
       <header className="test-mode-header">
         <div>
-          <p className="eyebrow">MODE TEST · LOCAL UNIQUEMENT</p>
+          <p className="eyebrow">MODE TEST{isHostedOnline() ? '' : ' · LOCAL UNIQUEMENT'}</p>
           <h1>Pilote la soirée.</h1>
         </div>
         <div className="test-mode-header-actions">
