@@ -2,7 +2,8 @@
 
 set -u
 
-APP_DIR="/Users/rayanzer/Desktop/Game Night/GAME NIGHT - VICE CITY BABY/app"
+# The app sits next to this launcher, wherever the project folder is.
+APP_DIR="${0:A:h}/app"
 HOST_URL="http://127.0.0.1:4173/host"
 TV_URL="http://127.0.0.1:4173/screen"
 ADMIN_URL="http://127.0.0.1:4173/admin"
