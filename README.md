@@ -2,9 +2,7 @@
 
 # GAME NIGHT - VICE CITY BABY
 
-A strictly local game-night application for January 1, 2027.
-
-Nothing in this project should be uploaded, published, deployed, or pushed to a remote service.
+A game-night application for January 1, 2027. It runs on the host's Mac for players on the same Wi-Fi, or online on a Node host behind a host password. See [DEPLOY.md](DEPLOY.md) for the online mode.
 
 ## Current milestone
 
