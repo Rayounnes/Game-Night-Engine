@@ -38,6 +38,13 @@ GitHub Pages cannot run it: the game needs a live server, and Pages only serves 
 5. Deploy. Open `https://<your address>/host` and sign in.
 6. Run one instance only. The room lives in the memory of that one process.
 
+## Railway (the host in use)
+
+- Project `game-night-engine`, service `game`, volume mounted at `/data`.
+- Deploy what is in this folder: `railway up --service game --ci` from the repository root.
+- Logs: `railway logs --service game`.
+- Do not add a `railway.toml`: Railway stops reading that file on 2027-01-01. The Dockerfile at the root is enough.
+
 ## Bringing your show over
 
 The show on your Mac (`app/data/show.json`) is not in the repository. A new host starts with the default show.
