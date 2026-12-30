@@ -243,6 +243,8 @@ export const emptyState: RoomState = {
     startedAt: null,
     durationMs: 90_000,
     lockoutMs: 5_000,
+    kind: 'code',
+    answerLength: 4,
     crews: {
       pink: { hasPlayers: false, open: false, openedAfterMs: null, wrongAttempts: 0, lockedAt: null, points: 0 },
       cyan: { hasPlayers: false, open: false, openedAfterMs: null, wrongAttempts: 0, lockedAt: null, points: 0 },

@@ -591,6 +591,15 @@ export function AdminPage() {
     updateConfig((draft) => moveItem(draft.games.safe.rounds, index, offset))
   }
 
+  function setSafeKind(index: number, kind: 'code' | 'word') {
+    updateConfig((draft) => {
+      const round = draft.games.safe.rounds[index]
+      if ((round.kind ?? 'code') === kind) return
+      round.kind = kind
+      for (const team of ['pink', 'cyan'] as const) round[team].code = ''
+    })
+  }
+
   function updateSafeCrew(index: number, team: 'pink' | 'cyan', field: 'code' | 'clues', value: unknown) {
     updateConfig((draft) => {
       draft.games.safe.rounds[index][team][field] = value
@@ -1483,10 +1492,25 @@ export function AdminPage() {
                   <button aria-label="Supprimer" disabled={config.games.safe.rounds.length <= 1} onClick={() => removeSafeRound(roundIndex)} type="button"><Trash2 /></button>
                 </div>
               </div>
+              <label className="safe-admin-kind">
+                <span>Type de coffre</span>
+                <select value={round.kind === 'word' ? 'word' : 'code'} onChange={(event) => setSafeKind(roundIndex, event.target.value === 'word' ? 'word' : 'code')}>
+                  <option value="code">Code à 4 chiffres</option>
+                  <option value="word">Mot de 4 à 8 lettres</option>
+                </select>
+              </label>
               <div className="admin-safe-crews">
                 {(['pink', 'cyan'] as const).map((team) => (
                   <div className={`admin-safe-crew team-${team}`} key={team}>
-                    <label className="admin-safe-code"><span>Code · crew {config.teams[team].name}</span><input inputMode="numeric" maxLength={4} value={round[team].code} onChange={(event) => updateSafeCrew(roundIndex, team, 'code', event.target.value.replace(/\D/g, '').slice(0, 4))} /></label>
+                    {round.kind === 'word' ? (
+                      <label className="admin-safe-code safe-admin-word">
+                        <span>Mot · crew {config.teams[team].name}</span>
+                        <input autoCapitalize="characters" autoCorrect="off" maxLength={8} spellCheck={false} value={round[team].code} onChange={(event) => updateSafeCrew(roundIndex, team, 'code', event.target.value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 8))} />
+                        {!/^[A-Z]{4,8}$/.test(round[team].code) && <small className="safe-admin-error">De 4 à 8 lettres.</small>}
+                      </label>
+                    ) : (
+                      <label className="admin-safe-code"><span>Code · crew {config.teams[team].name}</span><input inputMode="numeric" maxLength={4} value={round[team].code} onChange={(event) => updateSafeCrew(roundIndex, team, 'code', event.target.value.replace(/\D/g, '').slice(0, 4))} /></label>
+                    )}
                     <label><span>Indices ({round[team].clues.length}/6)</span><textarea value={round[team].clues.join('\n')} onBlur={(event) => updateSafeCrew(roundIndex, team, 'clues', parseLines(event.target.value))} onChange={(event) => updateSafeCrew(roundIndex, team, 'clues', event.target.value.split('\n'))} /></label>
                   </div>
                 ))}

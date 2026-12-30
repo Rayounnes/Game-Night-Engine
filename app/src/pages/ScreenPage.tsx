@@ -758,7 +758,7 @@ function SafeCrackerRevealScreen({ state }: { state: RoomState }) {
           return (
             <article className={`safe-crew-panel safe-reveal-panel team-${team} ${crew.open ? 'is-open' : 'is-failed'}`} key={team}>
               <span className="safe-crew-name">{crewWord(state, true)} {state.settings.teams[team].name}</span>
-              <div className="safe-code" aria-label={`Code ${crewReveal.code}`}>
+              <div className={`safe-code ${game.kind === 'word' ? 'safe-code-word' : ''}`} aria-label={`${game.kind === 'word' ? 'Mot' : 'Code'} ${crewReveal.code}`}>
                 {crewReveal.code.split('').map((digit, index) => <b key={index}>{digit}</b>)}
               </div>
               <strong className="safe-result">{!crew.hasPlayers ? 'ABSENTS' : crew.open ? formatMoneyDelta(crew.points) : 'ÉCHEC'}</strong>

@@ -1007,11 +1007,11 @@ export function HostPage() {
               <div className="host-question-summary">
                 <span>COFFRE {safeCracker.roundIndex + 1}/{safeCracker.totalRounds}</span>
                 <strong>
-                  {state.settings.teams.pink.name} : {safeCracker.hostCodes?.pink ?? '····'}
+                  {state.settings.teams.pink.name} : {safeCracker.hostCodes?.pink ?? '·'.repeat(safeCracker.answerLength || 4)}
                   {' · '}
-                  {state.settings.teams.cyan.name} : {safeCracker.hostCodes?.cyan ?? '····'}
+                  {state.settings.teams.cyan.name} : {safeCracker.hostCodes?.cyan ?? '·'.repeat(safeCracker.answerLength || 4)}
                 </strong>
-                <small>Codes visibles uniquement sur cette console.</small>
+                <small>{safeCracker.kind === 'word' ? 'Mots visibles' : 'Codes visibles'} uniquement sur cette console.</small>
               </div>
               <button className="danger-button host-main-action" onClick={() => socket.emit('host:safe-reveal')} type="button">Révéler les coffres</button>
             </>
