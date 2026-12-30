@@ -3670,8 +3670,7 @@ try {
       for (const [key, rounds] of [['focus', 2], ['price', 2], ['safe', 1]]) { config.games[key].mini = true; config.games[key].miniRounds = rounds }
       config.games.dye.mini = true
       config.games.dye.miniRounds = 1
-      config.games.dye.minDurationMs = 60_000
-      config.games.dye.maxDurationMs = 60_000
+      config.games.dye.roundDurationMs = 60_000
     })
     await sjQuizToTeams('side jobs types')
     const ownerOf = (title) => {
