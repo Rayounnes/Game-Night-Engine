@@ -302,6 +302,8 @@ let buyInBets: Record<CrewId, number | null> = { pink: null, cyan: null }
 let buyInBaseline: Record<CrewId, number> | null = null
 let buyInTarget: SegmentId | null = null
 let alibiTeams: CrewId[] = []
+// Test mode only: a crew of one is enough. Reset on every normal start.
+let alibiMinCrew = 2
 let alibiQuestions: string[] = []
 let alibiUsedSuspects = new Set<string>()
 // Suspect answers stay here until the host reveals the comparison.
@@ -724,7 +726,11 @@ hostIo.on('connection', (socket) => {
   socket.on('host:dye-explode', explodeDyeBag)
   socket.on('host:dye-next', nextDyeRound)
   socket.on('host:dye-finish', finishDyePack)
-  socket.on('host:alibi-start', startAlibi)
+  socket.on('host:alibi-start', () => startAlibi())
+  socket.on('host:test-alibi-start', () => {
+    if (!isTrustedTestSocket(socket)) return
+    startAlibi(true)
+  })
   socket.on('host:alibi-start-prep', startAlibiPrep)
   socket.on('host:alibi-end-prep', endAlibiPrep)
   socket.on('host:alibi-reveal', revealAlibiAnswers)
@@ -3783,16 +3789,17 @@ function connectedCrew(team: CrewId): Player[] {
   return state.players.filter((player) => player.team === team && player.connected)
 }
 
-function startAlibi() {
+function startAlibi(solo = false) {
   if (
     state.quiz.status !== 'teams' ||
     !canStartSegment('alibi') ||
     state.alibi.status !== 'idle' ||
     state.alibi.completed ||
-    !connectedPlayersHaveTeams()
+    (!solo && !connectedPlayersHaveTeams())
   ) return
-  // A crew needs two connected players to take a turn.
-  alibiTeams = (['pink', 'cyan'] as const).filter((team) => connectedCrew(team).length >= 2)
+  // A crew needs two connected players to take a turn. Test mode lowers it to one.
+  alibiMinCrew = solo ? 1 : 2
+  alibiTeams = (['pink', 'cyan'] as const).filter((team) => connectedCrew(team).length >= alibiMinCrew)
   if (alibiTeams.length === 0) return
   clearAlibiTimer()
   alibiUsedSuspects = new Set()
@@ -3815,7 +3822,7 @@ function prepareAlibiTurn(turnIndex: number) {
   resetCrowdBet()
   const planned = alibiTeams[turnIndex % alibiTeams.length]!
   const candidates = [planned, ...alibiTeams.filter((team) => team !== planned)]
-  const team = candidates.find((candidate) => connectedCrew(candidate).length >= 2)
+  const team = candidates.find((candidate) => connectedCrew(candidate).length >= alibiMinCrew)
   const scenario = alibiScenariosList[turnIndex % alibiScenariosList.length]
   if (!team || !scenario) {
     state.alibi.status = 'scoreboard'

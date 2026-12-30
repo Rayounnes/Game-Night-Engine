@@ -347,7 +347,7 @@ function getTestActions(state: RoomState): TestAction[] {
   if (segment === 'alibi') {
     const game = state.alibi
     const crewSizes = (['pink', 'cyan'] as const).map((team) => state.players.filter((player) => player.connected && player.team === team).length)
-    if (game.status === 'idle') return [{ event: 'host:alibi-start', label: 'Démarrer The Alibi', disabled: !canStart || Math.max(...crewSizes) < 2 }]
+    if (game.status === 'idle') return [{ event: 'host:test-alibi-start', label: 'Démarrer The Alibi (test)', disabled: !canStart || Math.max(...crewSizes) < 1 }]
     if (game.status === 'setup') return [{ event: 'host:alibi-start-prep', label: 'Lancer la préparation' }]
     if (game.status === 'prep') return [{ event: 'host:alibi-end-prep', label: 'Terminer la préparation', tone: 'danger' }]
     if (game.status === 'question') return [{ event: 'host:alibi-reveal', label: 'Révéler les réponses', tone: 'danger' }]

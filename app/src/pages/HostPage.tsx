@@ -167,6 +167,13 @@ export function HostPage() {
   const alibiCanStart = canStart && (['pink', 'cyan'] as const).some(
     (team) => state.players.filter((player) => player.connected && player.team === team).length >= 2,
   )
+  const alibiWhyNot = state.step !== null
+    ? 'Termine d’abord la descente ou le vote en cours.'
+    : buzzer.status !== 'idle'
+      ? 'Ferme d’abord le buzzer.'
+      : connectedPlayers === 0
+        ? 'Il faut au moins un joueur connecté.'
+        : 'Il faut deux joueurs connectés dans un même crew.'
   const switchPinkPlayers = state.players.filter((player) => player.connected && player.team === 'pink').length
   const switchCyanPlayers = state.players.filter((player) => player.connected && player.team === 'cyan').length
   const switchCanStart = canStart && switchPinkPlayers > 0 && switchPinkPlayers === switchCyanPlayers
@@ -1108,7 +1115,7 @@ export function HostPage() {
           {quiz.status === 'teams' && state.showFlow.currentSegment === 'alibi' && alibi.status === 'idle' && !alibi.completed && (
             <>
               <p className="host-note">Deux suspects d’un même crew répondent séparément aux mêmes questions. Chaque version qui colle rapporte de l’argent.</p>
-              {!alibiCanStart && <p className="host-note">Impossible de démarrer : il faut au moins deux joueurs connectés dans un crew.</p>}
+              {!alibiCanStart && <p className="host-note">{alibiWhyNot}</p>}
               <button className="primary-button host-main-action" disabled={!alibiCanStart} onClick={() => socket.emit('host:alibi-start')} type="button">Démarrer {state.settings.gameNames.alibi}</button>
             </>
           )}
