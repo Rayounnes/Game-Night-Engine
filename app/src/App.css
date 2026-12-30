@@ -6169,3 +6169,11 @@ body {
   .screen-page .lobby-content .room-code-block strong { font-size: 2rem; }
   .screen-page .lobby-content .join-card > p { margin-top: 4px; font-size: max(1.05vw, 20px); }
 }
+
+/* Buzz order (host console only) */
+.buzzorder-panel { display: grid; gap: 8px; margin-top: 10px; }
+.buzzorder-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.buzzorder-row { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: baseline; padding: 4px 8px; border-radius: 6px; }
+.buzzorder-row.is-answering { background: rgba(255, 255, 255, 0.08); }
+.buzzorder-row.is-locked { opacity: 0.45; }
+.buzzorder-row span:last-child { font-variant-numeric: tabular-nums; }
