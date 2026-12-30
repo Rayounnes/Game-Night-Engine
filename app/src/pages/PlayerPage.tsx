@@ -557,6 +557,7 @@ export function PlayerPage() {
     return (
       <>
       <PlayerExperience
+        socket={socket}
         answerPending={answerPendingKey === currentAnswerKey}
         barVotes={barVotes}
         connected={connected}
@@ -696,6 +697,7 @@ export function PlayerPage() {
 }
 
 function PlayerExperience({
+  socket,
   answerPending,
   barVotes,
   connected,
@@ -735,6 +737,7 @@ function PlayerExperience({
   wantedAnswers,
   wantedDrafts,
 }: {
+  socket: ReturnType<typeof useRoom>['socket']
   ballot: BallotState | null
   raidCard: RaidCard | null
   onRaidTap: () => Promise<RaidTapResult>
@@ -1116,7 +1119,6 @@ function PlayerExperience({
     const selectedIndex = selectedAnswers[answerKey(quiz.runId, quiz.question.id)]
     return (
       <QuizPhone
-        socket={socket}
         answerPending={answerPending}
         connected={connected}
         error={error}
@@ -1192,7 +1194,6 @@ function QuizTransitionPhone({
 }
 
 function QuizPhone({
-  socket,
   answerPending,
   connected,
   error,
@@ -1201,7 +1202,6 @@ function QuizPhone({
   selectedIndex,
   state,
 }: {
-  socket: ReturnType<typeof useRoom>['socket']
   answerPending: boolean
   connected: boolean
   error: string
