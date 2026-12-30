@@ -6169,3 +6169,75 @@ body {
   .screen-page .lobby-content .room-code-block strong { font-size: 2rem; }
   .screen-page .lobby-content .join-card > p { margin-top: 4px; font-size: max(1.05vw, 20px); }
 }
+
+/* Vice FM reveal on the TV: the station announces the track. */
+.fm-reveal-card {
+  width: min(1500px, 100%);
+  margin: 0 auto 8px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+  animation: fm-reveal-in .7s cubic-bezier(.2, .8, .2, 1) both;
+}
+.fm-reveal-station {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: .2em;
+}
+.fm-reveal-station i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--vice-coral);
+  box-shadow: 0 0 14px var(--vice-coral);
+}
+.fm-reveal-station span { color: var(--vice-coral); }
+.fm-reveal-station b { color: var(--vice-white); font-family: var(--vice-display); font-weight: 500; }
+.fm-reveal-title {
+  max-width: 100%;
+  margin: 0;
+  font-family: var(--vice-display);
+  font-weight: 500;
+  font-size: clamp(52px, 5vw, 96px);
+  line-height: 1.02;
+  padding-bottom: 6px;
+  letter-spacing: -.02em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  background: linear-gradient(90deg, var(--vice-yellow), var(--vice-orange) 35%, var(--vice-pink) 70%, var(--vice-violet));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 6px 0 rgba(0, 0, 0, .45));
+}
+.fm-reveal-artist {
+  max-width: 100%;
+  margin: 0;
+  color: var(--vice-white);
+  font-size: clamp(26px, 2.2vw, 40px);
+  line-height: 1.15;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.fm-reveal-found { display: grid; justify-items: center; gap: 6px; }
+.fm-reveal-found > span { color: var(--vice-aqua); font-size: 20px; font-weight: 900; letter-spacing: .18em; }
+.fm-reveal-found .emoji-winners strong { font-size: 22px; }
+.fm-reveal-footer { width: 100%; display: grid; grid-template-columns: 1fr minmax(0, 3fr) 1fr; align-items: center; gap: 24px; margin-top: 6px; }
+.fm-reveal-gain-pink, .fm-reveal-gain-cyan { display: grid; justify-items: center; }
+.fm-reveal-gain-pink span, .fm-reveal-gain-cyan span { font-size: 22px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; }
+.fm-reveal-gain-pink strong, .fm-reveal-gain-cyan strong { font-family: var(--vice-display); font-weight: 500; font-size: 42px; line-height: 1.1; }
+.fm-reveal-gain-pink span, .fm-reveal-gain-pink strong { color: var(--vice-pink); }
+.fm-reveal-gain-cyan span, .fm-reveal-gain-cyan strong { color: var(--vice-aqua); }
+@keyframes fm-reveal-in {
+  from { opacity: 0; transform: translateY(28px); filter: blur(6px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fm-reveal-card { animation: none; }
+}
