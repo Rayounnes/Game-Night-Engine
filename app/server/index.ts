@@ -175,10 +175,7 @@ let mostWantedDurationMs = showConfig.games.wanted.durationMs
 let mostWantedTransitionMs = showConfig.games.wanted.transitionMs
 let focusDurationMs = showConfig.games.focus.durationMs
 let focusTransitionMs = showConfig.games.focus.transitionMs
-let theHeistDurationMs = showConfig.games.heist.durationMs
 let theHeistTransitionMs = showConfig.games.heist.transitionMs
-let theHeistTurns = showConfig.games.heist.turns
-let theHeistWordsPerTurn = showConfig.games.heist.wordsPerTurn
 let viceFmDurationMs = showConfig.games.fm.durationMs
 let viceFmTransitionMs = showConfig.games.fm.transitionMs
 let firstEmojiTopic = emojiGangTopics.films!
@@ -708,8 +705,12 @@ hostIo.on('connection', (socket) => {
   socket.on('host:focus-finish', finishFocus)
   socket.on('host:heist-start', startTheHeist)
   socket.on('host:heist-start-turn', startTheHeistTurn)
+  socket.on('host:heist-clue', giveTheHeistClue)
   socket.on('host:heist-correct', () => resolveTheHeistWord('correct'))
-  socket.on('host:heist-pass', () => resolveTheHeistWord('passed'))
+  socket.on('host:heist-wrong', () => resolveTheHeistWord('wrong'))
+  socket.on('host:heist-foul', () => resolveTheHeistWord('foul'))
+  // Old name kept for the current host console: a pass is a wrong answer.
+  socket.on('host:heist-pass', () => resolveTheHeistWord('wrong'))
   socket.on('host:heist-end-turn', endTheHeistTurn)
   socket.on('host:heist-next', nextTheHeistTurn)
   socket.on('host:heist-finish', finishTheHeist)
@@ -2930,25 +2931,40 @@ function clearFocusTimer() {
 }
 
 function createEmptyTheHeistState(completed = false): RoomState['theHeist'] {
+  const wordsPerCrew = showConfig.games.heist.wordsPerCrew
+  const attemptValues = [...showConfig.games.heist.attemptValues]
   return {
     status: 'idle',
     runId: null,
     completed,
     nextGame: nextSegmentLabel('heist'),
     turnIndex: 0,
-    totalTurns: theHeistTurns,
+    // Mot de passe: one turn per secret word.
+    totalTurns: wordsPerCrew * 2,
     currentTeam: 'pink',
     clueGiverId: null,
     startedAt: null,
-    durationMs: theHeistDurationMs,
+    // No timer in Mot de passe: the host taps each clue and answer.
+    durationMs: 0,
     wordIndex: 0,
-    wordsPerTurn: theHeistWordsPerTurn,
-    // Sent so every screen prints the configured gain instead of a fixed figure.
-    pointsPerWord: showConfig.games.heist.pointsPerWord,
+    wordsPerTurn: 1,
+    pointsPerWord: attemptValues[0] ?? 0,
     secretWord: null,
     wordOutcomes: [],
     correctCount: 0,
     passedCount: 0,
+    wordsPerCrew,
+    startingTeam: 'pink',
+    guesserId: null,
+    attemptIndex: 0,
+    attemptValues,
+    currentValue: attemptValues[0] ?? 0,
+    clueGiven: false,
+    wordAttempts: [],
+    wordResult: null,
+    wordWinner: null,
+    revealedWord: null,
+    found: { pink: 0, cyan: 0 },
   }
 }
 
@@ -2979,31 +2995,51 @@ function startTheHeist() {
   )
 }
 
-function prepareTheHeistTurn(turnIndex: number) {
-  const scheduledTeam = turnIndex % 2 === 0 ? 'pink' : 'cyan'
-  const clueGiver = getTheHeistClueGiver(scheduledTeam, turnIndex)
-  if (!clueGiver?.team) return
-  const currentTeam = clueGiver.team
+function otherCrew(team: 'pink' | 'cyan'): 'pink' | 'cyan' {
+  return team === 'pink' ? 'cyan' : 'pink'
+}
 
+// Picks the guide and guesser of `team` for word `turnIndex`. Crews take turns; inside a crew the
+// guide rotates each word that crew opens. With one connected player the guide also guesses.
+function assignTheHeistPair(team: 'pink' | 'cyan', turnIndex: number): boolean {
+  const guide = getTheHeistClueGiver(team, turnIndex)
+  if (!guide?.team) return false
+  const mates = state.players.filter(
+    (player) => player.team === guide.team && player.connected && player.id !== guide.id,
+  )
+  const guesser = mates.length > 0 ? mates[Math.floor(turnIndex / 2) % mates.length] : guide
+  state.theHeist.currentTeam = guide.team
+  state.theHeist.clueGiverId = guide.id
+  state.theHeist.guesserId = guesser.id
+  return true
+}
+
+function prepareTheHeistTurn(turnIndex: number) {
+  const startingTeam = turnIndex % 2 === 0 ? 'pink' : 'cyan'
   clearTheHeistTimer()
   state.theHeist = {
     ...state.theHeist,
     status: 'setup',
     turnIndex,
-    currentTeam,
-    clueGiverId: clueGiver.id,
+    startingTeam,
     startedAt: null,
-    durationMs: theHeistDurationMs,
-    wordIndex: 0,
+    durationMs: 0,
+    wordIndex: turnIndex,
     secretWord: null,
-    wordOutcomes: [],
-    correctCount: 0,
-    passedCount: 0,
+    attemptIndex: 0,
+    currentValue: state.theHeist.attemptValues[0] ?? 0,
+    clueGiven: false,
+    wordAttempts: [],
+    wordResult: null,
+    wordWinner: null,
+    revealedWord: null,
   }
+  if (!assignTheHeistPair(startingTeam, turnIndex)) return
   updateState()
   emitTheHeistSecret()
 }
 
+// host:heist-start-turn: shows the word to the first guide (and the host).
 function startTheHeistTurn() {
   if (state.theHeist.status !== 'setup' || !state.theHeist.clueGiverId) return
   const clueGiver = state.players.find(
@@ -3011,79 +3047,99 @@ function startTheHeistTurn() {
   )
   if (!clueGiver?.connected) return
 
-  const secretWord = getTheHeistWord(state.theHeist.turnIndex, 0)
+  const secretWord = getTheHeistWord(state.theHeist.turnIndex)
   if (!secretWord) return
 
   clearTheHeistTimer()
-  // Only on the turn of the crew whose card is armed: that turn itself is shorter.
-  const heistCutMs = applyBlackout('heist', state.theHeist.turnIndex, theHeistDurationMs, state.theHeist.currentTeam)
-  const heistTurnMs = theHeistDurationMs - heistCutMs
   state.theHeist.status = 'turn'
   state.theHeist.startedAt = Date.now()
-  state.theHeist.durationMs = heistTurnMs
-  state.theHeist.wordIndex = 0
   state.theHeist.secretWord = secretWord
-  state.theHeist.wordOutcomes = []
-  state.theHeist.correctCount = 0
-  state.theHeist.passedCount = 0
+  state.theHeist.clueGiven = false
   updateState()
   emitTheHeistSecret()
-  theHeistTimer = setTimeout(endTheHeistTurn, heistTurnMs)
 }
 
-function resolveTheHeistWord(outcome: 'correct' | 'passed') {
-  if (
-    state.theHeist.status !== 'turn' ||
-    !state.theHeist.secretWord ||
-    !state.theHeist.clueGiverId
-  ) return
+// host:heist-clue: the guide said one clue word; the guesser answers now.
+function giveTheHeistClue() {
+  if (state.theHeist.status !== 'turn' || state.theHeist.clueGiven) return
+  state.theHeist.clueGiven = true
+  updateState()
+}
+
+// host:heist-correct / host:heist-wrong / host:heist-foul (host:heist-pass = wrong).
+function resolveTheHeistWord(outcome: 'correct' | 'wrong' | 'foul') {
+  const heist = state.theHeist
+  if (heist.status !== 'turn' || !heist.secretWord || !heist.clueGiverId) return
+  // A right or wrong answer needs a clue first; a foul is the clue itself.
+  if (outcome !== 'foul' && !heist.clueGiven) return
+
+  const team = heist.currentTeam
+  const value = outcome === 'correct' ? heist.currentValue : 0
+  heist.wordAttempts = [...heist.wordAttempts, { team, outcome, value }]
 
   if (outcome === 'correct') {
-    const clueGiver = state.players.find(
-      (player) => player.id === state.theHeist.clueGiverId,
-    )
-    if (clueGiver) creditPlayer(clueGiver, showConfig.games.heist.pointsPerWord)
-    state.theHeist.correctCount += 1
-  } else {
-    state.theHeist.passedCount += 1
+    const guide = state.players.find((player) => player.id === heist.clueGiverId)
+    if (guide) creditPlayer(guide, value)
+    heist.found = { ...heist.found, [team]: heist.found[team] + 1 }
+    finishTheHeistWord('found', team)
+    return
   }
-
-  state.theHeist.wordOutcomes = [...state.theHeist.wordOutcomes, outcome]
-  if (state.theHeist.wordOutcomes.length >= state.theHeist.wordsPerTurn) {
-    endTheHeistTurn()
+  if (outcome === 'foul') {
+    finishTheHeistWord('lost', null)
     return
   }
 
-  const nextWordIndex = state.theHeist.wordIndex + 1
-  const nextWord = getTheHeistWord(state.theHeist.turnIndex, nextWordIndex)
-  if (!nextWord) {
-    endTheHeistTurn()
+  // Wrong answer: the same word goes to the other crew for the next, lower amount.
+  const nextAttempt = heist.attemptIndex + 1
+  if (nextAttempt >= heist.attemptValues.length) {
+    finishTheHeistWord('lost', null)
     return
   }
+  const previousGuideId = heist.clueGiverId
+  if (!assignTheHeistPair(otherCrew(team), heist.turnIndex)) {
+    finishTheHeistWord('lost', null)
+    return
+  }
+  heist.attemptIndex = nextAttempt
+  heist.currentValue = heist.attemptValues[nextAttempt] ?? 0
+  heist.clueGiven = false
+  updateState()
+  // The new guide gets the word; the old guide's phone is cleared.
+  if (previousGuideId !== heist.clueGiverId) emitTheHeistSecret()
+}
 
-  state.theHeist.wordIndex = nextWordIndex
-  state.theHeist.secretWord = nextWord
+function finishTheHeistWord(result: 'found' | 'lost', winner: 'pink' | 'cyan' | null) {
+  const heist = state.theHeist
+  clearTheHeistTimer()
+  heist.wordResult = result
+  heist.wordWinner = winner
+  heist.revealedWord = heist.secretWord
+  heist.secretWord = null
+  heist.clueGiven = false
+  heist.currentValue = result === 'found' ? heist.currentValue : 0
+  heist.wordOutcomes = [...heist.wordOutcomes, result === 'found' ? 'correct' : 'passed']
+  if (result === 'found') heist.correctCount += 1
+  else heist.passedCount += 1
+  if (result === 'found') recordHeistTurn(heist.clueGiverId, 1)
+  heist.status = 'summary'
+  heist.startedAt = null
   updateState()
   emitTheHeistSecret()
 }
 
+// host:heist-end-turn: the host drops the current word (lost, no money).
 function endTheHeistTurn() {
   if (state.theHeist.status !== 'turn') return
-  clearTheHeistTimer()
-  recordHeistTurn(state.theHeist.clueGiverId, state.theHeist.correctCount)
-  state.theHeist.status = 'summary'
-  state.theHeist.startedAt = null
-  state.theHeist.secretWord = null
-  updateState()
-  emitTheHeistSecret()
+  finishTheHeistWord('lost', null)
 }
 
 function nextTheHeistTurn() {
   if (state.theHeist.status !== 'summary') return
   const nextTurnIndex = state.theHeist.turnIndex + 1
-  if (nextTurnIndex >= state.theHeist.totalTurns) {
+  if (nextTurnIndex >= state.theHeist.totalTurns || !getTheHeistWord(nextTurnIndex)) {
     state.theHeist.status = 'scoreboard'
     state.theHeist.clueGiverId = null
+    state.theHeist.guesserId = null
     state.theHeist.secretWord = null
     updateState()
     emitTheHeistSecret()
@@ -3116,8 +3172,8 @@ function getTheHeistClueGiver(
   return availablePlayers[teamTurnIndex % availablePlayers.length]
 }
 
-function getTheHeistWord(turnIndex: number, wordIndex: number): string | undefined {
-  return theHeistWords[turnIndex * theHeistWordsPerTurn + wordIndex]
+function getTheHeistWord(turnIndex: number): string | undefined {
+  return theHeistWords[turnIndex]
 }
 
 function getCurrentHeistSecret(playerId: string): string | null {
@@ -5830,10 +5886,7 @@ function applyShowConfig(nextConfig: ShowConfig) {
   mostWantedTransitionMs = showConfig.games.wanted.transitionMs
   focusDurationMs = showConfig.games.focus.durationMs
   focusTransitionMs = showConfig.games.focus.transitionMs
-  theHeistDurationMs = showConfig.games.heist.durationMs
   theHeistTransitionMs = showConfig.games.heist.transitionMs
-  theHeistTurns = showConfig.games.heist.turns
-  theHeistWordsPerTurn = showConfig.games.heist.wordsPerTurn
   buyInDurationMs = showConfig.games.buyin.durationMs
   buyInStep = showConfig.games.buyin.step
   buyInMaxBet = showConfig.games.buyin.maxBet

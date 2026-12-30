@@ -269,6 +269,10 @@ export type ShowConfig = {
       turns: number
       wordsPerTurn: number
       pointsPerWord: number
+      // Mot de passe: words each crew starts. Total words = 2 x this.
+      wordsPerCrew: number
+      // Mot de passe: points for a find on try 1, 2, 3... (100 = $10K). Past the last, the word is lost.
+      attemptValues: number[]
       words: string[]
     }
     buyin: {
@@ -536,6 +540,8 @@ export const defaultShowConfig: ShowConfig = {
       turns: 4,
       wordsPerTurn: 10,
       pointsPerWord: 100,
+      wordsPerCrew: 5,
+      attemptValues: [100, 80, 60, 40, 20],
       words: [...theHeistWords],
     },
     buyin: {
@@ -1167,6 +1173,15 @@ export function validateShowConfig(value: unknown): string[] {
     validateInteger(heist.pointsPerWord, 'games.heist.pointsPerWord', 0, 10_000, errors)
     validateInteger(heist.turns, 'games.heist.turns', 2, 20, errors)
     validateInteger(heist.wordsPerTurn, 'games.heist.wordsPerTurn', 1, 50, errors)
+    validateInteger(heist.wordsPerCrew, 'games.heist.wordsPerCrew', 1, 20, errors)
+    if (!Array.isArray(heist.attemptValues) || heist.attemptValues.length < 1 || heist.attemptValues.length > 10) {
+      errors.push('games.heist.attemptValues doit être une liste de 1 à 10 montants.')
+    } else {
+      heist.attemptValues.forEach((value, index) => validateInteger(value, `games.heist.attemptValues[${index}]`, 0, 10_000, errors))
+    }
+    if (Number.isInteger(heist.wordsPerCrew) && Array.isArray(heist.words) && heist.words.length < Number(heist.wordsPerCrew) * 2) {
+      errors.push('The Heist doit avoir assez de mots pour les deux crews.')
+    }
     if (!Array.isArray(heist.words)) {
       errors.push('games.heist.words doit être une liste.')
     } else {
@@ -1445,6 +1460,12 @@ function migrateShowConfig(value: unknown): unknown {
       typeof savedLabels[key] === 'string' ? savedLabels[key] : labelDefaults[key],
     ]),
   )
+  // Mot de passe fields: saved shows from before it get the defaults.
+  const savedHeist = isRecord(migrated.games) && isRecord(migrated.games.heist) ? migrated.games.heist : null
+  if (savedHeist) {
+    if (!Number.isInteger(savedHeist.wordsPerCrew)) savedHeist.wordsPerCrew = defaultShowConfig.games.heist.wordsPerCrew
+    if (!Array.isArray(savedHeist.attemptValues)) savedHeist.attemptValues = [...defaultShowConfig.games.heist.attemptValues]
+  }
   for (const key of BEAT_GAME_KEYS) {
     const game = migrated.games[key]
     if (isRecord(game) && typeof game.beat !== 'string') game.beat = defaultShowConfig.games[key].beat

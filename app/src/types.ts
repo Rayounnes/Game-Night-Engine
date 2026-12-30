@@ -273,9 +273,32 @@ export type TheHeistState = {
   // Points a found word is worth (shown as money).
   pointsPerWord: number
   secretWord: string | null
+  // One entry per finished word: 'correct' = found by a crew, 'passed' = lost.
   wordOutcomes: Array<'correct' | 'passed'>
   correctCount: number
   passedCount: number
+  // Mot de passe. One "turn" is one secret word; totalTurns = 2 x wordsPerCrew.
+  wordsPerCrew: number
+  // Crew that opened the current word. Crews alternate which one opens.
+  startingTeam: Exclude<TeamId, null>
+  // Guide (clueGiverId) and guesser of the crew whose try it is.
+  guesserId: string | null
+  // 0 on the first try; +1 each time the word passes to the other crew.
+  attemptIndex: number
+  // Points for a find on try 1, 2, 3... Past the last, the word is lost.
+  attemptValues: number[]
+  // What a find is worth right now (0 once the word is lost).
+  currentValue: number
+  // Host tapped "indice donné": the guesser must answer now.
+  clueGiven: boolean
+  // Tries on the current word, in order.
+  wordAttempts: Array<{ team: Exclude<TeamId, null>; outcome: 'correct' | 'wrong' | 'foul'; value: number }>
+  // Set in 'summary': how the word ended, who won it, and the word shown to all.
+  wordResult: 'found' | 'lost' | null
+  wordWinner: Exclude<TeamId, null> | null
+  revealedWord: string | null
+  // Words found per crew so far.
+  found: Record<Exclude<TeamId, null>, number>
 }
 
 export type TheSwitchState = {
