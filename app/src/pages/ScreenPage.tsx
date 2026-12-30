@@ -2826,11 +2826,16 @@ function TeamsScreen({ state }: { state: RoomState }) {
   )
 }
 
+function leaderName(state: RoomState, team: 'pink' | 'cyan') {
+  return state.players.find((player) => player.id === state.leaders[team])?.nickname ?? null
+}
+
 function TeamCard({ cards, name, players, state, team }: { state: RoomState; cards?: { date: string; word: string; crewName: string }; name: string; players: Player[]; team: 'pink' | 'cyan' }) {
   return (
     <article className={`team-card team-${team}`}>
       <span>{name}</span>
       <strong>{crewTotalText(state, team)}</strong>
+      {leaderName(state, team) && <small className="leader-line">★ Chef du crew : {leaderName(state, team)}</small>}
       {cards ? (
         <div className="team-id-cards">
           {players.map((player) => (

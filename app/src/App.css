@@ -6169,3 +6169,11 @@ body {
   .screen-page .lobby-content .room-code-block strong { font-size: 2rem; }
   .screen-page .lobby-content .join-card > p { margin-top: 4px; font-size: max(1.05vw, 20px); }
 }
+
+/* Crew leaders */
+.leader-line { display: block; font-size: 0.9em; opacity: 0.9; margin: 4px 0; }
+.leader-vote { display: grid; gap: 8px; margin: 12px 0; }
+.leader-pick { padding: 10px 12px; border-radius: 12px; border: 2px solid currentColor; background: transparent; color: inherit; font: inherit; }
+.leader-pick.is-picked { background: rgba(255, 255, 255, 0.2); }
+.leader-host { display: grid; gap: 8px; margin-top: 8px; }
+.leader-host-row { display: grid; gap: 4px; }

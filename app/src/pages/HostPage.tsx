@@ -411,6 +411,30 @@ export function HostPage() {
             <p className="host-note">Les {state.settings.labels.crew}s sont formés.</p>
           )}
 
+          {quiz.status === 'teams' && state.showFlow.currentIndex <= 1 && (
+            <div className="leader-host">
+              {(['pink', 'cyan'] as const).map((team) => (
+                <label className="leader-host-row" key={team}>
+                  <span>Chef du crew {state.settings.teams[team].name}</span>
+                  <select
+                    onChange={(event) => socket.emit('host:leader-set', team, event.target.value)}
+                    value={state.leaders[team] ?? ''}
+                  >
+                    <option disabled value="">{state.leaders.open ? 'Vote en cours' : '—'}</option>
+                    {state.players.filter((player) => player.team === team).map((player) => (
+                      <option key={player.id} value={player.id}>{player.nickname}</option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+              {state.leaders.open && (
+                <button className="secondary-button" onClick={() => socket.emit('host:leaders-settle')} type="button">
+                  Valider les chefs
+                </button>
+              )}
+            </div>
+          )}
+
           {quiz.status !== 'idle' && (
             <button className="secondary-button host-reset-action" onClick={resetQuiz} type="button">
               Recommencer le Quiz
