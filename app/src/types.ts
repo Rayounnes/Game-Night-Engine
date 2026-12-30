@@ -419,6 +419,14 @@ export type ViceFmResult = {
   points: number
 }
 
+// The TV's song. positionMs is where it was at setAt (server time); while playing it moves on from there.
+export type ViceFmPlayback = {
+  playing: boolean
+  positionMs: number
+  setAt: number
+  volume: number
+}
+
 export type ViceFmState = {
   status: ViceFmStatus
   runId: string | null
@@ -434,6 +442,7 @@ export type ViceFmState = {
   revealedArtist: string | null
   revealAudioUrl: string | null
   results: ViceFmResult[]
+  playback: ViceFmPlayback
 }
 
 export type BarChoice = 'bar' | 'pas-bar'

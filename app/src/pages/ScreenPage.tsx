@@ -3,6 +3,7 @@ import { ArrowLeftRight, BellRing, Bomb, BriefcaseBusiness, Check, Coins, Disc3,
 import { QRCodeSVG } from 'qrcode.react'
 import { useEffect, useState, type CSSProperties } from 'react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
+import { FmTvAudio } from '../components/FmPlayer'
 import { MiamiBackdrop } from '../components/MiamiBackdrop'
 import { PlayerAvatar } from '../components/PlayerAvatar'
 import { PlayerIdCard } from '../components/PlayerIdCard'
@@ -1199,12 +1200,10 @@ function ViceFmRoundScreen({ state }: { state: RoomState }) {
       </div>
 
       {activeAudioUrl && (
-        <audio
-          autoPlay
-          className="fm-audio"
-          controls
+        <FmTvAudio
           key={activeAudioUrl}
-          preload="auto"
+          playback={fm.playback}
+          serverNow={state.serverNow}
           src={activeAudioUrl}
         />
       )}
