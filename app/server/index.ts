@@ -1763,23 +1763,6 @@ function toPublicEmojiGangClue(clue: EmojiGangClue): PublicEmojiGangClue {
   }
 }
 
-function normalizeAnswer(answer: string): string {
-  return answer
-    .trim()
-    .toLocaleLowerCase('fr')
-    .replace(/œ/g, 'oe')
-    .replace(/æ/g, 'ae')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/^(?:le|la|les|the)\s+/, '')
-    .replace(/^l['’]\s*/, '')
-    .replace(/[^a-z0-9]/g, '')
-}
-
-function acceptedAnswerSet(answers: string[], ...canonicalAnswers: string[]): Set<string> {
-  return new Set([...answers, ...canonicalAnswers].map(normalizeAnswer))
-}
-
 function isMini(key: MiniGameKey): boolean {
   return showConfig.games[key].mini
 }
