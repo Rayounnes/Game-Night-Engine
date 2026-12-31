@@ -81,6 +81,7 @@ export type ViceFmStatus =
   | 'idle'
   | 'transition'
   | 'round'
+  | 'buzzed'
   | 'reveal'
   | 'scoreboard'
 export type BarOuPasBarStatus = 'idle' | 'transition' | 'round' | 'reveal' | 'scoreboard'
@@ -443,6 +444,12 @@ export type ViceFmState = {
   revealAudioUrl: string | null
   results: ViceFmResult[]
   playback: ViceFmPlayback
+  buzzedPlayerId: string | null
+  lockedPlayerIds: string[]
+  correctPlayerId: string | null
+  pointsAwarded: number
+  cover: string | null
+  palette: { primary: string; secondary: string; text: string } | null
 }
 
 export type BarChoice = 'bar' | 'pas-bar'

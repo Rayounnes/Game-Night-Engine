@@ -4,13 +4,13 @@ import type { Socket } from 'socket.io-client'
 import type { ViceFmPlayback } from '../types'
 
 // Where the song should be now, in ms, given a server-time estimate.
-function playbackPositionMs(playback: ViceFmPlayback, serverClock: number) {
+export function playbackPositionMs(playback: ViceFmPlayback, serverClock: number) {
   return playback.playing
     ? playback.positionMs + Math.max(0, serverClock - playback.setAt)
     : playback.positionMs
 }
 
-function formatTime(ms: number) {
+export function formatTime(ms: number) {
   const seconds = Math.max(0, Math.floor(ms / 1000))
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }

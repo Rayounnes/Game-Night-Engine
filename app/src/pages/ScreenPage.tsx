@@ -1,9 +1,9 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeftRight, BellRing, Bomb, BriefcaseBusiness, Check, Coins, Disc3, Droplets, Fingerprint, Flame, LockKeyhole, LockKeyholeOpen, Radio, ScanSearch, ThumbsDown, ThumbsUp, Trophy, Vault, Volume2, X } from 'lucide-react'
+import { ArrowLeftRight, BellRing, Bomb, BriefcaseBusiness, Check, Coins, Droplets, Fingerprint, Flame, Pause, Play, LockKeyhole, LockKeyholeOpen, Radio, ScanSearch, ThumbsDown, ThumbsUp, Trophy, Vault, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { useEffect, useState, type CSSProperties } from 'react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
-import { FmTvAudio } from '../components/FmPlayer'
+import { FmTvAudio, formatTime, playbackPositionMs } from '../components/FmPlayer'
 import { MiamiBackdrop } from '../components/MiamiBackdrop'
 import { PlayerAvatar } from '../components/PlayerAvatar'
 import { PlayerIdCard } from '../components/PlayerIdCard'
@@ -135,7 +135,7 @@ export function ScreenPage() {
           <TheSwitchScoreboard key="switch-scoreboard" state={state} />
         ) : state.viceFm.status === 'transition' ? (
           <ViceFmTransitionScreen key="fm-transition" state={state} />
-        ) : state.viceFm.status === 'round' || state.viceFm.status === 'reveal' ? (
+        ) : state.viceFm.status === 'round' || state.viceFm.status === 'buzzed' || state.viceFm.status === 'reveal' ? (
           <ViceFmRoundScreen key={`fm-${state.viceFm.round?.id ?? 'round'}`} state={state} />
         ) : state.viceFm.status === 'scoreboard' ? (
           <ViceFmScoreboard key="fm-scoreboard" state={state} />
@@ -1145,59 +1145,71 @@ function ViceFmTransitionScreen({ state }: { state: RoomState }) {
   )
 }
 
+// The TV's elapsed song time, ticking while it plays.
+function useFmElapsedMs(playback: RoomState['viceFm']['playback'], serverNow: number) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!playback.playing) return
+    const timer = window.setInterval(() => setNow(Date.now()), 250)
+    return () => window.clearInterval(timer)
+  }, [playback.playing])
+  const clockOffsetMs = serverNow - Date.now()
+  return playbackPositionMs(playback, now + clockOffsetMs)
+}
+
+// Song length, read from the file's metadata only (this never plays).
+function useFmTrackMs(src: string | null | undefined) {
+  const [track, setTrack] = useState<{ src: string; ms: number } | null>(null)
+  useEffect(() => {
+    if (!src) return
+    const probe = new Audio()
+    probe.preload = 'metadata'
+    const onMeta = () => { if (Number.isFinite(probe.duration)) setTrack({ src, ms: probe.duration * 1000 }) }
+    probe.addEventListener('loadedmetadata', onMeta)
+    probe.src = src
+    return () => { probe.removeEventListener('loadedmetadata', onMeta); probe.src = '' }
+  }, [src])
+  return track && track.src === src ? track.ms : 0
+}
+
 function ViceFmRoundScreen({ state }: { state: RoomState }) {
   const fm = state.viceFm
-  const isRound = fm.status === 'round'
-  const remainingMs = useCountdown(
-    fm.startedAt,
-    fm.durationMs,
-    isRound,
-    state.serverNow,
-  )
-  const progress = fm.durationMs ? remainingMs / fm.durationMs : 0
+  const isReveal = fm.status === 'reveal'
+  const isBuzzed = fm.status === 'buzzed'
   const correctResults = fm.results
     .filter((result) => result.points > 0)
     .sort((left, right) => right.points - left.points)
-  const viceGain = getTeamGain(state.players, correctResults, 'pink')
-  const cityGain = getTeamGain(state.players, correctResults, 'cyan')
-  const activeAudioUrl = fm.status === 'reveal'
-    ? fm.revealAudioUrl
-    : fm.round?.audioUrl
+  const foundResults = fm.correctPlayerId
+    ? [{ playerId: fm.correctPlayerId, points: fm.pointsAwarded }]
+    : correctResults
+  const viceGain = getTeamGain(state.players, foundResults, 'pink')
+  const cityGain = getTeamGain(state.players, foundResults, 'cyan')
+  const activeAudioUrl = isReveal ? fm.revealAudioUrl : fm.round?.audioUrl
+  const rawElapsedMs = useFmElapsedMs(fm.playback, state.serverNow)
+  const trackMs = useFmTrackMs(activeAudioUrl)
+  const elapsedMs = trackMs ? Math.min(rawElapsedMs, trackMs) : rawElapsedMs
+  const playing = fm.playback.playing && !isBuzzed
+  const buzzer = state.players.find((player) => player.id === fm.buzzedPlayerId) ?? null
+  const trackNumber = fm.roundIndex + 1
+  const paletteStyle = (fm.palette
+    ? { '--fm-tv-primary': fm.palette.primary, '--fm-tv-secondary': fm.palette.secondary, '--fm-tv-text': fm.palette.text }
+    : {}) as CSSProperties
 
   if (!fm.round) return null
 
   return (
     <motion.section
-      className="screen-content fm-round-screen"
-      initial={{ opacity: 0, x: 80 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: -80 }}
+      className="screen-content fm-tv-screen"
+      style={paletteStyle}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
     >
-      <div className="quiz-topline">
-        <div>
-          <p className="eyebrow">{headerName(state, 'fm')} · {fm.round.modeLabel.toUpperCase()}</p>
-          <strong>PISTE {fm.roundIndex + 1}/{fm.totalRounds}</strong>
-        </div>
-        <div
-          className={`tv-timer ${fm.status === 'reveal' ? 'timer-reveal' : ''}`}
-          style={{ '--timer-progress': progress } as CSSProperties}
-        >
-          {fm.status === 'reveal' ? <Volume2 aria-hidden="true" /> : Math.ceil(remainingMs / 1000)}
-        </div>
-      </div>
-
-      <div className="fm-deck">
-        <div className="fm-disc"><Disc3 aria-hidden="true" /></div>
-        <div className="fm-waveform" aria-hidden="true">
-          {Array.from({ length: 28 }).map((_, index) => (
-            <i
-              key={index}
-              style={{ '--wave-height': `${28 + ((index * 37) % 68)}%` } as CSSProperties}
-            />
-          ))}
-        </div>
-        {fm.round.multiplier === 2 && <span className="fm-double-badge">GAINS ×2</span>}
-      </div>
+      <header className="fm-tv-top">
+        <span className="fm-tv-station"><i aria-hidden="true" />100.7 · VICE CITY</span>
+        <strong>PISTE {trackNumber}/{fm.totalRounds}</strong>
+        {fm.round.multiplier === 2 && <span className="fm-tv-double">GAINS ×2</span>}
+      </header>
 
       {activeAudioUrl && (
         <FmTvAudio
@@ -1208,36 +1220,60 @@ function ViceFmRoundScreen({ state }: { state: RoomState }) {
         />
       )}
 
-      {fm.status === 'reveal' ? (
-        <div className="fm-reveal-card">
-          <div className="fm-reveal-station">
-            <i aria-hidden="true" />
-            <span>EN DIRECT</span>
-            <b>100.7 · VICE CITY</b>
-          </div>
-          <h1 className="fm-reveal-title">{fm.revealedTitle}</h1>
-          <p className="fm-reveal-artist">{fm.revealedArtist}</p>
-          <div className="fm-reveal-footer">
-            <div className="fm-reveal-gain-pink"><span>{state.settings.teams.pink.name}</span><strong>{formatMoneyDelta(viceGain)}</strong></div>
-            <div className="fm-reveal-found">
-              <span>{correctResults.length ? 'TROUVÉ PAR' : 'PERSONNE N’A TROUVÉ'}</span>
-              {correctResults.length > 0 && <CorrectPlayers players={state.players} results={correctResults} />}
-            </div>
-            <div className="fm-reveal-gain-cyan"><span>{state.settings.teams.cyan.name}</span><strong>{formatMoneyDelta(cityGain)}</strong></div>
+      <div className="fm-tv-card">
+        <div className="fm-tv-cover">
+          <AnimatePresence initial={false}>
+            {isReveal && fm.cover ? (
+              <motion.img
+                key="cover"
+                src={fm.cover}
+                alt=""
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.6 }}
+              />
+            ) : (
+              <motion.span key="unknown" className="fm-tv-unknown" aria-hidden="true" exit={{ opacity: 0 }} transition={{ duration: 0.6 }}>?</motion.span>
+            )}
+          </AnimatePresence>
         </div>
-        </div>
-      ) : (
-        <div className="fm-clue-block">
-          <span>{fm.round.modeLabel}</span>
-          {fm.round.clueText ? <h1>« {fm.round.clueText} »</h1> : <h1>{fm.round.prompt}</h1>}
-          <p>Tape ta réponse sur ton téléphone.</p>
-        </div>
-      )}
 
-      <div className="answer-meter">
-        <span>RÉPONSES</span>
-        <div><i style={{ width: `${state.players.length ? (fm.answerCount / state.players.length) * 100 : 0}%` }} /></div>
-        <strong>{fm.answerCount}/{state.players.length}</strong>
+        <div className="fm-tv-info">
+          <p className="fm-tv-live"><i aria-hidden="true" />EN DIRECT</p>
+          <h1 className="fm-tv-title">{isReveal ? fm.revealedTitle : `Titre ${trackNumber}`}</h1>
+          <p className="fm-tv-artist">{isReveal ? fm.revealedArtist : `Artiste ${trackNumber}`}</p>
+
+          <div className="fm-tv-progress">
+            <span className={`fm-tv-state ${playing ? 'is-playing' : 'is-paused'}`} aria-label={playing ? 'Lecture' : 'Pause'}>
+              {playing ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
+            </span>
+            <div className="fm-tv-line">
+              <span className="fm-tv-fill" style={{ width: `${trackMs ? Math.min(100, (elapsedMs / trackMs) * 100) : 0}%` }} />
+            </div>
+            <span className="fm-tv-time">{formatTime(elapsedMs)} / {trackMs ? formatTime(trackMs) : '--:--'}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="fm-tv-bottom">
+        {isReveal ? (
+          <div className="fm-tv-result">
+            <div className="fm-tv-gain"><span>{state.settings.teams.pink.name}</span><strong>{formatMoneyDelta(viceGain)}</strong></div>
+            <div className="fm-tv-found">
+              <span>{foundResults.length ? 'TROUVÉ PAR' : 'PERSONNE N’A TROUVÉ'}</span>
+              {foundResults.length > 0 && <CorrectPlayers players={state.players} results={foundResults} />}
+            </div>
+            <div className="fm-tv-gain"><span>{state.settings.teams.cyan.name}</span><strong>{formatMoneyDelta(cityGain)}</strong></div>
+          </div>
+        ) : isBuzzed && buzzer ? (
+          <div className="fm-tv-buzz">
+            <PlayerAvatar avatar={buzzer.avatar} size="small" />
+            <span className="fm-tv-buzz-label">BUZZ</span>
+            <strong className="fm-tv-buzz-name">{buzzer.nickname}</strong>
+          </div>
+        ) : (
+          <p className="fm-tv-hint">Buzze sur ton téléphone si tu connais le titre.</p>
+        )}
       </div>
       <TeamScoresBar state={state} />
     </motion.section>
