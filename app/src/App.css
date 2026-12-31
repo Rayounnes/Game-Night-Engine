@@ -1480,7 +1480,6 @@
 .fm-answer-card > .primary-button { width: 100%; }
 .fm-answer-card .eyebrow { margin: 4px 0 10px; text-align: center; }
 .fm-answer-card h1 { margin: 8px 0 14px; font-size: clamp(1.7rem, 8vw, 2.5rem); text-align: center; }
-.fm-phone-artist { margin: -8px 0 12px; color: #d4dced; text-align: center; }
 .fm-phone-double {
   width: fit-content;
   margin: 0 auto;
@@ -6356,3 +6355,31 @@ body {
 .buzzorder-row.is-answering { background: rgba(255, 255, 255, 0.08); }
 .buzzorder-row.is-locked { opacity: 0.45; }
 .buzzorder-row span:last-child { font-variant-numeric: tabular-nums; }
+
+/* Vice FM phone player */
+.fm-phone-card {
+  --fm-bg: #1a0b2e; --fm-accent: #ff3d9a; --fm-fg: #fff; --fm-btn-fg: #fff;
+  display: flex; flex-direction: column; gap: 8px;
+  width: min(100%, 360px); margin: 0 auto; padding: 14px;
+  border-radius: 18px; background: var(--fm-bg); color: var(--fm-fg);
+  text-align: center; transition: background .6s, color .6s;
+}
+.fm-phone-cover {
+  width: min(100%, calc(100dvh - 400px), 320px); aspect-ratio: 1; margin: 0 auto;
+  display: grid; place-items: center; overflow: hidden; border-radius: 8px;
+  background: color-mix(in srgb, var(--fm-fg) 14%, var(--fm-bg));
+}
+.fm-phone-cover img { width: 100%; height: 100%; object-fit: cover; }
+.fm-phone-cover span { font-size: 5rem; font-weight: 1000; opacity: .6; }
+.fm-phone-title { margin: 4px 0 0; font-size: 1.4rem; line-height: 1.15; height: 2.3em; display: grid; align-items: center; overflow: hidden; overflow-wrap: anywhere; color: var(--fm-fg); }
+.fm-phone-artist { margin: 0; min-height: 1.2em; opacity: .8; color: var(--fm-fg); }
+.fm-phone-progress { height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--fm-fg) 25%, transparent); }
+.fm-phone-progress i { display: block; height: 100%; border-radius: 2px; background: var(--fm-accent); }
+.fm-phone-buzz {
+  height: 64px; margin-top: 6px; border: 0; border-radius: 999px;
+  background: var(--fm-accent); color: var(--fm-btn-fg);
+  font: inherit; font-size: 1.15rem; font-weight: 1000; letter-spacing: .06em;
+}
+.fm-phone-buzz:disabled { opacity: .55; }
+.fm-phone-buzz.is-mine:disabled { opacity: 1; }
+.fm-phone-note { min-height: 1.2em; margin: 0; font-size: .85rem; color: var(--fm-fg); }

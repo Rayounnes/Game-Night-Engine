@@ -1065,6 +1065,10 @@ export type BuzzerBuzzResult =
   | { ok: true }
   | { ok: false; error: string }
 
+export type FmBuzzResult =
+  | { ok: true }
+  | { ok: false; error: string }
+
 export type FocusBuzzResult =
   | { ok: true }
   | { ok: false; error: string }
