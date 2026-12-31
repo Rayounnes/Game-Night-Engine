@@ -1442,6 +1442,10 @@ function SafeCrackerTransitionPhone({ connected, player, state }: { connected: b
   )
 }
 
+function normalizeSafeWord(value: string) {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z]/g, '')
+}
+
 function SafeCrackerRoundPhone({ clues, connected, onSubmit, player, state }: {
   clues: string[] | null
   connected: boolean
@@ -1464,6 +1468,8 @@ function SafeCrackerRoundPhone({ clues, connected, onSubmit, player, state }: {
   )
   const locked = Boolean(crew?.lockedAt) && lockRemainingMs > 0
   const open = Boolean(crew?.open)
+  const isWord = game.kind === 'word'
+  const length = isWord ? game.answerLength || 4 : 4
 
   useEffect(() => {
     if (!open) return
@@ -1475,7 +1481,7 @@ function SafeCrackerRoundPhone({ clues, connected, onSubmit, player, state }: {
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (locked || pending || open || code.length !== 4) return
+    if (locked || pending || open || code.length !== length) return
     setPending(true)
     setError('')
     const result = await onSubmit(code)
@@ -1502,22 +1508,43 @@ function SafeCrackerRoundPhone({ clues, connected, onSubmit, player, state }: {
               <span>{(clues?.length ?? 0) > 1 ? 'TES INDICES' : 'TON INDICE'}</span>
               {(clues ?? []).map((clue) => <p key={clue}>{clue}</p>)}
             </div>
-            <input
-              aria-label="Code du coffre"
-              autoComplete="off"
-              className="safe-code-input"
-              disabled={locked || pending}
-              inputMode="numeric"
-              maxLength={4}
-              onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 4))}
-              pattern="[0-9]*"
-              placeholder="0000"
-              value={code}
-            />
+            {isWord ? (
+              <label className="safe-word-field" style={{ '--safe-slots': length } as CSSProperties}>
+                <input
+                  aria-label="Mot du coffre"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  className="safe-word-input"
+                  disabled={locked || pending}
+                  enterKeyHint="go"
+                  maxLength={length}
+                  onChange={(event) => setCode(normalizeSafeWord(event.target.value).slice(0, length))}
+                  spellCheck={false}
+                  value={code}
+                />
+                <span aria-hidden="true" className="safe-word-slots">
+                  {Array.from({ length }, (_, index) => <b className={index === code.length ? 'is-next' : ''} key={index}>{code[index] ?? ''}</b>)}
+                </span>
+              </label>
+            ) : (
+              <input
+                aria-label="Code du coffre"
+                autoComplete="off"
+                className="safe-code-input"
+                disabled={locked || pending}
+                inputMode="numeric"
+                maxLength={4}
+                onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 4))}
+                pattern="[0-9]*"
+                placeholder="0000"
+                value={code}
+              />
+            )}
             <p className={`safe-phone-status ${locked || error ? 'is-alarm' : ''}`} role="alert">
               {locked ? 'ALARME. Clavier bloqué.' : error}
             </p>
-            <button className="primary-button" disabled={locked || pending || code.length !== 4} type="submit">
+            <button className="primary-button" disabled={locked || pending || code.length !== length} type="submit">
               {pending ? 'VÉRIFICATION…' : 'Ouvrir'}
             </button>
           </>
