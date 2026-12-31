@@ -6271,41 +6271,53 @@ body {
   .fm-reveal-card { animation: none; }
 }
 
-/* Vice FM TV: one calm "now playing" card. Colours come from the song's palette (set inline), Vice City otherwise. */
-.fm-tv-screen {
+/* Vice FM TV: one calm "now playing" card. Colours come from the song's palette (set on the page), Vice City otherwise. */
+.screen-page.fm-tv-active {
   --fm-tv-primary: var(--vice-pink, #ff28a9);
   --fm-tv-secondary: var(--vice-aqua, #16f1d2);
   --fm-tv-text: #fffaf1;
-  /* Dark mix keeps white text readable on any palette. */
-  --fm-tv-surface: color-mix(in srgb, var(--fm-tv-primary) 34%, #07070b);
+  /* Dark mixes keep the white text readable on any palette. */
+  --fm-tv-bg: color-mix(in srgb, var(--fm-tv-primary) 22%, #08080c);
+  --fm-tv-surface: color-mix(in srgb, var(--fm-tv-primary) 30%, #101016);
+  --fm-tv-panel: color-mix(in srgb, var(--fm-tv-primary) 42%, #15151c);
   --fm-tv-ink: #fffaf1;
+  background: radial-gradient(circle at 25% 30%, color-mix(in srgb, var(--fm-tv-primary) 34%, #08080c), var(--fm-tv-bg) 70%);
+}
+.screen-page.fm-tv-active > .screen-header,
+.screen-page.fm-tv-active > .miami-backdrop { display: none; }
+.fm-tv-screen {
   display: flex;
   flex-direction: column;
-  gap: 32px;
-  width: min(1640px, 100%);
-  margin: 0 auto;
+  justify-content: center;
+  gap: 28px;
+  width: min(1500px, 100%);
+  margin: auto;
   color: var(--fm-tv-ink);
 }
-.fm-tv-top { display: flex; align-items: center; gap: 24px; font-size: 26px; letter-spacing: .08em; }
-.fm-tv-station { display: inline-flex; align-items: center; gap: 12px; font-weight: 800; }
-.fm-tv-station i { width: 14px; height: 14px; border-radius: 50%; background: var(--fm-tv-secondary); }
-.fm-tv-top strong { margin-left: auto; font-size: 26px; }
-.fm-tv-double { padding: 6px 14px; border-radius: 8px; background: var(--fm-tv-secondary); color: #07070b; font-weight: 800; font-size: 22px; }
+.fm-tv-top { display: flex; align-items: center; gap: 24px; font-size: 26px; }
+.fm-tv-station { display: inline-flex; align-items: center; gap: 12px; font-weight: 700; letter-spacing: .04em; color: color-mix(in srgb, var(--fm-tv-secondary) 45%, #fffaf1); }
+.fm-tv-station svg { width: 28px; height: 28px; }
+.fm-tv-double { margin-left: auto; padding: 6px 14px; border-radius: 999px; background: var(--fm-tv-secondary); color: #07070b; font-weight: 800; font-size: 22px; }
 .fm-tv-card {
+  border-radius: 40px;
+  background: var(--fm-tv-surface);
+  border: 1px solid rgba(255,255,255,.08);
+  overflow: hidden;
+}
+.fm-tv-panel {
   display: grid;
-  grid-template-columns: 440px minmax(0, 1fr);
+  grid-template-columns: 400px minmax(0, 1fr);
   gap: 56px;
   align-items: center;
-  padding: 40px;
-  border-radius: 28px;
-  background: linear-gradient(135deg, var(--fm-tv-surface), color-mix(in srgb, var(--fm-tv-secondary) 18%, #07070b));
-  border: 1px solid rgba(255,255,255,.12);
+  padding: 36px;
+  border-radius: 40px;
+  background: var(--fm-tv-panel);
 }
 .fm-tv-cover {
   position: relative;
-  width: 440px;
+  width: 400px;
   aspect-ratio: 1;
-  border-radius: 20px;
+  border-radius: 28px;
   overflow: hidden;
   background: color-mix(in srgb, var(--fm-tv-primary) 60%, #07070b);
 }
@@ -6313,38 +6325,35 @@ body {
 .fm-tv-cover img { object-fit: cover; }
 .fm-tv-unknown {
   display: grid; place-items: center;
-  font: 800 260px/1 "Helvetica Neue", Arial, sans-serif;
-  color: rgba(255,255,255,.85);
+  font: 800 220px/1 "Helvetica Neue", Arial, sans-serif;
+  color: rgba(255,255,255,.88);
   background: linear-gradient(135deg, var(--fm-tv-primary), var(--fm-tv-secondary));
 }
-.fm-tv-info { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
-.fm-tv-live {
-  align-self: flex-start; display: inline-flex; align-items: center; gap: 10px; margin: 0;
-  padding: 6px 14px; border-radius: 8px;
-  background: var(--fm-tv-primary); color: var(--fm-tv-text);
-  font-weight: 800; font-size: 22px; letter-spacing: .14em;
-}
-.fm-tv-live i { width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+.fm-tv-info { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.fm-tv-live { margin: 0; font-size: 26px; font-weight: 600; opacity: .7; }
 .fm-tv-title {
-  margin: 8px 0 0; font-size: 76px; line-height: 1.05; font-weight: 800;
+  margin: 10px 0 0; font-size: 72px; line-height: 1.05; font-weight: 800;
   overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
 .fm-tv-artist {
-  margin: 0; font-size: 40px; opacity: .82;
+  margin: 0; font-size: 40px; color: color-mix(in srgb, var(--fm-tv-secondary) 40%, #fffaf1);
   overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-.fm-tv-progress { display: flex; align-items: center; gap: 20px; margin-top: 28px; }
-.fm-tv-state { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,.14); flex: none; }
-.fm-tv-state svg { width: 22px; height: 22px; }
-.fm-tv-line { flex: 1; height: 8px; border-radius: 4px; background: rgba(255,255,255,.18); overflow: hidden; }
-.fm-tv-line .fm-tv-fill { display: block; height: 100%; min-width: 0; background: var(--fm-tv-secondary); }
-.fm-tv-time { font-size: 24px; font-variant-numeric: tabular-nums; flex: none; }
-.fm-tv-bottom { min-height: 150px; display: flex; align-items: center; justify-content: center; }
-.fm-tv-hint { margin: 0; font-size: 30px; opacity: .8; }
-.fm-tv-buzz { display: flex; align-items: center; gap: 24px; max-width: 100%; min-width: 0; }
-.fm-tv-buzz-label { padding: 8px 18px; border-radius: 8px; background: var(--fm-tv-secondary); color: #07070b; font-weight: 800; font-size: 28px; letter-spacing: .12em; }
+.fm-tv-controls { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 34px 56px 30px; }
+.fm-tv-line { height: 10px; border-radius: 5px; background: rgba(0,0,0,.35); overflow: hidden; }
+.fm-tv-line .fm-tv-fill { display: block; height: 100%; background: var(--fm-tv-secondary); }
+.fm-tv-times { display: flex; justify-content: space-between; font-size: 24px; font-variant-numeric: tabular-nums; opacity: .75; }
+.fm-tv-state { align-self: center; display: grid; place-items: center; width: 84px; height: 84px; border-radius: 50%; background: var(--fm-tv-secondary); color: #07070b; }
+.fm-tv-state svg { width: 36px; height: 36px; }
+.fm-tv-bottom { min-height: 120px; display: flex; align-items: center; justify-content: center; }
+.fm-tv-buzz { gap: 24px; max-width: 100%; min-width: 0; }
+.fm-tv-buzz-label { padding: 8px 18px; border-radius: 999px; background: var(--fm-tv-secondary); color: #07070b; font-weight: 800; font-size: 28px; letter-spacing: .12em; }
 .fm-tv-buzz-name { min-width: 0; font-size: clamp(40px, 4.4vw, 84px); line-height: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fm-tv-result { display: grid; grid-template-columns: 1fr minmax(0, 2fr) 1fr; gap: 32px; align-items: center; width: 100%; }
+.fm-tv-result { display: grid; grid-template-columns: 1fr minmax(0, 2fr) 1fr; gap: 32px; width: 100%; }
 .fm-tv-gain { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 24px; }
 .fm-tv-gain strong { font-size: 48px; }
 .fm-tv-found { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; font-size: 22px; letter-spacing: .1em; }
+.fm-tv-screen .team-scores-bar > div { background: var(--fm-tv-surface); color: var(--fm-tv-ink); }
+.fm-tv-screen .team-scores-bar .team-scores-label { color: color-mix(in srgb, var(--fm-tv-secondary) 45%, #fffaf1); }
+/* The TV's audio keeps playing; only its native bar is hidden here. */
+.screen-page.fm-tv-active .fm-audio { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
