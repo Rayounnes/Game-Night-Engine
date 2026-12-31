@@ -194,6 +194,12 @@ export const emptyState: RoomState = {
     revealedAnswer: null,
     revealedImage: null,
     results: [],
+    buzzedPlayerId: null,
+    lockedPlayerIds: [],
+    correctPlayerId: null,
+    remainingMs: 30_000,
+    pointsAwarded: 0,
+    expectedAnswer: null,
   },
   focus: {
     status: 'idle',

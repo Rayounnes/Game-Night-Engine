@@ -46,7 +46,6 @@ import {
   type NightTile,
   type JoinRequest,
   type JoinResult,
-  type MostWantedAnswerResult,
   type MostWantedRound,
   type Player,
   type PublicBarRound,
@@ -264,11 +263,6 @@ type StoredBarVote = {
   responseMs: number
 }
 
-type StoredMostWantedAnswer = {
-  answer: string
-  responseMs: number
-}
-
 type StoredViceFmAnswer = {
   answer: string
   responseMs: number
@@ -278,7 +272,6 @@ const currentAnswers = new Map<string, StoredAnswer>()
 const currentEmojiAnswers = new Map<string, StoredEmojiAnswer>()
 const currentVicePriceGuesses = new Map<string, StoredVicePriceGuess>()
 const currentBarVotes = new Map<string, StoredBarVote>()
-const currentMostWantedAnswers = new Map<string, StoredMostWantedAnswer>()
 const currentViceFmAnswers = new Map<string, StoredViceFmAnswer>()
 let switchPairs: Array<{ insiderId: string; deciderId: string }> = []
 // Safe Cracker secrets stay on the server until the reveal.
@@ -648,7 +641,6 @@ hostIo.on('connection', (socket) => {
     currentEmojiAnswers.delete(playerId)
     currentVicePriceGuesses.delete(playerId)
     currentBarVotes.delete(playerId)
-    currentMostWantedAnswers.delete(playerId)
     currentViceFmAnswers.delete(playerId)
     safeDeals.delete(playerId)
     moleRegistry.delete(playerId)
@@ -704,6 +696,8 @@ hostIo.on('connection', (socket) => {
   socket.on('host:bar-finish', finishBarOuPasBar)
   socket.on('host:wanted-start', startMostWanted)
   socket.on('host:wanted-reveal', revealMostWanted)
+  socket.on('host:wanted-correct', resolveMostWantedCorrect)
+  socket.on('host:wanted-wrong', resolveMostWantedWrong)
   socket.on('host:wanted-next', nextMostWantedRound)
   socket.on('host:wanted-scoreboard', showMostWantedScoreboard)
   socket.on('host:wanted-finish', finishMostWanted)
@@ -847,7 +841,8 @@ function registerPlayerSocket(io: Server) {
           currentEmojiAnswer: getCurrentEmojiAnswer(joinedPlayerId),
           currentVicePriceGuess: getCurrentVicePriceGuess(joinedPlayerId),
           currentBarVote: getCurrentBarVote(joinedPlayerId),
-          currentMostWantedAnswer: getCurrentMostWantedAnswer(joinedPlayerId),
+          // The typed answer is gone; the field stays null until the phone stops reading it.
+          currentMostWantedAnswer: null,
           currentHeistSecret: getCurrentHeistSecret(joinedPlayerId),
           currentSwitchBag: getCurrentSwitchBag(joinedPlayerId),
           currentSafeClues: getCurrentSafeClues(joinedPlayerId),
@@ -911,10 +906,10 @@ function registerPlayerSocket(io: Server) {
     )
 
     socket.on(
-      'player:wanted-answer',
-      (answer: unknown, acknowledge: (result: MostWantedAnswerResult) => void) => {
+      'player:wanted-buzz',
+      (acknowledge: (result: FocusBuzzResult) => void) => {
         if (typeof acknowledge !== 'function') return
-        acknowledge(recordMostWantedAnswer(joinedPlayerId, answer))
+        acknowledge(recordMostWantedBuzz(joinedPlayerId))
       },
     )
 
@@ -1147,7 +1142,9 @@ function passBuzzToOpposing() {
       ? state.streetScramble
       : state.focus.status === 'buzzed'
         ? state.focus
-        : null
+        : state.mostWanted.status === 'buzzed'
+          ? state.mostWanted
+          : null
   const currentId = holder?.buzzedPlayerId
   if (!holder || !currentId) return
   const current = state.players.find((player) => player.id === currentId)
@@ -1454,7 +1451,6 @@ function resetShowState(target: TestSegmentId) {
   currentEmojiAnswers.clear()
   currentVicePriceGuesses.clear()
   currentBarVotes.clear()
-  currentMostWantedAnswers.clear()
   currentViceFmAnswers.clear()
   playerQuizStats.clear()
 
@@ -2644,6 +2640,12 @@ function createEmptyMostWantedState(completed = false): RoomState['mostWanted'] 
     revealedAnswer: null,
     revealedImage: null,
     results: [],
+    buzzedPlayerId: null,
+    lockedPlayerIds: [],
+    correctPlayerId: null,
+    remainingMs: mostWantedDurationMs,
+    pointsAwarded: 0,
+    expectedAnswer: null,
   }
 }
 
@@ -2659,7 +2661,6 @@ function startMostWanted() {
   ) return
 
   clearMostWantedTimer()
-  currentMostWantedAnswers.clear()
   state.showView = 'game'
   state.mostWanted = {
     status: 'transition',
@@ -2675,6 +2676,12 @@ function startMostWanted() {
     revealedAnswer: null,
     revealedImage: null,
     results: [],
+    buzzedPlayerId: null,
+    lockedPlayerIds: [],
+    correctPlayerId: null,
+    remainingMs: mostWantedDurationMs,
+    pointsAwarded: 0,
+    expectedAnswer: null,
   }
   if (isMini('wanted')) {
     openMostWantedRound(0)
@@ -2692,7 +2699,6 @@ function openMostWantedRound(index: number) {
   if (!round) return
 
   clearMostWantedTimer()
-  currentMostWantedAnswers.clear()
   applyBlackout('wanted', index, mostWantedDurationMs)
   state.mostWanted = {
     ...state.mostWanted,
@@ -2705,87 +2711,114 @@ function openMostWantedRound(index: number) {
     revealedAnswer: null,
     revealedImage: null,
     results: [],
+    buzzedPlayerId: null,
+    lockedPlayerIds: [],
+    correctPlayerId: null,
+    remainingMs: mostWantedDurationMs,
+    pointsAwarded: 0,
+    expectedAnswer: round.answer,
   }
+  state.buzzOrder = []
   updateState()
   mostWantedTimer = setTimeout(revealMostWanted, mostWantedDurationMs)
 }
 
-function recordMostWantedAnswer(
-  playerId: string | undefined,
-  rawAnswer: unknown,
-): MostWantedAnswerResult {
+// Buzzer flow, same as Vice Focus: first buzz stops the clock, the host rules aloud.
+function recordMostWantedBuzz(playerId: string | undefined): FocusBuzzResult {
   const player = playerId
     ? state.players.find((candidate) => candidate.id === playerId)
     : undefined
-  if (!player || !player.team) return { ok: false, error: 'Joueur inconnu.' }
-  if (typeof rawAnswer !== 'string') return { ok: false, error: 'Réponse invalide.' }
-
-  const answer = rawAnswer.trim()
-  if (answer.length < 1 || answer.length > 60) {
-    return { ok: false, error: 'Entre une réponse de 1 à 60 caractères.' }
+  if (!player?.team) return { ok: false, error: 'Joueur inconnu.' }
+  const wanted = state.mostWanted
+  if (wanted.status === 'buzzed' &&
+    wanted.buzzedPlayerId !== player.id &&
+    !wanted.lockedPlayerIds.includes(player.id)) {
+    // Late buzz: kept in the order so the host can pass the hand.
+    noteBuzz(player.id, player.team)
+    updateState()
+    return { ok: true }
   }
-  if (!normalizeAnswer(answer)) {
-    return { ok: false, error: 'Entre au moins une lettre ou un chiffre.' }
+  if (wanted.status !== 'round' || !wanted.startedAt) {
+    return { ok: false, error: 'Le buzzer est fermé.' }
   }
-
-  const existingAnswer = currentMostWantedAnswers.get(player.id)
-  if (state.mostWanted.round && existingAnswer) {
-    return { ok: true, answer: existingAnswer.answer }
+  if (wanted.lockedPlayerIds.includes(player.id)) {
+    return { ok: false, error: 'Tu as déjà tenté ce suspect.' }
   }
-  if (
-    state.mostWanted.status !== 'round' ||
-    !state.mostWanted.round ||
-    !state.mostWanted.startedAt
-  ) {
-    return { ok: false, error: 'Aucun suspect actif.' }
-  }
-
-  const responseMs = Date.now() - state.mostWanted.startedAt
-  if (responseMs > state.mostWanted.durationMs - blackoutCutMs(player.team, 'wanted', state.mostWanted.roundIndex)) {
+  const elapsedMs = Date.now() - wanted.startedAt
+  const remainingMs = Math.max(0, wanted.durationMs - elapsedMs)
+  if (remainingMs <= blackoutCutMs(player.team, 'wanted', wanted.roundIndex)) {
+    if (remainingMs <= 0) revealMostWanted()
     return { ok: false, error: 'Le temps est écoulé.' }
   }
-
-  currentMostWantedAnswers.set(player.id, {
-    answer,
-    responseMs: Math.max(0, responseMs),
-  })
-  state.mostWanted.answerCount = currentMostWantedAnswers.size
+  noteBuzz(player.id, player.team)
+  recordBuzzTime(player.id, elapsedMs)
+  clearMostWantedTimer()
+  wanted.status = 'buzzed'
+  wanted.startedAt = null
+  wanted.remainingMs = remainingMs
+  wanted.buzzedPlayerId = player.id
   updateState()
-  maybeRevealMostWantedWhenEveryoneAnswered()
-  return { ok: true, answer }
+  return { ok: true }
 }
 
+function resolveMostWantedCorrect() {
+  const wanted = state.mostWanted
+  if (wanted.status !== 'buzzed' || !wanted.buzzedPlayerId) return
+  const round = mostWantedRounds[wanted.roundIndex]
+  const player = state.players.find((candidate) => candidate.id === wanted.buzzedPlayerId)
+  if (!round || !player?.team) return
+  // base = points for the right answer; speedBonus scales with the time left at the buzz.
+  const remainingRatio = mostWantedDurationMs ? wanted.remainingMs / mostWantedDurationMs : 0
+  const points = showConfig.games.wanted.scoring.base +
+    Math.round(showConfig.games.wanted.scoring.speedBonus * Math.min(1, remainingRatio))
+  creditPlayer(player, points)
+  feedSideJob('wanted-right', player.id)
+  wanted.correctPlayerId = player.id
+  wanted.pointsAwarded = points
+  wanted.results = [{ playerId: player.id, points }]
+  finishMostWantedReveal(round)
+}
+
+function resolveMostWantedWrong() {
+  const wanted = state.mostWanted
+  if (wanted.status !== 'buzzed' || !wanted.buzzedPlayerId) return
+  const wrongPlayerId = wanted.buzzedPlayerId
+  if (!wanted.lockedPlayerIds.includes(wrongPlayerId)) {
+    wanted.lockedPlayerIds = [...wanted.lockedPlayerIds, wrongPlayerId]
+  }
+  recordWrongBuzz(wrongPlayerId)
+  feedMoleJobs('wrong-track', wrongPlayerId)
+  if (state.players.every((player) => wanted.lockedPlayerIds.includes(player.id))) {
+    revealMostWanted()
+    return
+  }
+  wanted.status = 'round'
+  wanted.startedAt = Date.now()
+  wanted.durationMs = wanted.remainingMs
+  wanted.buzzedPlayerId = null
+  updateState()
+  mostWantedTimer = setTimeout(revealMostWanted, wanted.remainingMs)
+}
+
+// Time out or host reveal: nobody is paid.
 function revealMostWanted() {
-  if (state.mostWanted.status !== 'round') return
-  const round = mostWantedRounds[state.mostWanted.roundIndex]
+  const wanted = state.mostWanted
+  if (wanted.status !== 'round' && wanted.status !== 'buzzed') return
+  const round = mostWantedRounds[wanted.roundIndex]
   if (!round) return
+  wanted.pointsAwarded = 0
+  wanted.results = []
+  finishMostWantedReveal(round)
+}
 
+function finishMostWantedReveal(round: MostWantedRoundDefinition) {
   clearMostWantedTimer()
-  const acceptedAnswers = acceptedAnswerSet(round.acceptedAnswers, round.answer)
-  const results = state.players.map((player) => {
-    const submitted = currentMostWantedAnswers.get(player.id)
-    if (!submitted || !acceptedAnswers.has(normalizeAnswer(submitted.answer))) {
-      feedMoleJobs('wrong-track', player.id)
-      return { playerId: player.id, points: 0 }
-    }
-
-    const remainingRatio = Math.max(
-      0,
-      1 - submitted.responseMs / state.mostWanted.durationMs,
-    )
-    const points = showConfig.games.wanted.scoring.base +
-      Math.round(showConfig.games.wanted.scoring.speedBonus * remainingRatio)
-    creditPlayer(player, points)
-    feedSideJob('wanted-right', player.id)
-    return { playerId: player.id, points }
-  })
-
-  state.mostWanted.status = 'reveal'
-  state.mostWanted.startedAt = null
-  state.mostWanted.answerCount = currentMostWantedAnswers.size
-  state.mostWanted.revealedAnswer = round.answer
-  state.mostWanted.revealedImage = round.originalImage
-  state.mostWanted.results = results
+  const wanted = state.mostWanted
+  wanted.status = 'reveal'
+  wanted.startedAt = null
+  wanted.buzzedPlayerId = null
+  wanted.revealedAnswer = round.answer
+  wanted.revealedImage = round.originalImage
   updateState()
 }
 
@@ -2821,23 +2854,6 @@ function finishMostWanted() {
   state.mostWanted = createEmptyMostWantedState(true)
   state.showView = 'teams'
   updateState()
-}
-
-function maybeRevealMostWantedWhenEveryoneAnswered() {
-  if (state.mostWanted.status !== 'round') return
-  if (everyConnectedPlayer((player) => currentMostWantedAnswers.has(player.id))) {
-    revealMostWanted()
-  }
-}
-
-function getCurrentMostWantedAnswer(playerId: string) {
-  if (!state.mostWanted.round) return null
-  const answer = currentMostWantedAnswers.get(playerId)
-  if (!answer) return null
-  return {
-    roundId: state.mostWanted.round.id,
-    answer: answer.answer,
-  }
 }
 
 function toPublicMostWantedRound(
@@ -6164,6 +6180,11 @@ function hostState(includeHostSecrets: boolean): RoomState {
     },
     // The TV and phones never see the buzz order.
     buzzOrder: includeHostSecrets ? state.buzzOrder.map((entry) => ({ ...entry })) : [],
+    mostWanted: {
+      ...state.mostWanted,
+      expectedAnswer: includeHostSecrets ? state.mostWanted.expectedAnswer : null,
+      lockedPlayerIds: [...state.mostWanted.lockedPlayerIds],
+    },
     focus: {
       ...state.focus,
       expectedAnswer: includeHostSecrets ? state.focus.expectedAnswer : null,
@@ -6242,7 +6263,9 @@ function publicState(): RoomState {
     },
     mostWanted: {
       ...state.mostWanted,
+      expectedAnswer: null,
       round: state.mostWanted.round ? { ...state.mostWanted.round } : null,
+      lockedPlayerIds: [...state.mostWanted.lockedPlayerIds],
       results: state.mostWanted.results.map((result) => ({ ...result })),
     },
     focus: {
