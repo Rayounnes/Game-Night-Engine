@@ -1,4 +1,5 @@
-// Brute-force check of the default Safe Cracker safes over 0000-9999.
+// Brute-force check of the default Safe Cracker digit safes over 0000-9999.
+// Word safes are skipped: their clues are not machine-checkable.
 // Every safe must have exactly one solution, and dropping any single clue
 // must leave more than one. Run with: npm run verify-safes
 import { safeCrackerRounds } from '../server/safeCrackerRounds.ts'
@@ -36,6 +37,10 @@ let failures = 0
 for (const round of safeCrackerRounds) {
   for (const team of ['pink', 'cyan']) {
     const safe = round[team]
+    if (safe.kind === 'word') {
+      console.log(`- ${round.id} ${team} (${safe.code}): word safe, skipped`)
+      continue
+    }
     const label = `${round.id} ${team} (${safe.code})`
     const tests = safe.clues.map((clue) => {
       const test = predicates.get(clue)

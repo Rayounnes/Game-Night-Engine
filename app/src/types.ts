@@ -329,6 +329,9 @@ export type SafeCrackerState = {
   startedAt: number | null
   durationMs: number
   lockoutMs: number
+  // Current round: 'code' (digits) or 'word' (letters), and how many characters to type.
+  kind: 'code' | 'word'
+  answerLength: number
   crews: Record<CrewId, SafeCrewState>
   reveal: Record<CrewId, SafeRevealCrew> | null
   hostCodes: Record<CrewId, string> | null

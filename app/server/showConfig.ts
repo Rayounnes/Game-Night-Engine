@@ -574,7 +574,7 @@ export const defaultShowConfig: ShowConfig = {
     safe: {
       name: 'Safe Cracker',
       beat: 'Vault Door',
-      mini: false,
+      mini: true,
       miniRounds: 2,
       durationMs: 90_000,
       transitionMs: 4_000,
@@ -1336,11 +1336,24 @@ function validateSafeCracker(value: unknown, errors: string[]) {
   validateRoundList(safe, 'rounds', 'games.safe.rounds', errors, (round, path, list) => {
     if (!isRecord(round)) return list.push(`${path} doit être un objet.`)
     validateText(round.id, `${path}.id`, 1, 80, list)
+    const kinds: unknown[] = []
+    const lengths: number[] = []
     for (const team of ['pink', 'cyan'] as const) {
       const crewSafe = isRecord(round[team]) ? round[team] : null
       if (!crewSafe) return list.push(`${path}.${team} doit être un objet.`)
-      if (typeof crewSafe.code !== 'string' || !/^\d{4}$/.test(crewSafe.code)) {
-        list.push(`${path}.${team}.code doit contenir exactement quatre chiffres.`)
+      kinds.push(crewSafe.kind)
+      if (crewSafe.kind === 'word') {
+        if (typeof crewSafe.code !== 'string' || !/^[A-Z]{4,8}$/.test(crewSafe.code)) {
+          list.push(`${path}.${team}.code doit être un mot de 4 à 8 lettres majuscules, sans accent.`)
+        } else {
+          lengths.push(crewSafe.code.length)
+        }
+      } else if (crewSafe.kind === 'code') {
+        if (typeof crewSafe.code !== 'string' || !/^\d{4}$/.test(crewSafe.code)) {
+          list.push(`${path}.${team}.code doit contenir exactement quatre chiffres.`)
+        }
+      } else {
+        list.push(`${path}.${team}.kind doit valoir « code » ou « word ».`)
       }
       if (!Array.isArray(crewSafe.clues) || crewSafe.clues.length < 2 || crewSafe.clues.length > 6) {
         list.push(`${path}.${team}.clues doit contenir entre 2 et 6 indices.`)
@@ -1349,6 +1362,11 @@ function validateSafeCracker(value: unknown, errors: string[]) {
           validateText(clue, `${path}.${team}.clues[${index}]`, 1, 200, list)
         })
       }
+    }
+    // The phones show one keypad and one length per round.
+    if (kinds[0] !== kinds[1]) list.push(`${path} : les deux crews doivent avoir le même type de coffre.`)
+    if (lengths.length === 2 && lengths[0] !== lengths[1]) {
+      list.push(`${path} : les deux mots doivent avoir le même nombre de lettres.`)
     }
   })
   validateUniqueIds(safe.rounds, 'games.safe.rounds', errors)
@@ -1514,6 +1532,16 @@ function migrateShowConfig(value: unknown): unknown {
     }
   }
   if (!isRecord(migrated.games.safe)) migrated.games.safe = structuredClone(defaultShowConfig.games.safe)
+  // Safes saved before word rounds have no kind: they are digit codes.
+  if (Array.isArray(migrated.games.safe.rounds)) {
+    for (const round of migrated.games.safe.rounds) {
+      if (!isRecord(round)) continue
+      for (const team of ['pink', 'cyan'] as const) {
+        const crewSafe = round[team]
+        if (isRecord(crewSafe) && !('kind' in crewSafe)) crewSafe.kind = 'code'
+      }
+    }
+  }
   // Field-level fill, whatever the schema version: older files have no mini settings.
   for (const key of MINI_GAME_KEYS) {
     const game = migrated.games[key]

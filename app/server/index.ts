@@ -3436,6 +3436,8 @@ function createEmptySafeCrackerState(completed = false): RoomState['safeCracker'
     startedAt: null,
     durationMs: safeDurationMs,
     lockoutMs: safeLockoutMs,
+    kind: safeRounds[0]?.pink.kind ?? 'code',
+    answerLength: safeRounds[0]?.pink.code.length ?? 4,
     crews: { pink: emptySafeCrew(), cyan: emptySafeCrew() },
     reveal: null,
     hostCodes: null,
@@ -3519,6 +3521,8 @@ function prepareSafeRound(roundIndex: number) {
     startedAt: Date.now(),
     durationMs: safeDurationMs,
     lockoutMs: safeLockoutMs,
+    kind: round.pink.kind,
+    answerLength: round.pink.code.length,
     crews,
     reveal: null,
     hostCodes: { pink: round.pink.code, cyan: round.cyan.code },
@@ -3536,10 +3540,19 @@ function recordSafeCode(playerId: string | undefined, rawCode: unknown): SafeCod
   if (state.safeCracker.status !== 'round' || !safeSecret) {
     return { ok: false, error: 'Le coffre n’est pas ouvert.' }
   }
-  if (typeof rawCode !== 'string' || !/^\d{4}$/.test(rawCode)) {
-    return { ok: false, error: 'Entre quatre chiffres.' }
-  }
   const team = player.team
+  const target = safeSecret.round[team]
+  let attempt: string
+  if (target.kind === 'word') {
+    if (typeof rawCode !== 'string' || rawCode.length > 40) return { ok: false, error: 'Entre un mot.' }
+    attempt = normalizeSafeWord(rawCode)
+    if (!/^[A-Z]{1,40}$/.test(attempt)) return { ok: false, error: 'Entre un mot, sans chiffres.' }
+  } else {
+    if (typeof rawCode !== 'string' || !/^\d{4}$/.test(rawCode)) {
+      return { ok: false, error: 'Entre quatre chiffres.' }
+    }
+    attempt = rawCode
+  }
   const crew = state.safeCracker.crews[team]
   if (!crew.hasPlayers) return { ok: false, error: 'Ton crew ne joue pas ce coffre.' }
   if (crew.open) return { ok: false, error: 'Votre coffre est déjà ouvert.' }
@@ -3551,7 +3564,7 @@ function recordSafeCode(playerId: string | undefined, rawCode: unknown): SafeCod
     return { ok: false, error: 'Clavier verrouillé. Patientez.' }
   }
 
-  if (rawCode !== safeSecret.round[team].code) {
+  if (attempt !== target.code) {
     feedMoleJobs('false-combo', player.id)
     crew.wrongAttempts += 1
     crew.lockedAt = now
@@ -3575,6 +3588,11 @@ function recordSafeCode(playerId: string | undefined, rawCode: unknown): SafeCod
     revealSafeCracker()
   }
   return { ok: true, opened: true }
+}
+
+// « tresor », « TRÉSOR » and « Trésor » all become TRESOR.
+function normalizeSafeWord(raw: string) {
+  return raw.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
 }
 
 function revealSafeCracker() {
