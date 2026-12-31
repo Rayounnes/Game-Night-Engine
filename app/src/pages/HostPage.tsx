@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Socket } from 'socket.io-client'
 import { PlayerAvatar } from '../components/PlayerAvatar'
+import { FmHostPlayer } from '../components/FmPlayer'
 import { HoldToReveal } from '../components/HoldToReveal'
 import { SoundControl } from '../components/SoundControl'
 import { deName } from '../french'
@@ -1342,6 +1343,15 @@ export function HostPage() {
                 </strong>
                 <small>{viceFm.answerCount}/{state.players.length} réponses</small>
               </div>
+              {(viceFm.status === 'reveal' ? viceFm.revealAudioUrl : viceFm.round.audioUrl) && (
+                <FmHostPlayer
+                  key={viceFm.status === 'reveal' ? viceFm.revealAudioUrl : viceFm.round.audioUrl}
+                  playback={viceFm.playback}
+                  serverNow={state.serverNow}
+                  socket={socket}
+                  src={(viceFm.status === 'reveal' ? viceFm.revealAudioUrl : viceFm.round.audioUrl) ?? ''}
+                />
+              )}
               {viceFm.status === 'round' ? (
                 <button className="danger-button host-main-action" onClick={() => socket.emit('host:fm-reveal')} type="button">
                   Révéler la chanson

@@ -182,6 +182,9 @@ let theHeistTurns = showConfig.games.heist.turns
 let theHeistWordsPerTurn = showConfig.games.heist.wordsPerTurn
 let viceFmDurationMs = showConfig.games.fm.durationMs
 let viceFmTransitionMs = showConfig.games.fm.transitionMs
+// The host's TV volume for Vice FM, kept across songs and runs.
+let fmVolume = 1
+
 let firstEmojiTopic = emojiGangTopics.films!
 
 const state: RoomState = {
@@ -759,6 +762,12 @@ hostIo.on('connection', (socket) => {
   socket.on('host:fm-next', nextViceFmRound)
   socket.on('host:fm-scoreboard', showViceFmScoreboard)
   socket.on('host:fm-finish', finishViceFm)
+  socket.on('host:fm-play', () => setFmPlayback({ playing: true }))
+  socket.on('host:fm-pause', () => setFmPlayback({ playing: false }))
+  socket.on('host:fm-seek', (positionMs: unknown) => {
+    if (typeof positionMs === 'number') setFmPlayback({ positionMs })
+  })
+  socket.on('host:fm-volume', setFmVolume)
   socket.on('host:finale-next', nextFinaleStep)
   socket.on('host:step-start', startStep)
   socket.on('host:step-open-vote', openStepVote)
@@ -4326,7 +4335,37 @@ function createEmptyViceFmState(completed = false): RoomState['viceFm'] {
     revealedArtist: null,
     revealAudioUrl: null,
     results: [],
+    playback: { playing: false, positionMs: 0, setAt: Date.now(), volume: fmVolume },
   }
+}
+
+function currentFmPositionMs(playback: RoomState['viceFm']['playback'], now = Date.now()) {
+  return playback.playing ? playback.positionMs + Math.max(0, now - playback.setAt) : playback.positionMs
+}
+
+// Moves the TV's song. Other games (Vice FM buzzers) call this to pause or resume the music.
+function setFmPlayback({ playing, positionMs }: { playing?: boolean; positionMs?: number }) {
+  const fm = state.viceFm
+  if (fm.status !== 'round' && fm.status !== 'reveal') return
+  const now = Date.now()
+  const nextPosition = typeof positionMs === 'number' && Number.isFinite(positionMs)
+    ? Math.max(0, Math.min(positionMs, 60 * 60 * 1000))
+    : currentFmPositionMs(fm.playback, now)
+  fm.playback = {
+    ...fm.playback,
+    playing: typeof playing === 'boolean' ? playing : fm.playback.playing,
+    positionMs: Math.round(nextPosition),
+    setAt: now,
+  }
+  updateState()
+}
+
+function setFmVolume(raw: unknown) {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return
+  if (state.viceFm.status !== 'round' && state.viceFm.status !== 'reveal') return
+  fmVolume = Math.max(0, Math.min(1, raw))
+  state.viceFm.playback = { ...state.viceFm.playback, volume: fmVolume }
+  updateState()
 }
 
 // The steps of a finale are fixed when it starts: the ones that are switched on and have something to show.
@@ -4456,6 +4495,7 @@ function openViceFmRound(index: number) {
     revealedArtist: null,
     revealAudioUrl: null,
     results: [],
+    playback: { ...state.viceFm.playback, playing: true, positionMs: 0, setAt: Date.now() },
   }
   updateState()
   viceFmTimer = setTimeout(revealViceFm, viceFmDurationMs)
@@ -4544,6 +4584,7 @@ function revealViceFm() {
   state.viceFm.revealedArtist = round.artist
   state.viceFm.revealAudioUrl = round.revealAudioUrl
   state.viceFm.results = results
+  state.viceFm.playback = { ...state.viceFm.playback, playing: true, positionMs: 0, setAt: Date.now() }
   updateState()
 }
 
