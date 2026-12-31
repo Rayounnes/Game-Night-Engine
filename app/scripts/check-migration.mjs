@@ -76,7 +76,7 @@ assert(JSON.stringify(kept.sequence) === JSON.stringify(trimmed.sequence), `vers
 console.log('✓ version 2 file keeps the segments the owner removed')
 
 // (b2) Saved files without the mini fields get them, field by field, whatever the schema version.
-const miniDefaults = { emoji: [true, 2], street: [true, 2], price: [false, 2], bar: [false, 2], wanted: [false, 2], focus: [true, 2], safe: [false, 2], dye: [true, 2], fm: [false, 2] }
+const miniDefaults = { emoji: [true, 2], street: [true, 2], price: [false, 2], bar: [false, 2], wanted: [false, 2], focus: [true, 2], safe: [true, 2], dye: [true, 2], fm: [false, 2] }
 const withoutMini = structuredClone(defaultShowConfig)
 for (const key of Object.keys(miniDefaults)) {
   delete withoutMini.games[key].mini
