@@ -6541,3 +6541,23 @@ body {
 .host-people-crew-cyan header strong { color: var(--cyan); }
 .host-people-money { font-size: 1.3rem; font-weight: 800; }
 .host-people-leader { margin: 0 0 8px; font-size: .85rem; color: #ffd36b; }
+
+/* Host console: the game in play on top, the others folded. */
+.host-flow-strip { grid-column: 1 / -1; order: -30; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 22px; padding: 12px 18px; border-radius: 16px; border: 1px solid rgba(255,255,255,.12); background: rgba(13,23,58,.85); }
+.host-flow-strip strong { font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: #ffb347; }
+.host-flow-now { font-size: 24px; font-weight: 800; text-transform: uppercase; }
+.host-flow-next { margin-left: auto; opacity: .75; }
+.host-flow-why { flex-basis: 100%; color: #ffd1dc; }
+.host-grid > .step-panel { order: -20; }
+.host-flow-game { position: relative; display: flex; flex-direction: column; }
+.host-flow-game > .panel-title-row { order: -2; }
+.host-flow-game > .host-main-action { order: -1; }
+.host-flow-current { grid-column: 1 / -1; border: 2px solid #ff5c7a; }
+.host-flow-current > .host-main-action { min-height: 84px; font-size: 24px; margin-top: 16px; }
+.host-flow-current button:not(.host-main-action) { font-size: 12px; padding: 8px 12px; min-height: 0; opacity: .85; }
+.host-flow-current .host-reset-action { width: auto; align-self: flex-end; margin-top: 34px; }
+.host-flow-folded { cursor: pointer; padding-top: 12px; padding-bottom: 12px; }
+.host-flow-folded > :not(.panel-title-row) { display: none; }
+.host-flow-folded .panel-title-row > span { display: none; }
+.host-flow-folded .panel-title-row h2 { font-size: 17px; margin: 0; }
+.host-flow-folded::after { content: attr(data-flow-state); position: absolute; right: 18px; top: 50%; transform: translateY(-50%); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; opacity: .8; }
