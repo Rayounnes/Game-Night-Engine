@@ -182,6 +182,9 @@ export function HostPage() {
   const focusBuzzedPlayer = state.players.find(
     (player) => player.id === focus.buzzedPlayerId,
   )
+  const wantedBuzzedPlayer = state.players.find(
+    (player) => player.id === mostWanted.buzzedPlayerId,
+  )
   const buzzerPlayer = state.players.find(
     (player) => player.id === (buzzer.winnerPlayerId ?? buzzer.buzzedPlayerId),
   )
@@ -728,7 +731,7 @@ export function HostPage() {
             mostWanted.status === 'idle' &&
             !mostWanted.completed && (
             <>
-              <p className="host-note">{mostWanted.totalRounds} photo{mostWanted.totalRounds === 1 ? '' : 's'} modifiée{mostWanted.totalRounds === 1 ? '' : 's'}. Les plus rapides gagnent plus.</p>
+              <p className="host-note">{mostWanted.totalRounds} photo{mostWanted.totalRounds === 1 ? '' : 's'} modifiée{mostWanted.totalRounds === 1 ? '' : 's'}. Buzzer : la première main répond à voix haute.</p>
               <button
                 className="primary-button host-main-action"
                 disabled={!canStart}
@@ -744,22 +747,32 @@ export function HostPage() {
             <p className="host-note">Le premier dossier arrive dans {wantedSeconds}s.</p>
           )}
 
-          {(mostWanted.status === 'round' || mostWanted.status === 'reveal') && mostWanted.round && (
+          {(mostWanted.status === 'round' || mostWanted.status === 'buzzed' || mostWanted.status === 'reveal') && mostWanted.round && (
             <>
               <div className="host-question-summary">
                 <span>SUSPECT {mostWanted.roundIndex + 1}/{mostWanted.totalRounds}</span>
                 <strong>
-                  {mostWanted.status === 'reveal'
-                    ? mostWanted.revealedAnswer
-                    : 'Photo modifiée affichée'}
+                  {mostWanted.status === 'buzzed'
+                    ? `${wantedBuzzedPlayer?.nickname ?? 'Joueur'} a buzzé`
+                    : mostWanted.status === 'reveal' ? mostWanted.revealedAnswer : 'Buzzer ouvert'}
                 </strong>
-                <small>{mostWanted.answerCount}/{state.players.length} réponses</small>
+                <small>{mostWanted.lockedPlayerIds.length} joueur{mostWanted.lockedPlayerIds.length === 1 ? '' : 's'} bloqué{mostWanted.lockedPlayerIds.length === 1 ? '' : 's'}</small>
+                {mostWanted.expectedAnswer && mostWanted.status !== 'reveal' && <small>Réponse attendue : {mostWanted.expectedAnswer}</small>}
               </div>
+              {mostWanted.status === 'buzzed' && (
+                <div className="heist-host-actions">
+                  <button className="primary-button" onClick={() => socket.emit('host:wanted-correct')} type="button">Bonne réponse</button>
+                  <button className="secondary-button" onClick={() => socket.emit('host:wanted-wrong')} type="button">Mauvaise réponse</button>
+                </div>
+              )}
+              {mostWanted.status === 'buzzed' && (
+                <BuzzOrderPanel answeringId={mostWanted.buzzedPlayerId} lockedIds={mostWanted.lockedPlayerIds} socket={socket} state={state} />
+              )}
               {mostWanted.status === 'round' ? (
                 <button className="danger-button host-main-action" onClick={() => socket.emit('host:wanted-reveal')} type="button">
                   Révéler la personne
                 </button>
-              ) : finalWantedRound ? (
+              ) : mostWanted.status === 'buzzed' ? null : finalWantedRound ? (
                 <button className="primary-button host-main-action" onClick={() => socket.emit(mini.has('wanted') ? 'host:wanted-finish' : 'host:wanted-scoreboard')} type="button">
                   {mini.has('wanted') ? `Continuer vers ${mostWanted.nextGame}` : `Afficher le ${state.settings.labels.ledger}`}
                 </button>
@@ -1797,7 +1810,8 @@ function mostWantedLabel(status: string): string {
   switch (status) {
     case 'idle': return 'Prêt'
     case 'transition': return 'Transition'
-    case 'round': return 'Réponses ouvertes'
+    case 'round': return 'Buzzer ouvert'
+    case 'buzzed': return 'Buzz'
     case 'reveal': return 'Identité affichée'
     case 'scoreboard': return 'Scores'
     default: return status

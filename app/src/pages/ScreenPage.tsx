@@ -162,7 +162,7 @@ export function ScreenPage() {
           <BarScoreboard key="bar-scoreboard" state={state} />
         ) : state.mostWanted.status === 'transition' ? (
           <MostWantedTransitionScreen key="wanted-transition" state={state} />
-        ) : state.mostWanted.status === 'round' || state.mostWanted.status === 'reveal' ? (
+        ) : state.mostWanted.status === 'round' || state.mostWanted.status === 'buzzed' || state.mostWanted.status === 'reveal' ? (
           <MostWantedScreen
             key={`wanted-${state.mostWanted.round?.id ?? 'round'}`}
             state={state}
