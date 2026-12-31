@@ -158,6 +158,7 @@ export function AdminPage() {
   })
   const [backups, setBackups] = useState<AdminBackup[]>([])
   const [uploading, setUploading] = useState(false)
+  const [pictureErrors, setPictureErrors] = useState<Record<string, string>>({})
   const [activeSection, setActiveSection] = useState<AdminSectionId>('event')
 
   useEffect(() => {
@@ -805,6 +806,86 @@ export function AdminPage() {
     }
   }
 
+  // Uploads one picture through the shared admin path and sets the round field at once.
+  async function uploadRoundPicture(
+    slot: string,
+    kind: 'most-wanted' | 'vice-price',
+    file: File | undefined,
+    apply: (draft: AdminConfig, path: string) => void,
+  ) {
+    if (!file || uploading) return
+    setPictureErrors((current) => ({ ...current, [slot]: '' }))
+    setUploading(true)
+    try {
+      if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) throw new Error('Format refusé. Utilise JPG, PNG, WebP ou GIF.')
+      if (file.size > 10 * 1024 * 1024) throw new Error(`${file.name} dépasse 10 Mo.`)
+      const base64 = await fileToBase64(file)
+      const result = await new Promise<AdminMediaResult & { path?: string }>((resolve, reject) => {
+        socket.timeout(60_000).emit(
+          'admin:upload-media',
+          { kind, filename: file.name, base64 },
+          (timeoutError: Error | null, response?: AdminMediaResult & { path?: string }) => {
+            if (timeoutError || !response) reject(new Error('Le serveur ne répond pas. Réessaie.'))
+            else resolve(response)
+          },
+        )
+      })
+      if (!result.ok) throw new Error(result.errors.join(' '))
+      setMedia(result.media)
+      const path = result.path
+      if (!path) throw new Error('Aucun chemin reçu.')
+      updateConfig((draft) => apply(draft, path))
+      setNotice('Photo importée. Pense à enregistrer.')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      setPictureErrors((current) => ({ ...current, [slot]: `Échec de l’import : ${message}` }))
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  function renderPicture(options: {
+    slot: string
+    label: string
+    src: string | null | undefined
+    kind: 'most-wanted' | 'vice-price'
+    library: string[]
+    apply: (draft: AdminConfig, path: string) => void
+    onPick: (path: string) => void
+    onRemove?: () => void
+  }) {
+    const { slot, label, src, kind, library, apply, onPick, onRemove } = options
+    const upload = (file: File | undefined) => void uploadRoundPicture(slot, kind, file, apply)
+    return (
+      <div className="admin-media-slot">
+        <span className="admin-media-label">{label}</span>
+        <div
+          className="admin-media-drop"
+          onDragOver={(event) => event.preventDefault()}
+          onDrop={(event) => { event.preventDefault(); upload(event.dataTransfer.files?.[0]) }}
+        >
+          {src ? <img alt={label} src={src} /> : <span>Glisse une photo ici</span>}
+        </div>
+        <div className="admin-media-actions">
+          <label className="secondary-button">
+            {uploading ? 'Import…' : src ? 'Remplacer' : 'Importer une photo'}
+            <input accept="image/jpeg,image/png,image/webp,image/gif" disabled={uploading} hidden onChange={(event) => { upload(event.target.files?.[0]); event.target.value = '' }} type="file" />
+          </label>
+          {src && onRemove && <button aria-label={`Retirer ${label.toLowerCase()}`} onClick={onRemove} type="button"><Trash2 /></button>}
+        </div>
+        {pictureErrors[slot] && <p className="admin-media-error" role="alert">{pictureErrors[slot]}</p>}
+        <label className="admin-media-pick">
+          <span>Choisir un fichier déjà importé</span>
+          <select value={src ?? ''} onChange={(event) => onPick(event.target.value)}>
+            {(!src || onRemove) && <option value="">{onRemove ? 'Aucune photo' : '—'}</option>}
+            {src && !library.includes(src) && <option value={src}>{mediaLabel(src)}</option>}
+            {library.map((path) => <option key={path} value={path}>{mediaLabel(path)}</option>)}
+          </select>
+        </label>
+      </div>
+    )
+  }
+
   function removeFmCover(index: number) {
     updateConfig((draft) => {
       draft.games.fm.rounds[index].coverUrl = null
@@ -1397,16 +1478,20 @@ export function AdminPage() {
                   <button aria-label="Supprimer" disabled={config.games.price.rounds.length <= 1} onClick={() => removePriceRound(roundIndex)} type="button"><Trash2 /></button>
                 </div>
               </div>
-              {round.image && (
-                <div className="admin-price-preview">
-                  <img alt={round.name} src={round.image} />
-                </div>
-              )}
+              {renderPicture({
+                slot: `price-${round.id}`,
+                label: 'Photo du produit',
+                src: round.image,
+                kind: 'vice-price',
+                library: media.vicePrice,
+                apply: (draft, path) => { draft.games.price.rounds[roundIndex].image = path },
+                onPick: (path) => updatePriceRound(roundIndex, 'image', path || null),
+                onRemove: () => updatePriceRound(roundIndex, 'image', null),
+              })}
               <div className="admin-price-fields">
                 <label><span>Produit</span><input maxLength={160} value={round.name} onChange={(event) => updatePriceRound(roundIndex, 'name', event.target.value)} /></label>
                 <label><span>Prix réel</span><div className="admin-price-input"><input min="0.01" max="10000000" step="0.01" type="number" value={round.priceCents / 100} onChange={(event) => updatePriceRound(roundIndex, 'priceCents', Math.round(Number(event.target.value) * 100))} /><em>€</em></div></label>
                 <label className="admin-wide-field"><span>Description</span><input maxLength={300} value={round.detail} onChange={(event) => updatePriceRound(roundIndex, 'detail', event.target.value)} /></label>
-                <label className="admin-wide-field"><span>Photo du produit</span><select value={round.image ?? ''} onChange={(event) => updatePriceRound(roundIndex, 'image', event.target.value || null)}><option value="">Aucune photo · utiliser l’icône</option>{media.vicePrice.map((path) => <option key={path} value={path}>{mediaLabel(path)}</option>)}</select></label>
                 <label className="admin-wide-field"><span>Icône de secours</span><select value={round.icon} onChange={(event) => updatePriceRound(roundIndex, 'icon', event.target.value)}>{VICE_PRICE_ICONS.map((icon) => <option key={icon} value={icon}>{priceIconLabels[icon] ?? icon}</option>)}</select></label>
               </div>
             </article>
@@ -1458,13 +1543,27 @@ export function AdminPage() {
                   <button aria-label="Supprimer" disabled={config.games.wanted.rounds.length <= 1} onClick={() => removeWantedRound(roundIndex)} type="button"><Trash2 /></button>
                 </div>
               </div>
-              <div className="admin-wanted-preview">
-                <figure><img alt="Photo modifiée" src={round.alteredImage} /><figcaption>MODIFIÉE</figcaption></figure>
-                <figure><img alt="Photo originale" src={round.originalImage} /><figcaption>ORIGINALE</figcaption></figure>
+              <div className="admin-media-row">
+                {renderPicture({
+                  slot: `wanted-${round.id}-altered`,
+                  label: 'Photo modifiée',
+                  src: round.alteredImage,
+                  kind: 'most-wanted',
+                  library: media.mostWanted,
+                  apply: (draft, path) => { draft.games.wanted.rounds[roundIndex].alteredImage = path },
+                  onPick: (path) => { if (path) updateWantedRound(roundIndex, 'alteredImage', path) },
+                })}
+                {renderPicture({
+                  slot: `wanted-${round.id}-original`,
+                  label: 'Photo originale',
+                  src: round.originalImage,
+                  kind: 'most-wanted',
+                  library: media.mostWanted,
+                  apply: (draft, path) => { draft.games.wanted.rounds[roundIndex].originalImage = path },
+                  onPick: (path) => { if (path) updateWantedRound(roundIndex, 'originalImage', path) },
+                })}
               </div>
               <div className="admin-wanted-fields">
-                <label><span>Photo modifiée</span><select value={round.alteredImage} onChange={(event) => updateWantedRound(roundIndex, 'alteredImage', event.target.value)}>{media.mostWanted.map((path) => <option key={path} value={path}>{mediaLabel(path)}</option>)}</select></label>
-                <label><span>Photo originale</span><select value={round.originalImage} onChange={(event) => updateWantedRound(roundIndex, 'originalImage', event.target.value)}>{media.mostWanted.map((path) => <option key={path} value={path}>{mediaLabel(path)}</option>)}</select></label>
                 <label><span>Réponse affichée</span><input maxLength={200} value={round.answer} onChange={(event) => updateWantedRound(roundIndex, 'answer', event.target.value)} /></label>
                 <label><span>Réponses acceptées</span><textarea defaultValue={round.acceptedAnswers.join('\n')} onBlur={(event) => updateWantedRound(roundIndex, 'acceptedAnswers', parseAnswerLines(event.target.value))} /></label>
               </div>
@@ -1490,11 +1589,18 @@ export function AdminPage() {
                   <button aria-label="Supprimer" disabled={config.games.focus.rounds.length <= 1} onClick={() => removeFocusRound(roundIndex)} type="button"><Trash2 /></button>
                 </div>
               </div>
-              <div className="admin-wanted-preview admin-focus-preview">
-                <figure><img alt={round.answer} src={round.image} /><figcaption>IMAGE À DEVINER</figcaption></figure>
+              <div className="admin-media-row">
+                {renderPicture({
+                  slot: `focus-${round.id}`,
+                  label: 'Image à deviner',
+                  src: round.image,
+                  kind: 'most-wanted',
+                  library: media.mostWanted,
+                  apply: (draft, path) => { draft.games.focus.rounds[roundIndex].image = path },
+                  onPick: (path) => { if (path) updateFocusRound(roundIndex, 'image', path) },
+                })}
               </div>
               <div className="admin-wanted-fields">
-                <label><span>Image</span><select value={round.image} onChange={(event) => updateFocusRound(roundIndex, 'image', event.target.value)}>{media.mostWanted.map((path) => <option key={path} value={path}>{mediaLabel(path)}</option>)}</select></label>
                 <label><span>Réponse affichée</span><input maxLength={200} value={round.answer} onChange={(event) => updateFocusRound(roundIndex, 'answer', event.target.value)} /></label>
                 <label className="admin-wide-field"><span>Réponses acceptées</span><textarea defaultValue={round.acceptedAnswers.join('\n')} onBlur={(event) => updateFocusRound(roundIndex, 'acceptedAnswers', parseAnswerLines(event.target.value))} /></label>
               </div>
