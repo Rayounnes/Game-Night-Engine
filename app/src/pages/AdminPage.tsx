@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Check, Copy, History, Image as ImageIcon, Music, Plus, RotateCcw, Save, Settings2, Trash2, Upload, X } from 'lucide-react'
 import { io, type Socket } from 'socket.io-client'
 import { isHostedOnline, returnToSignInWhenSignedOut, socketPathFor } from '../hostSocket'
@@ -119,6 +119,34 @@ const adminSections = [
 
 type AdminSectionId = (typeof adminSections)[number]['id']
 
+const adminSectionGroups: { label: string; ids: AdminSectionId[] }[] = [
+  { label: 'La soirée', ids: ['event', 'order', 'rules'] },
+  { label: 'Les jeux', ids: ['quiz', 'emoji', 'street', 'price', 'bar', 'wanted', 'focus', 'buyin', 'heist', 'safe', 'dye', 'alibi', 'switch', 'fm'] },
+  { label: 'Fichiers et versions', ids: ['media', 'history', 'advanced'] },
+]
+const adminSectionLabel = (id: AdminSectionId) => adminSections.find((section) => section.id === id)?.label ?? id
+const eventKeys = new Set(['event', 'crews', 'ending', 'moles', 'raids', 'loading', 'crowdBets', 'sideJobs'])
+
+// Maps a server error such as "games.quiz.rounds[3].question doit ..." to its section and a readable place.
+function describeAdminError(error: string): { section: AdminSectionId | null; text: string } {
+  const match = /^([a-zA-Z]+(?:\.[a-zA-Z0-9]+|\[\d+\])*)\s(.*)$/.exec(error)
+  if (!match) return { section: null, text: error }
+  const parts = match[1].split('.')
+  let section: AdminSectionId | null = null
+  if (parts[0] === 'games' && adminSections.some((item) => item.id === parts[1])) {
+    section = parts[1] as AdminSectionId
+    parts.splice(0, 2)
+  } else if (parts[0] === 'sequence') section = 'order'
+  else if (eventKeys.has(parts[0].replace(/\[\d+\]$/, ''))) section = 'event'
+  else if (parts[0] === 'schemaVersion' || parts[0] === 'revision') section = 'advanced'
+  else section = 'rules'
+  const place = parts
+    .map((part) => part.replace(/^rounds\[(\d+)\]$/, (_, n) => `manche ${Number(n) + 1}`).replace(/\[(\d+)\]/g, (_, n) => ` ${Number(n) + 1}`))
+    .join(' › ')
+  const prefix = [adminSectionLabel(section), place].filter(Boolean).join(' › ')
+  return { section, text: `${prefix} : ${match[2]}` }
+}
+
 type AdminConfig = Record<string, any>
 type AdminResult =
   | { ok: true; config: AdminConfig }
@@ -148,6 +176,9 @@ export function AdminPage() {
   const [jsonText, setJsonText] = useState('')
   const [errors, setErrors] = useState<string[]>([])
   const [notice, setNotice] = useState('')
+  const [savedFlash, setSavedFlash] = useState('')
+  const saveRef = useRef<() => void>(() => {})
+  const dirtyRef = useRef(false)
   const [saving, setSaving] = useState(false)
   const [media, setMedia] = useState<AdminMedia>({
     mostWanted: [],
@@ -998,7 +1029,8 @@ export function AdminPage() {
         }
         loadConfig(result.config)
         refreshHistory()
-        setNotice('Configuration enregistrée localement.')
+        setNotice('')
+        setSavedFlash(`Enregistré · révision ${result.config.revision}`)
       },
     )
   }
@@ -1025,6 +1057,44 @@ export function AdminPage() {
         setErrors(result.errors)
       }
     })
+  }
+
+  useEffect(() => {
+    const isDirty = Boolean(config && savedConfig && JSON.stringify(config) !== JSON.stringify(savedConfig))
+    dirtyRef.current = isDirty
+    saveRef.current = () => { if (isDirty && connected) save() }
+  })
+
+  useEffect(() => {
+    if (!savedFlash) return
+    const timer = window.setTimeout(() => setSavedFlash(''), 4000)
+    return () => window.clearTimeout(timer)
+  }, [savedFlash])
+
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!dirtyRef.current) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        saveRef.current()
+      }
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [])
+
+  function openSection(id: AdminSectionId) {
+    setActiveSection(id)
+    const nav = document.querySelector('.admin-section-nav')
+    if (nav && window.scrollY > (nav as HTMLElement).offsetTop) window.scrollTo({ top: 0 })
   }
 
   if (!config || !savedConfig) {
@@ -1055,13 +1125,19 @@ export function AdminPage() {
         </div>
       </header>
 
-      <div className="admin-toolbar">
+      <div className={`admin-toolbar admin-frame-toolbar ${dirty ? 'admin-frame-is-dirty' : ''}`}>
         <span>Révision {savedConfig.revision}</span>
-        {dirty && <strong>Modifications non enregistrées</strong>}
+        <strong aria-live="polite" className="admin-frame-state">
+          {dirty
+            ? '● Modifications non enregistrées'
+            : savedFlash
+              ? <><Check size={15} /> {savedFlash}</>
+              : 'Tout est enregistré'}
+        </strong>
         <button className="secondary-button" disabled={!dirty} onClick={reload} type="button">
           <X size={17} /> Annuler
         </button>
-        <button className="primary-button" disabled={!dirty || saving || !connected} onClick={save} type="button">
+        <button className="primary-button" disabled={!dirty || saving || !connected} onClick={save} title="Enregistrer (⌘S)" type="button">
           <Save size={17} /> {saving ? 'Enregistrement…' : 'Enregistrer'}
         </button>
       </div>
@@ -1070,25 +1146,32 @@ export function AdminPage() {
         <label>
           <span>Modifier</span>
           <select
-            onChange={(event) => setActiveSection(event.target.value as AdminSectionId)}
+            onChange={(event) => openSection(event.target.value as AdminSectionId)}
             value={activeSection}
           >
-            {adminSections.map((section) => (
-              <option key={section.id} value={section.id}>{section.label}</option>
+            {adminSectionGroups.map((group) => (
+              <optgroup key={group.label} label={group.label}>
+                {group.ids.map((id) => <option key={id} value={id}>{adminSectionLabel(id)}</option>)}
+              </optgroup>
             ))}
           </select>
         </label>
-        <div>
-          {adminSections.map((section) => (
-            <button
-              aria-current={activeSection === section.id ? 'page' : undefined}
-              className={activeSection === section.id ? 'is-active' : ''}
-              key={section.id}
-              onClick={() => setActiveSection(section.id)}
-              type="button"
-            >
-              {section.label}
-            </button>
+        <div className="admin-frame-groups">
+          {adminSectionGroups.map((group) => (
+            <div className="admin-frame-group" key={group.label} role="group" aria-label={group.label}>
+              <span className="admin-frame-group-label">{group.label}</span>
+              {group.ids.map((id) => (
+                <button
+                  aria-current={activeSection === id ? 'page' : undefined}
+                  className={activeSection === id ? 'is-active' : ''}
+                  key={id}
+                  onClick={() => openSection(id)}
+                  type="button"
+                >
+                  {adminSectionLabel(id)}
+                </button>
+              ))}
+            </div>
           ))}
         </div>
       </nav>
@@ -1097,7 +1180,21 @@ export function AdminPage() {
       {errors.length > 0 && (
         <section className="admin-errors" role="alert">
           <strong>La configuration n’a pas été enregistrée.</strong>
-          <ul>{errors.map((error) => <li key={error}>{error}</li>)}</ul>
+          <ul>
+            {errors.map((error) => {
+              const item = describeAdminError(error)
+              return (
+                <li key={error}>
+                  {item.text}
+                  {item.section && item.section !== activeSection && (
+                    <button className="admin-frame-error-link" onClick={() => openSection(item.section!)} type="button">
+                      Aller à {adminSectionLabel(item.section)}
+                    </button>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
         </section>
       )}
 

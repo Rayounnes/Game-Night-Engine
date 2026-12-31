@@ -6488,3 +6488,18 @@ body {
 .admin-media-pick span { opacity: .7; }
 @media (max-width: 720px) { .admin-media-drop { height: 160px; } }
 .admin-media-pick select { width: 100%; min-height: 40px; border: 1px solid rgba(255,255,255,.13); border-radius: 10px; padding: 8px 10px; color: #fff; background: rgba(8,20,43,.5); font: inherit; color-scheme: dark; }
+
+/* Admin frame: sticky save bar, grouped section nav, clear save state */
+.admin-page { overflow-x: clip; } /* hidden made .admin-page a scroll box, so sticky never stuck */
+.admin-frame-toolbar .admin-frame-state { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; color: #9baac6; font-size: .78rem; }
+.admin-frame-toolbar.admin-frame-is-dirty { border-left-color: var(--gold); }
+.admin-frame-toolbar.admin-frame-is-dirty .admin-frame-state { color: var(--gold); }
+.admin-frame-toolbar.admin-frame-is-dirty .primary-button:not(:disabled) { box-shadow: 0 0 0 2px var(--gold), 0 0 18px rgba(255, 200, 80, .45); }
+.admin-frame-toolbar .primary-button:disabled { opacity: .45; }
+.admin-section-nav { top: 80px; }
+.admin-section-nav > .admin-frame-groups { align-items: center; gap: 5px; }
+.admin-frame-group { display: contents; }
+.admin-section-nav .admin-frame-group button { min-height: 30px; padding: 0 10px; }
+.admin-frame-group-label { padding: 0 4px 0 10px; color: #9baac6; font-size: .6rem; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
+.admin-frame-group + .admin-frame-group > .admin-frame-group-label { margin-left: 6px; border-left: 1px solid rgba(255, 255, 255, .2); }
+.admin-frame-error-link { margin-left: 10px; padding: 2px 10px; border: 1px solid currentColor; border-radius: 8px; color: inherit; background: transparent; font-size: .72rem; font-weight: 800; cursor: pointer; }
