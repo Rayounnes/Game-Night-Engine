@@ -6,7 +6,7 @@ import { HoldToReveal } from '../components/HoldToReveal'
 import { SoundControl } from '../components/SoundControl'
 import { deName } from '../french'
 import { crewWord, formatMoney, formatMoneyDelta } from '../money'
-import type { FinaleStep, NightTile, RoomState } from '../types'
+import type { FinaleStep, NightTile, Player, RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
 
@@ -200,6 +200,21 @@ export function HostPage() {
     (player) => player.id === (buzzer.winnerPlayerId ?? buzzer.buzzedPlayerId),
   )
 
+  // Removing a player is only offered between games.
+  const canRemovePlayers = buzzer.status === 'idle' &&
+                  quiz.status === 'idle' &&
+                  emojiGang.status === 'idle' &&
+                  streetScramble.status === 'idle' &&
+                  vicePrice.status === 'idle' &&
+                  mostWanted.status === 'idle' &&
+                  theHeist.status === 'idle' &&
+                  safeCracker.status === 'idle' &&
+                  dyePack.status === 'idle' &&
+                  alibi.status === 'idle' &&
+                  ['idle', 'pending'].includes(buyIn.status) &&
+                  theSwitch.status === 'idle' &&
+                  viceFm.status === 'idle'
+
   function resetQuiz() {
     if (!window.confirm('Recommencer le Quiz et effacer tous les scores ?')) return
     socket.emit('host:quiz-reset')
@@ -229,7 +244,7 @@ export function HostPage() {
               <strong>{state.roomCode || '------'}</strong>
             </div>
             <button
-              className={state.roomOpen ? 'danger-button' : 'primary-button'}
+              className={state.roomOpen ? 'secondary-button host-people-rare' : 'primary-button'}
               disabled={
                 buzzer.status !== 'idle' ||
                 quiz.status !== 'idle' ||
@@ -247,14 +262,23 @@ export function HostPage() {
                 theSwitch.status !== 'idle' ||
                 viceFm.status !== 'idle'
               }
-              onClick={() => socket.emit('host:set-room-open', !state.roomOpen)}
+              onClick={() => {
+                if (state.roomOpen && !window.confirm('Fermer la salle ? Les nouveaux joueurs ne pourront plus entrer.')) return
+                socket.emit('host:set-room-open', !state.roomOpen)
+              }}
               type="button"
             >
-              {state.roomOpen ? 'Fermer' : 'Ouvrir'}
+              {state.roomOpen ? 'Fermer la salle' : 'Ouvrir la salle'}
             </button>
           </div>
           <dl className="room-details">
-            <div><dt>Adresse joueurs</dt><dd>{state.guestUrl || 'Chargement…'}</dd></div>
+            <div>
+              <dt>Adresse joueurs</dt>
+              <dd className="host-people-address">
+                {state.guestUrl || 'Chargement…'}
+                {state.guestUrl && <CopyButton text={state.guestUrl} />}
+              </dd>
+            </div>
             <div><dt>Joueurs</dt><dd>{state.players.length}/8</dd></div>
             <div><dt>Étape</dt><dd>{showLabel(state)}</dd></div>
             {state.players.some((player) => player.team) && (
@@ -267,55 +291,66 @@ export function HostPage() {
               </div>
             )}
           </dl>
-          <div className="host-page-links">
-            <a className="primary-button" href="/test" target="_blank">Ouvrir le mode test</a>
-            <a className="secondary-button" href="/screen" target="_blank">Ouvrir le grand écran</a>
-            <a className="secondary-button" href="/admin" target="_blank">Modifier la soirée</a>
-          </div>
+          <nav aria-label="Autres pages" className="host-people-links">
+            <a href="/screen" rel="noopener" target="_blank">Grand écran ↗</a>
+            <a href="/test" rel="noopener" target="_blank">Mode test ↗</a>
+            <a href="/admin" rel="noopener" target="_blank">Modifier la soirée ↗</a>
+          </nav>
         </article>
 
         <article className="host-panel player-panel">
           <div className="panel-title-row">
             <h2>Joueurs</h2>
-            <span>{state.players.filter((player) => player.connected).length} en ligne</span>
+            <span>{connectedPlayers} en ligne{state.players.length > connectedPlayers ? ` · ${state.players.length - connectedPlayers} hors ligne` : ''}</span>
           </div>
-          <div className="host-player-list">
-            {state.players.length === 0 && <p className="empty-message">Les joueurs apparaîtront ici.</p>}
-            {state.players.map((player) => (
-              <div className="host-player-row" key={player.id}>
-                <PlayerAvatar avatar={player.avatar} size="small" />
-                <div>
-                  <strong>{player.nickname}</strong>
-                  <span>
-                    {player.team
-                      ? `${crewWord(state)} ${state.settings.teams[player.team].name} · ${formatMoney(player.teamScore)}`
-                      : `${player.quizScore} points`}
-                  </span>
-                </div>
-                {buzzer.status === 'idle' &&
-                  quiz.status === 'idle' &&
-                  emojiGang.status === 'idle' &&
-                  streetScramble.status === 'idle' &&
-                  vicePrice.status === 'idle' &&
-                  mostWanted.status === 'idle' &&
-                  theHeist.status === 'idle' &&
-                  safeCracker.status === 'idle' &&
-                  dyePack.status === 'idle' &&
-                  alibi.status === 'idle' &&
-                  ['idle', 'pending'].includes(buyIn.status) &&
-                  theSwitch.status === 'idle' &&
-                  viceFm.status === 'idle' && (
-                  <button
-                    aria-label={`Retirer ${player.nickname}`}
-                    onClick={() => socket.emit('host:remove-player', player.id)}
-                    type="button"
-                  >
-                    Retirer
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
+          {state.players.length === 0 && <p className="empty-message">Les joueurs apparaîtront ici.</p>}
+          {state.players.length > 0 && !state.players.some((player) => player.team) && (
+            <div className="host-people-list">
+              {state.players.map((player) => (
+                <HostPeopleRow canRemove={canRemovePlayers} key={player.id} player={player} socket={socket} />
+              ))}
+            </div>
+          )}
+          {state.players.some((player) => player.team) && (
+            <div className="host-people-crews">
+              {(['pink', 'cyan'] as const).map((team) => {
+                const members = state.players.filter((player) => player.team === team)
+                const leader = state.players.find((player) => player.id === state.leaders[team])
+                return (
+                  <section className={`host-people-crew host-people-crew-${team}`} key={team}>
+                    <header>
+                      <strong>{crewWord(state)} {state.settings.teams[team].name}</strong>
+                      <span className="host-people-money">{formatMoney(hostCrewTotal(state, team))}</span>
+                    </header>
+                    <p className="host-people-leader">
+                      ★ Chef du crew : {leader ? leader.nickname : state.leaders.open ? 'vote en cours' : '—'}
+                    </p>
+                    <div className="host-people-list">
+                      {members.map((player) => (
+                        <HostPeopleRow
+                          canRemove={canRemovePlayers}
+                          isLeader={player.id === state.leaders[team]}
+                          key={player.id}
+                          player={player}
+                          socket={socket}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                )
+              })}
+              {state.players.some((player) => !player.team) && (
+                <section className="host-people-crew">
+                  <header><strong>Sans crew</strong></header>
+                  <div className="host-people-list">
+                    {state.players.filter((player) => !player.team).map((player) => (
+                      <HostPeopleRow canRemove={canRemovePlayers} key={player.id} player={player} socket={socket} />
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
         </article>
 
         <article className="host-panel buzzer-control-panel">
@@ -1479,6 +1514,48 @@ function BuzzOrderPanel({ answeringId, lockedIds, socket, state }: {
       {next?.team && (
         <button className="secondary-button" onClick={() => socket.emit('host:buzz-pass-opposing')} type="button">
           Main à {state.settings.teams[next.team].name}
+        </button>
+      )}
+    </div>
+  )
+}
+
+// One player in the people panel: who it is, whether the phone is still connected, and a small remove.
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+  function copy() {
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1500)
+    })
+  }
+  return (
+    <button className="host-people-copy" onClick={copy} type="button">{copied ? 'Copié' : 'Copier'}</button>
+  )
+}
+
+function HostPeopleRow({ canRemove, isLeader = false, player, socket }: {
+  canRemove: boolean
+  isLeader?: boolean
+  player: Player
+  socket: Socket
+}) {
+  function remove() {
+    if (!window.confirm(`Retirer ${player.nickname} de la soirée ?`)) return
+    socket.emit('host:remove-player', player.id)
+  }
+  return (
+    <div className={`host-people-row ${player.connected ? '' : 'is-offline'}`}>
+      <PlayerAvatar avatar={player.avatar} size="small" />
+      <strong>{isLeader && <span aria-label="Chef du crew" title="Chef du crew">★ </span>}{player.nickname}</strong>
+      {!player.team && <span className="host-people-score">{player.quizScore} pts</span>}
+      <span className="host-people-state">
+        <span className={`connection-dot ${player.connected ? 'is-live' : ''}`} />
+        {player.connected ? 'En ligne' : 'Hors ligne'}
+      </span>
+      {canRemove && (
+        <button aria-label={`Retirer ${player.nickname}`} className="host-people-remove" onClick={remove} type="button">
+          Retirer
         </button>
       )}
     </div>
