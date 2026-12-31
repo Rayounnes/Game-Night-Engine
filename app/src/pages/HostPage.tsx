@@ -336,6 +336,7 @@ export function HostPage() {
                 <button className="primary-button" onClick={() => socket.emit('host:buzzer-correct')} type="button">Bonne réponse</button>
                 <button className="secondary-button" onClick={() => socket.emit('host:buzzer-wrong')} type="button">Mauvaise réponse</button>
               </div>
+              <BuzzOrderPanel answeringId={buzzer.buzzedPlayerId} lockedIds={buzzer.lockedPlayerIds} socket={socket} state={state} />
             </>
           )}
           {buzzer.context !== 'emoji' && buzzer.status === 'correct' && (
@@ -483,6 +484,9 @@ export function HostPage() {
                       <button className="secondary-button" onClick={() => socket.emit('host:emoji-retry')} type="button">Rouvrir sans pénalité</button>
                     </div>
                   )}
+                  {buzzer.context === 'emoji' && buzzer.status === 'buzzed' && (
+                    <BuzzOrderPanel answeringId={buzzer.buzzedPlayerId} lockedIds={buzzer.lockedPlayerIds} socket={socket} state={state} />
+                  )}
                   <button className="secondary-button host-main-action" onClick={() => socket.emit('host:emoji-reveal')} type="button">Révéler la réponse</button>
                 </>
               ) : finalEmojiClue ? (
@@ -555,6 +559,9 @@ export function HostPage() {
                   <button className="primary-button" onClick={() => socket.emit('host:street-correct')} type="button">Bonne réponse</button>
                   <button className="secondary-button" onClick={() => socket.emit('host:street-wrong')} type="button">Mauvaise réponse</button>
                 </div>
+              )}
+              {streetScramble.status === 'buzzed' && (
+                <BuzzOrderPanel answeringId={streetScramble.buzzedPlayerId} lockedIds={streetScramble.lockedPlayerIds} socket={socket} state={state} />
               )}
               {streetScramble.status === 'round' && (
                 <button className="danger-button host-main-action" onClick={() => socket.emit('host:street-reveal')} type="button">
@@ -821,6 +828,9 @@ export function HostPage() {
                   <button className="primary-button" onClick={() => socket.emit('host:focus-correct')} type="button">Bonne réponse</button>
                   <button className="secondary-button" onClick={() => socket.emit('host:focus-wrong')} type="button">Mauvaise réponse</button>
                 </div>
+              )}
+              {focus.status === 'buzzed' && (
+                <BuzzOrderPanel answeringId={focus.buzzedPlayerId} lockedIds={focus.lockedPlayerIds} socket={socket} state={state} />
               )}
               {focus.status === 'round' && (
                 <button className="danger-button host-main-action" onClick={() => socket.emit('host:focus-reveal')} type="button">Révéler l’image</button>
@@ -1363,6 +1373,46 @@ const finaleStepLabels: Record<FinaleStep, string> = {
 }
 
 // The host console always gets the real values from the server, even while the ledger is dark.
+// Host-only list of who buzzed, in order, with the gap to the first buzz.
+function BuzzOrderPanel({ answeringId, lockedIds, socket, state }: {
+  answeringId: string | null
+  lockedIds: string[]
+  socket: Socket
+  state: RoomState
+}) {
+  const order = state.buzzOrder
+  if (order.length === 0) return null
+  const firstAt = order[0]!.at
+  const answering = state.players.find((player) => player.id === answeringId)
+  const next = answering?.team
+    ? order.find((entry) => entry.team !== null && entry.team !== answering.team &&
+      entry.playerId !== answeringId && !lockedIds.includes(entry.playerId) &&
+      state.players.some((player) => player.id === entry.playerId && player.connected))
+    : undefined
+  return (
+    <div className="buzzorder-panel">
+      <ol className="buzzorder-list">
+        {order.map((entry) => {
+          const player = state.players.find((candidate) => candidate.id === entry.playerId)
+          const gap = entry.at - firstAt
+          return (
+            <li className={`buzzorder-row${entry.playerId === answeringId ? ' is-answering' : ''}${lockedIds.includes(entry.playerId) ? ' is-locked' : ''}`} key={entry.playerId}>
+              <strong>{player?.nickname ?? 'Joueur'}</strong>
+              <span>{entry.team ? state.settings.teams[entry.team].name : '-'}</span>
+              <span>{gap === 0 ? '1er' : `+${gap} ms`}</span>
+            </li>
+          )
+        })}
+      </ol>
+      {next?.team && (
+        <button className="secondary-button" onClick={() => socket.emit('host:buzz-pass-opposing')} type="button">
+          Main à {state.settings.teams[next.team].name}
+        </button>
+      )}
+    </div>
+  )
+}
+
 function hostCrewTotal(state: RoomState, crew: 'pink' | 'cyan'): number {
   return state.players.filter((player) => player.team === crew).reduce((total, player) => total + player.teamScore, 0)
 }

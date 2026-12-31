@@ -892,6 +892,9 @@ export type RaidTapResult = { ok: true } | { ok: false; error: string }
 
 export type TestSegmentId = SegmentId | 'finale'
 
+// Every buzz of the current question, fastest first. Host console only.
+export type BuzzOrderEntry = { playerId: string; team: CrewId | null; at: number }
+
 export type RoomState = {
   roomCode: string
   roomOpen: boolean
@@ -901,6 +904,7 @@ export type RoomState = {
   showFlow: ShowFlowState
   players: Player[]
   buzzer: BuzzerState
+  buzzOrder: BuzzOrderEntry[]
   quiz: QuizState
   emojiGang: EmojiGangState
   streetScramble: StreetScrambleState

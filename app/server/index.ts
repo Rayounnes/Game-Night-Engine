@@ -90,6 +90,7 @@ import {
   type SecretJob,
   type SideJobNames,
 } from './moles.ts'
+import { pickFastestOpposing, recordBuzz } from './buzzOrder.ts'
 import { pickLoadingTip } from './loadingTips.ts'
 import { drawRaidGaps, pickCaught, pickFastest, qualifyingGaps, raidsPlanned } from './raids.ts'
 import { formatMoney } from '../src/money.ts'
@@ -199,6 +200,7 @@ const state: RoomState = {
   },
   players: [],
   buzzer: createEmptyBuzzerState(),
+  buzzOrder: [],
   quiz: {
     status: 'idle',
     runId: null,
@@ -661,6 +663,7 @@ hostIo.on('connection', (socket) => {
   socket.on('host:buzzer-wrong', resolveBuzzerWrong)
   socket.on('host:buzzer-correct', resolveBuzzerCorrect)
   socket.on('host:buzzer-close', closeBuzzer)
+  socket.on('host:buzz-pass-opposing', passBuzzToOpposing)
   socket.on('host:quiz-start', startQuiz)
   socket.on('host:quiz-reveal', revealQuiz)
   socket.on('host:quiz-next', nextQuizQuestion)
@@ -1038,6 +1041,7 @@ function openBuzzer() {
     context: 'free',
     runId: randomUUID(),
   }
+  state.buzzOrder = []
   buzzerOpenedAt = Date.now()
   updateState()
 }
@@ -1047,12 +1051,20 @@ function recordBuzzer(playerId: string | undefined): BuzzerBuzzResult {
     ? state.players.find((candidate) => candidate.id === playerId)
     : undefined
   if (!player?.connected) return { ok: false, error: 'Joueur inconnu.' }
+  if (state.buzzer.status === 'buzzed' && state.buzzer.buzzedPlayerId !== player.id &&
+    !state.buzzer.lockedPlayerIds.includes(player.id)) {
+    // A later buzz is kept in the order while the first buzzer answers.
+    noteBuzz(player.id, player.team)
+    updateState()
+    return { ok: true }
+  }
   if (state.buzzer.status !== 'open') {
     return { ok: false, error: 'Le buzzer est fermé.' }
   }
   if (state.buzzer.lockedPlayerIds.includes(player.id)) {
     return { ok: false, error: 'Tu as déjà tenté cette question.' }
   }
+  noteBuzz(player.id, player.team)
   recordBuzzTime(player.id, Date.now() - (state.buzzer.context === 'emoji' ? (state.emojiGang.startedAt ?? Date.now()) : buzzerOpenedAt))
   state.buzzer.status = 'buzzed'
   state.buzzer.buzzedPlayerId = player.id
@@ -1101,6 +1113,35 @@ function resolveBuzzerCorrect() {
 function closeBuzzer() {
   if (state.buzzer.context !== 'free') return
   state.buzzer = createEmptyBuzzerState()
+  state.buzzOrder = []
+  updateState()
+}
+
+function noteBuzz(playerId: string, team: Player['team']) {
+  state.buzzOrder = recordBuzz(state.buzzOrder, playerId, team, Date.now())
+}
+
+// Host tap: the fastest buzz from the other crew takes over the answer.
+function passBuzzToOpposing() {
+  const holder = state.buzzer.status === 'buzzed'
+    ? state.buzzer
+    : state.streetScramble.status === 'buzzed'
+      ? state.streetScramble
+      : state.focus.status === 'buzzed'
+        ? state.focus
+        : null
+  const currentId = holder?.buzzedPlayerId
+  if (!holder || !currentId) return
+  const current = state.players.find((player) => player.id === currentId)
+  if (!current?.team) return
+  const offline = state.players.filter((player) => !player.connected).map((player) => player.id)
+  const next = pickFastestOpposing(
+    state.buzzOrder,
+    current.team,
+    [currentId, ...holder.lockedPlayerIds, ...offline],
+  )
+  if (!next) return
+  holder.buzzedPlayerId = next.playerId
   updateState()
 }
 
@@ -1523,6 +1564,7 @@ function openEmojiGangBuzzer() {
     context: 'emoji',
     runId: randomUUID(),
   }
+  state.buzzOrder = []
   state.emojiGang.startedAt = Date.now()
   updateState()
   emojiGangTimer = setTimeout(revealEmojiGang, emojiGangDurationMs)
@@ -1901,6 +1943,7 @@ function openStreetScrambleRound(index: number) {
     revealedAnswer: null,
     pointsAwarded: 0,
   }
+  state.buzzOrder = []
   updateState()
   streetScrambleTimer = setTimeout(revealStreetScramble, streetScrambleDurationMs)
 }
@@ -1910,6 +1953,13 @@ function recordStreetBuzz(playerId: string | undefined): FocusBuzzResult {
     ? state.players.find((candidate) => candidate.id === playerId)
     : undefined
   if (!player?.team) return { ok: false, error: 'Joueur inconnu.' }
+  if (state.streetScramble.status === 'buzzed' &&
+    state.streetScramble.buzzedPlayerId !== player.id &&
+    !state.streetScramble.lockedPlayerIds.includes(player.id)) {
+    noteBuzz(player.id, player.team)
+    updateState()
+    return { ok: true }
+  }
   if (state.streetScramble.status !== 'round' || !state.streetScramble.startedAt) {
     return { ok: false, error: 'Le buzzer est fermé.' }
   }
@@ -1922,6 +1972,7 @@ function recordStreetBuzz(playerId: string | undefined): FocusBuzzResult {
     revealStreetScramble()
     return { ok: false, error: 'Le temps est écoulé.' }
   }
+  noteBuzz(player.id, player.team)
   recordBuzzTime(player.id, elapsedMs)
   clearStreetScrambleTimer()
   state.streetScramble.status = 'buzzed'
@@ -2808,6 +2859,7 @@ function openFocusRound(index: number) {
     revealedAnswer: null,
     pointsAwarded: 0,
   }
+  state.buzzOrder = []
   updateState()
   focusTimer = setTimeout(revealFocus, focusDurationMs)
 }
@@ -2817,6 +2869,13 @@ function recordFocusBuzz(playerId: string | undefined): FocusBuzzResult {
     ? state.players.find((candidate) => candidate.id === playerId)
     : undefined
   if (!player?.team) return { ok: false, error: 'Joueur inconnu.' }
+  if (state.focus.status === 'buzzed' &&
+    state.focus.buzzedPlayerId !== player.id &&
+    !state.focus.lockedPlayerIds.includes(player.id)) {
+    noteBuzz(player.id, player.team)
+    updateState()
+    return { ok: true }
+  }
   if (state.focus.status !== 'round' || !state.focus.startedAt) {
     return { ok: false, error: 'Le buzzer est fermé.' }
   }
@@ -2829,6 +2888,7 @@ function recordFocusBuzz(playerId: string | undefined): FocusBuzzResult {
     revealFocus()
     return { ok: false, error: 'Le temps est écoulé.' }
   }
+  noteBuzz(player.id, player.team)
   recordBuzzTime(player.id, elapsedMs)
   clearFocusTimer()
   state.focus.status = 'buzzed'
@@ -5963,6 +6023,8 @@ function hostState(includeHostSecrets: boolean): RoomState {
       ...state.buzzer,
       lockedPlayerIds: [...state.buzzer.lockedPlayerIds],
     },
+    // The TV and phones never see the buzz order.
+    buzzOrder: includeHostSecrets ? state.buzzOrder.map((entry) => ({ ...entry })) : [],
     focus: {
       ...state.focus,
       expectedAnswer: includeHostSecrets ? state.focus.expectedAnswer : null,
@@ -5999,6 +6061,7 @@ function publicState(): RoomState {
     moles: { ...state.moles, detail: null, report: null },
     sideJobs: { detail: null },
     finale: { ...state.finale, numbers: [...state.finale.numbers] },
+    buzzOrder: [],
     buzzer: {
       ...state.buzzer,
       lockedPlayerIds: [...state.buzzer.lockedPlayerIds],
