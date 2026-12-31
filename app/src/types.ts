@@ -34,6 +34,7 @@ export type MostWantedStatus =
   | 'idle'
   | 'transition'
   | 'round'
+  | 'buzzed'
   | 'reveal'
   | 'scoreboard'
 export type TheHeistStatus =
@@ -254,6 +255,11 @@ export type MostWantedState = {
   answerCount: number
   revealedAnswer: string | null
   revealedImage: string | null
+  buzzedPlayerId: string | null
+  lockedPlayerIds: string[]
+  correctPlayerId: string | null
+  remainingMs: number
+  pointsAwarded: number
   results: MostWantedResult[]
 }
 

@@ -48,7 +48,6 @@ import { useRoom } from '../useRoom'
 const PLAYER_ID_KEY = 'vice-city-baby-player-id'
 const RESUME_TOKEN_KEY = 'vice-city-baby-resume-token'
 const PRICE_DRAFTS_KEY = 'vice-city-baby-price-drafts'
-const WANTED_DRAFTS_KEY = 'vice-city-baby-wanted-drafts'
 const FM_DRAFTS_KEY = 'vice-city-baby-fm-drafts'
 const optionLetters = ['A', 'B', 'C', 'D']
 
@@ -73,10 +72,6 @@ export function PlayerPage() {
     () => readDrafts(PRICE_DRAFTS_KEY),
   )
   const [barVotes, setBarVotes] = useState<Record<string, BarChoice>>({})
-  const [wantedAnswers, setWantedAnswers] = useState<Record<string, string>>({})
-  const [wantedDrafts, setWantedDrafts] = useState<Record<string, string>>(
-    () => readDrafts(WANTED_DRAFTS_KEY),
-  )
   const [fmAnswers, setFmAnswers] = useState<Record<string, string>>({})
   const [fmDrafts, setFmDrafts] = useState<Record<string, string>>(
     () => readDrafts(FM_DRAFTS_KEY),
@@ -238,16 +233,6 @@ export function PlayerPage() {
       setBarVotes((votes) => ({
         ...votes,
         [key]: result.currentBarVote!.choice,
-      }))
-    }
-    if (result.currentMostWantedAnswer) {
-      const key = wantedAnswerKey(
-        result.state.mostWanted.runId,
-        result.currentMostWantedAnswer.roundId,
-      )
-      setWantedAnswers((answers) => ({
-        ...answers,
-        [key]: result.currentMostWantedAnswer!.answer,
       }))
     }
     setHeistSecret(result.currentHeistSecret)
@@ -430,28 +415,20 @@ export function PlayerPage() {
     )
   }
 
-  function answerWanted(roundId: string, answerValue: string) {
+  function buzzWanted(roundId: string) {
     const key = wantedAnswerKey(state.mostWanted.runId, roundId)
-    if (wantedAnswers[key] !== undefined || answerPendingKey === key) return
+    if (answerPendingKey === key) return
     setAnswerError(null)
     setAnswerPendingKey(key)
     socket.timeout(3_000).emit(
-      'player:wanted-answer',
-      answerValue,
-      (timeoutError: Error | null, result?: MostWantedAnswerResult) => {
+      'player:wanted-buzz',
+      (timeoutError: Error | null, result?: FocusBuzzResult) => {
         setAnswerPendingKey((pendingKey) => pendingKey === key ? '' : pendingKey)
         if (timeoutError || !result) {
           setAnswerError({ key, message: 'Connexion perdue. Réessaie.' })
           return
         }
-        if (!result.ok) {
-          setAnswerError({ key, message: result.error })
-          return
-        }
-        setWantedAnswers((answers) => ({
-          ...answers,
-          [key]: result.answer,
-        }))
+        if (!result.ok) setAnswerError({ key, message: result.error })
       },
     )
   }
@@ -541,10 +518,6 @@ export function PlayerPage() {
     setPriceDrafts((drafts) => storeDraft(drafts, key, draft, PRICE_DRAFTS_KEY))
   }
 
-  function updateWantedDraft(key: string, draft: string) {
-    setWantedDrafts((drafts) => storeDraft(drafts, key, draft, WANTED_DRAFTS_KEY))
-  }
-
   function updateFmDraft(key: string, draft: string) {
     setFmDrafts((drafts) => storeDraft(drafts, key, draft, FM_DRAFTS_KEY))
   }
@@ -601,16 +574,13 @@ export function PlayerPage() {
         onSafeCode={sendSafeCode}
         onSwitchChoice={chooseSwitch}
         safeClues={safeClues}
-        onWantedAnswer={answerWanted}
-        onWantedDraftChange={updateWantedDraft}
+        onWantedBuzz={buzzWanted}
         player={player}
         priceDrafts={priceDrafts}
         priceGuesses={priceGuesses}
         selectedAnswers={selectedAnswers}
         state={phoneClockState(state, player.team)}
         switchBag={switchBag}
-        wantedAnswers={wantedAnswers}
-        wantedDrafts={wantedDrafts}
       />
       <DossierLayer dossier={dossier} onOpened={() => undefined} socket={socket} state={state} />
       </>
@@ -723,8 +693,7 @@ function PlayerExperience({
   onBuyInBet,
   onSafeCode,
   onSwitchChoice,
-  onWantedAnswer,
-  onWantedDraftChange,
+  onWantedBuzz,
   player,
   priceDrafts,
   priceGuesses,
@@ -732,8 +701,6 @@ function PlayerExperience({
   selectedAnswers,
   state,
   switchBag,
-  wantedAnswers,
-  wantedDrafts,
 }: {
   ballot: BallotState | null
   raidCard: RaidCard | null
@@ -762,8 +729,7 @@ function PlayerExperience({
   onBuyInBet: (amount: number) => Promise<BuyInBetResult | null>
   onSafeCode: (code: string) => Promise<SafeCodeResult | null>
   onSwitchChoice: (choice: SwitchChoice) => void
-  onWantedAnswer: (roundId: string, answer: string) => void
-  onWantedDraftChange: (key: string, draft: string) => void
+  onWantedBuzz: (roundId: string) => void
   player: Player
   priceDrafts: Record<string, string>
   priceGuesses: Record<string, string>
@@ -771,8 +737,6 @@ function PlayerExperience({
   selectedAnswers: Record<string, number>
   state: RoomState
   switchBag: SwitchBagContent | null
-  wantedAnswers: Record<string, string>
-  wantedDrafts: Record<string, string>
 }) {
   const quiz = state.quiz
   const emojiGang = state.emojiGang
@@ -1019,20 +983,16 @@ function PlayerExperience({
     return <MostWantedTransitionPhone connected={connected} player={player} state={state} />
   }
 
-  if ((wanted.status === 'round' || wanted.status === 'reveal') && wanted.round) {
-    const key = wantedAnswerKey(wanted.runId, wanted.round.id)
+  if ((wanted.status === 'round' || wanted.status === 'buzzed' || wanted.status === 'reveal') && wanted.round) {
     return (
       <MostWantedPhone
         answerPending={answerPending}
         connected={connected}
-        draft={wantedDrafts[key] ?? ''}
         error={error}
         key={wanted.round.id}
-        onAnswer={(answer) => onWantedAnswer(wanted.round!.id, answer)}
-        onDraftChange={(draft) => onWantedDraftChange(key, draft)}
+        onBuzz={() => onWantedBuzz(wanted.round!.id)}
         player={player}
         state={state}
-        submittedAnswer={wantedAnswers[key]}
       />
     )
   }
@@ -2465,108 +2425,68 @@ function MostWantedTransitionPhone({
 function MostWantedPhone({
   answerPending,
   connected,
-  draft,
   error,
-  onAnswer,
-  onDraftChange,
+  onBuzz,
   player,
   state,
-  submittedAnswer,
 }: {
   answerPending: boolean
   connected: boolean
-  draft: string
   error: string
-  onAnswer: (answer: string) => void
-  onDraftChange: (draft: string) => void
+  onBuzz: () => void
   player: Player
   state: RoomState
-  submittedAnswer: string | undefined
 }) {
   const wanted = state.mostWanted
-  const isRound = wanted.status === 'round'
-  const remainingMs = useCountdown(
+  const countdownMs = useCountdown(
     wanted.startedAt,
     wanted.durationMs,
-    isRound,
+    wanted.status === 'round',
     state.serverNow,
   )
-  const result = wanted.results.find((candidate) => candidate.playerId === player.id)
-  const locked = Boolean(submittedAnswer) || answerPending || !isRound || remainingMs === 0
+  const remainingMs = wanted.status === 'buzzed' ? (wanted.remainingMs ?? 0) : countdownMs
+  const lockedIds = wanted.lockedPlayerIds ?? []
+  const locked = lockedIds.includes(player.id)
+  const isBuzzedPlayer = wanted.buzzedPlayerId === player.id
+  const buzzedPlayer = state.players.find((candidate) => candidate.id === wanted.buzzedPlayerId)
+  const correct = wanted.correctPlayerId === player.id
   const teamScore = crewTotalText(state, player.team)
-  const correct = wanted.status === 'reveal' && Boolean(result?.points)
-  const missed = wanted.status === 'reveal' && !submittedAnswer && !answerPending
-
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    if (!locked && draft.trim()) onAnswer(draft)
-  }
 
   return (
-    <main className="phone-page quiz-phone-page wanted-phone-page">
+    <main className="phone-page phone-waiting wanted-buzz-phone-page">
       <MiamiBackdrop />
       <PhoneTopbar connected={connected} label={`SUSPECT ${wanted.roundIndex + 1}/${wanted.totalRounds}`} />
-      <motion.form
-        className="phone-quiz-card wanted-answer-card glass-panel"
-        onSubmit={submit}
-        initial={{ opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
-      >
-        <div
-          aria-label={wanted.status === 'reveal' ? 'Identité révélée' : `${Math.ceil(remainingMs / 1000)} secondes restantes`}
-          className={`phone-timer ${wanted.status === 'reveal' ? 'timer-reveal' : ''}`}
-          role="timer"
-        >
+      <motion.section className="waiting-card wanted-buzz-card glass-panel" initial={{ opacity: 0, scale: .94 }} animate={{ opacity: 1, scale: 1 }}>
+        <div className={`phone-timer ${wanted.status === 'reveal' ? 'timer-reveal' : ''}`} role="timer">
           {wanted.status === 'reveal' ? <Check aria-hidden="true" /> : Math.ceil(remainingMs / 1000)}
         </div>
         <p className="eyebrow">{state.settings.gameNames.wanted.toUpperCase()}</p>
-        <img
-          alt={wanted.status === 'reveal' ? (wanted.revealedAnswer ?? 'Portrait original') : 'Portrait modifié à identifier'}
-          className="wanted-phone-photo"
-          src={wanted.status === 'reveal' && wanted.revealedImage
-            ? wanted.revealedImage
-            : wanted.round?.alteredImage}
-        />
-        <h1>{wanted.status === 'reveal' ? wanted.revealedAnswer : 'Qui est-ce ?'}</h1>
-
-        <label className="emoji-answer-field">
-          <span>TA RÉPONSE</span>
-          <input
-            autoCapitalize="words"
-            autoComplete="off"
-            disabled={locked}
-            maxLength={60}
-            onChange={(event) => onDraftChange(event.target.value)}
-            placeholder="Nom de la personne"
-            value={submittedAnswer ?? draft}
-          />
-        </label>
-
-        {wanted.status === 'round' && (
-          <button className="primary-button" disabled={locked || !draft.trim()} type="submit">
-            {answerPending ? 'ENVOI…' : submittedAnswer ? 'RÉPONSE ENVOYÉE' : 'VALIDER'}
-          </button>
-        )}
-
-        {wanted.status === 'reveal' && (
-          <div className={`emoji-phone-result ${correct ? 'is-correct' : missed ? 'is-missed' : 'is-wrong'}`} aria-live="polite">
-            {correct ? <Check aria-hidden="true" /> : missed ? <Lock aria-hidden="true" /> : <X aria-hidden="true" />}
-            <strong>
-              {correct
-                ? `Bonne réponse · ${formatMoneyDelta(result?.points ?? 0)}`
-                : missed
-                  ? 'Pas de réponse'
-                  : 'Mauvaise réponse'}
-            </strong>
-          </div>
-        )}
-
-        {error && <p className="phone-answer-error" role="alert">{error}</p>}
-        <div className="phone-quiz-footer">
-          <span>{crewWord(state, true)} {teamName(state, player.team)}</span>
-          <span>{teamScore}</span>
+        <div className="wanted-buzz-body">
+          {wanted.status === 'round' ? (
+            <>
+              <button className="focus-buzz-button wanted-buzz-button" disabled={locked || answerPending} onClick={onBuzz} type="button">
+                <BellRing aria-hidden="true" />
+                <strong>{answerPending ? 'BUZZ…' : locked ? 'TENTATIVE UTILISÉE' : 'BUZZER'}</strong>
+              </button>
+              <p className="waiting-message">{locked ? 'Regarde les autres jouer.' : 'Regarde la TV. Buzze si tu sais.'}</p>
+            </>
+          ) : wanted.status === 'buzzed' ? (
+            <>
+              <BellRing size={62} aria-hidden="true" />
+              <h1 className="wanted-buzz-title">{isBuzzedPlayer ? 'À TOI !' : `${buzzedPlayer?.nickname ?? ''} A BUZZÉ`.trim().toUpperCase()}</h1>
+              <p className="waiting-message">{isBuzzedPlayer ? 'Donne ta réponse à voix haute.' : locked ? 'Tentative utilisée.' : 'Un autre joueur répond.'}</p>
+            </>
+          ) : (
+            <>
+              {correct ? <Trophy size={62} aria-hidden="true" /> : <ScanSearch size={62} aria-hidden="true" />}
+              <h1 className="wanted-buzz-title">{wanted.revealedAnswer}</h1>
+              <p className="waiting-message">{correct ? `Bonne réponse · ${formatMoneyDelta(wanted.pointsAwarded ?? 0)}` : 'Identité révélée.'}</p>
+            </>
+          )}
         </div>
-      </motion.form>
+        {error && <p className="phone-answer-error" role="alert">{error}</p>}
+        <div className="phone-quiz-footer"><span>{crewWord(state, true)} {teamName(state, player.team)}</span><span>{teamScore}</span></div>
+      </motion.section>
     </main>
   )
 }

@@ -6169,3 +6169,17 @@ body {
   .screen-page .lobby-content .room-code-block strong { font-size: 2rem; }
   .screen-page .lobby-content .join-card > p { margin-top: 4px; font-size: max(1.05vw, 20px); }
 }
+
+/* Most Wanted on buzzers: phone and TV */
+.wanted-buzz-card { display: grid; grid-template-rows: auto auto 1fr auto auto; align-items: center; justify-items: center; min-height: min(560px, calc(100svh - 110px)); }
+.wanted-buzz-body { width: 100%; display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 0; }
+.wanted-buzz-button { width: min(220px, 56vw); margin-bottom: 10px; }
+.wanted-buzz-title { max-width: 100%; margin: 0; text-align: center; font-size: clamp(1.4rem, 8vw, 2.4rem); line-height: 1; overflow-wrap: anywhere; }
+.wanted-buzz-screen .wanted-buzz-frame { height: min(50vh, 540px); position: relative; margin: 12px auto; width: min(100%, 900px); border: 2px solid rgba(255,255,255,.22); border-radius: 16px; background: #17141d; overflow: hidden; }
+.wanted-buzz-frame img { width: 100%; height: 100%; display: block; object-fit: contain; }
+.wanted-buzz-frame.is-paused { border-color: var(--gold); }
+.wanted-buzz-frame.is-revealed { border-color: var(--cyan); }
+.wanted-buzz-overlay { padding: 0 24px; text-align: center; }
+.wanted-buzz-overlay strong { max-width: 100%; white-space: nowrap; font-size: min(7rem, calc(min(80vw, 1500px) / var(--name-chars, 8))); }
+.wanted-buzz-bar { width: min(100%, 900px); height: 10px; margin: 0 auto 8px; border-radius: 6px; background: rgba(255,255,255,.14); overflow: hidden; }
+.wanted-buzz-bar i { display: block; height: 100%; background: var(--gold); }

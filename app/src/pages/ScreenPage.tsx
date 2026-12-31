@@ -162,7 +162,7 @@ export function ScreenPage() {
           <BarScoreboard key="bar-scoreboard" state={state} />
         ) : state.mostWanted.status === 'transition' ? (
           <MostWantedTransitionScreen key="wanted-transition" state={state} />
-        ) : state.mostWanted.status === 'round' || state.mostWanted.status === 'reveal' ? (
+        ) : state.mostWanted.status === 'round' || state.mostWanted.status === 'buzzed' || state.mostWanted.status === 'reveal' ? (
           <MostWantedScreen
             key={`wanted-${state.mostWanted.round?.id ?? 'round'}`}
             state={state}
@@ -2093,32 +2093,30 @@ function MostWantedTransitionScreen({ state }: { state: RoomState }) {
       <h1>{state.settings.gameNames.wanted}</h1>
       <div className="transition-topic">IDENTIFIE LA CIBLE</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
-      <p>{wanted.totalRounds} photo{wanted.totalRounds === 1 ? '' : 's'} modifiée{wanted.totalRounds === 1 ? '' : 's'}. Tape le nom. Réponds vite pour gagner plus.</p>
+      <p>{wanted.totalRounds} photo{wanted.totalRounds === 1 ? '' : 's'} modifiée{wanted.totalRounds === 1 ? '' : 's'}. Buzze sur ton téléphone. Réponds à voix haute.</p>
     </motion.section>
   )
 }
 
 function MostWantedScreen({ state }: { state: RoomState }) {
   const wanted = state.mostWanted
-  const isRound = wanted.status === 'round'
-  const remainingMs = useCountdown(
+  const countdownMs = useCountdown(
     wanted.startedAt,
     wanted.durationMs,
-    isRound,
+    wanted.status === 'round',
     state.serverNow,
   )
-  const progress = wanted.durationMs ? remainingMs / wanted.durationMs : 0
-  const correctResults = wanted.results
-    .filter((result) => result.points > 0)
-    .sort((left, right) => right.points - left.points)
-  const viceGain = getTeamGain(state.players, correctResults, 'pink')
-  const cityGain = getTeamGain(state.players, correctResults, 'cyan')
+  const remainingMs = wanted.status === 'buzzed' ? (wanted.remainingMs ?? 0) : countdownMs
+  const progress = wanted.durationMs ? Math.min(1, Math.max(0, remainingMs / wanted.durationMs)) : 0
+  const buzzedPlayer = state.players.find((player) => player.id === wanted.buzzedPlayerId)
+  const correctPlayer = state.players.find((player) => player.id === wanted.correctPlayerId)
+  const lockedCount = (wanted.lockedPlayerIds ?? []).length
 
   if (!wanted.round) return null
 
   return (
     <motion.section
-      className="screen-content most-wanted-screen"
+      className="screen-content most-wanted-screen wanted-buzz-screen"
       initial={{ opacity: 0, x: 80 }}
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: -80 }}
@@ -2128,50 +2126,44 @@ function MostWantedScreen({ state }: { state: RoomState }) {
           <p className="eyebrow">{headerName(state, 'wanted')}</p>
           <strong>SUSPECT {wanted.roundIndex + 1}/{wanted.totalRounds}</strong>
         </div>
-        <div
-          className={`tv-timer ${wanted.status === 'reveal' ? 'timer-reveal' : ''}`}
-          style={{ '--timer-progress': progress } as CSSProperties}
-        >
-          {wanted.status === 'reveal' ? '✓' : Math.ceil(remainingMs / 1000)}
+        <div className={`tv-timer ${wanted.status === 'reveal' ? 'timer-reveal' : ''}`}>
+          {wanted.status === 'reveal' ? <Check aria-hidden="true" /> : Math.ceil(remainingMs / 1000)}
         </div>
       </div>
 
-      <div className={`wanted-dossier ${wanted.status === 'reveal' ? 'is-revealed' : ''}`}>
-        <figure className="wanted-photo wanted-photo-altered">
-          <img alt="Portrait modifié à identifier" src={wanted.round.alteredImage} />
-          <figcaption>PHOTO MODIFIÉE</figcaption>
-        </figure>
-        {wanted.status === 'reveal' && wanted.revealedImage && (
-          <motion.figure
-            className="wanted-photo wanted-photo-original"
-            initial={{ opacity: 0, rotateY: 90 }}
-            animate={{ opacity: 1, rotateY: 0 }}
-          >
-            <img alt={wanted.revealedAnswer ?? 'Portrait original'} src={wanted.revealedImage} />
-            <figcaption>PHOTO ORIGINALE</figcaption>
-          </motion.figure>
+      <div className={`wanted-buzz-frame ${wanted.status === 'buzzed' ? 'is-paused' : ''} ${wanted.status === 'reveal' ? 'is-revealed' : ''}`}>
+        <img
+          alt={wanted.status === 'reveal' ? (wanted.revealedAnswer ?? 'Portrait original') : 'Portrait modifié à identifier'}
+          src={wanted.status === 'reveal' && wanted.revealedImage ? wanted.revealedImage : wanted.round.alteredImage}
+        />
+        {wanted.status === 'buzzed' && (
+          <motion.div className="focus-buzz-overlay wanted-buzz-overlay" initial={{ opacity: 0, scale: .85 }} animate={{ opacity: 1, scale: 1 }}>
+            <BellRing aria-hidden="true" />
+            <span>A BUZZÉ</span>
+            <strong style={{ '--name-chars': Math.max(6, [...(buzzedPlayer?.nickname ?? '')].length) } as CSSProperties}>{buzzedPlayer?.nickname}</strong>
+          </motion.div>
         )}
       </div>
 
-      {wanted.status === 'reveal' ? (
-        <div className="wanted-reveal-block">
-          <span>IDENTITÉ CONFIRMÉE</span>
-          <h1>{wanted.revealedAnswer}</h1>
-          <div className="emoji-team-gains">
-            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>{formatMoneyDelta(viceGain)}</strong></div>
-            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>{formatMoneyDelta(cityGain)}</strong></div>
-          </div>
-          <CorrectPlayers players={state.players} results={correctResults} />
-        </div>
-      ) : (
-        <div className="emoji-instruction">Tape le nom sur ton téléphone.</div>
+      {wanted.status !== 'reveal' && (
+        <div className="wanted-buzz-bar" aria-hidden="true"><i style={{ width: `${progress * 100}%` }} /></div>
       )}
 
-      <div className="answer-meter">
-        <span>RÉPONSES</span>
-        <div><i style={{ width: `${state.players.length ? (wanted.answerCount / state.players.length) * 100 : 0}%` }} /></div>
-        <strong>{wanted.answerCount}/{state.players.length}</strong>
-      </div>
+      {wanted.status === 'reveal' ? (
+        <div className="focus-reveal-copy wanted-buzz-reveal">
+          <span>IDENTITÉ CONFIRMÉE</span>
+          <h1>{wanted.revealedAnswer}</h1>
+          {correctPlayer ? (
+            <div><PlayerAvatar avatar={correctPlayer.avatar} size="small" /><strong>{correctPlayer.nickname}</strong><em>{formatMoneyDelta(wanted.pointsAwarded ?? 0)}</em></div>
+          ) : <p>Personne n’a trouvé.</p>}
+        </div>
+      ) : wanted.status === 'buzzed' ? (
+        <p className="focus-instruction">Le temps est arrêté. Donne ta réponse.</p>
+      ) : (
+        <p className="focus-instruction">Qui est-ce ? Buzze sur ton téléphone.</p>
+      )}
+
+      <div className="focus-lock-count">{lockedCount}/{state.players.length} tentatives perdues</div>
       <TeamScoresBar state={state} />
     </motion.section>
   )
