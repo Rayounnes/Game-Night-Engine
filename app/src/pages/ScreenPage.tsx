@@ -1820,106 +1820,120 @@ function TheHeistTransitionScreen({ state }: { state: RoomState }) {
       <p className="eyebrow">PROCHAIN JEU</p>
       <BeatLine game="heist" state={state} />
       <h1>{state.settings.gameNames.heist}</h1>
-      <div className="transition-topic">OUVRE LE COFFRE</div>
+      <div className="transition-topic">MOT DE PASSE</div>
       <div className="transition-countdown">{Math.ceil(remainingMs / 1000)}</div>
-      <p>{heist.totalTurns} manches. {heist.wordsPerTurn} mots par manche. {formatMoney(heist.pointsPerWord)} par mot.</p>
+      <p>{heist.wordsPerCrew} mots par crew. Un seul mot par indice. {formatMoney(heist.pointsPerWord)} au premier essai.</p>
     </motion.section>
+  )
+}
+
+// Mot de passe board: whose try, guide and guesser, the value ladder, tries so far, words found.
+function HeistMdpBoard({ state }: { state: RoomState }) {
+  const heist = state.theHeist
+  const guide = state.players.find((player) => player.id === heist.clueGiverId)
+  const guesser = state.players.find((player) => player.id === heist.guesserId)
+  return (
+    <>
+      <div className="heist-mdp-roles">
+        <div>
+          {guide && <PlayerAvatar avatar={guide.avatar} size="large" />}
+          <span>GUIDE</span>
+          <strong>{guide?.nickname ?? '…'}</strong>
+        </div>
+        <div>
+          {guesser && <PlayerAvatar avatar={guesser.avatar} size="large" />}
+          <span>DEVINE</span>
+          <strong>{guesser?.nickname ?? '…'}</strong>
+        </div>
+      </div>
+      <ol className="heist-mdp-ladder" aria-label="Valeur du mot">
+        {heist.attemptValues.map((value, index) => (
+          <li
+            className={index === heist.attemptIndex ? 'is-now' : index < heist.attemptIndex ? 'is-gone' : ''}
+            key={index}
+          >
+            {formatMoney(value)}
+          </li>
+        ))}
+      </ol>
+      {heist.wordAttempts.length > 0 && (
+        <ul className="heist-mdp-tries">
+          {heist.wordAttempts.map((attempt, index) => (
+            <li className={`heist-mdp-try-${attempt.team} is-${attempt.outcome}`} key={index}>
+              {attempt.outcome === 'correct' ? <Check aria-hidden="true" /> : <X aria-hidden="true" />}
+              <span>{state.settings.teams[attempt.team].name}</span>
+              <b>{attempt.outcome === 'correct' ? 'Trouvé' : attempt.outcome === 'foul' ? 'Faute' : 'Raté'}</b>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="heist-mdp-found">
+        <div className="heist-mdp-found-pink"><span>{state.settings.teams.pink.name}</span><strong>{heist.found.pink}</strong></div>
+        <div className="heist-mdp-found-cyan"><span>{state.settings.teams.cyan.name}</span><strong>{heist.found.cyan}</strong></div>
+      </div>
+    </>
   )
 }
 
 function TheHeistSetupScreen({ state }: { state: RoomState }) {
   const heist = state.theHeist
-  const clueGiver = state.players.find((player) => player.id === heist.clueGiverId)
   const teamName = state.settings.teams[heist.currentTeam].name
   return (
     <motion.section
-      className={`screen-content heist-setup-screen heist-team-${heist.currentTeam}`}
+      className={`screen-content heist-mdp-screen heist-team-${heist.currentTeam}`}
       initial={{ opacity: 0, scale: 0.95 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0 }}
     >
-      <p className="eyebrow">{headerName(state, 'heist')} · MANCHE {heist.turnIndex + 1}/{heist.totalTurns}</p>
-      <h1>{crewWord(state, true)} {teamName}</h1>
-      <div className="heist-clue-giver">
-        {clueGiver && <PlayerAvatar avatar={clueGiver.avatar} size="large" />}
-        <span>LE GUIDE</span>
-        <strong>{clueGiver?.nickname ?? 'Préparation…'}</strong>
-      </div>
-      <p>Le mot secret apparaît seulement sur son téléphone.</p>
-      <div className="heist-setup-rule">{heist.wordsPerTurn} MOTS · {Math.round(heist.durationMs / 1000)} SECONDES · {formatMoney(heist.pointsPerWord)} PAR MOT</div>
-      <TeamScoresBar state={state} />
+      <p className="eyebrow">{headerName(state, 'heist')} · MOT {heist.turnIndex + 1}/{heist.totalTurns}</p>
+      <h1>{crewWord(state, true)} {teamName} commence</h1>
+      <HeistMdpBoard state={state} />
+      <p className="heist-mdp-status">Le mot arrive sur le téléphone du guide.</p>
     </motion.section>
   )
 }
 
 function TheHeistTurnScreen({ state }: { state: RoomState }) {
   const heist = state.theHeist
-  const clueGiver = state.players.find((player) => player.id === heist.clueGiverId)
-  const remainingMs = useCountdown(
-    heist.startedAt,
-    heist.durationMs,
-    heist.status === 'turn',
-    state.serverNow,
-  )
-  const progress = heist.durationMs ? remainingMs / heist.durationMs : 0
   const teamName = state.settings.teams[heist.currentTeam].name
-
   return (
     <motion.section
-      className={`screen-content heist-turn-screen heist-team-${heist.currentTeam}`}
+      className={`screen-content heist-mdp-screen heist-team-${heist.currentTeam}`}
       initial={{ opacity: 0, x: 60 }}
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: -60 }}
     >
-      <div className="quiz-topline">
-        <div>
-          <p className="eyebrow">{headerName(state, 'heist')} · {crewWord(state, true)} {teamName}</p>
-          <strong>MANCHE {heist.turnIndex + 1}/{heist.totalTurns}</strong>
-        </div>
-        <div
-          className="tv-timer"
-          style={{ '--timer-progress': progress } as CSSProperties}
-        >
-          {Math.ceil(remainingMs / 1000)}
-        </div>
-      </div>
-
-      <div className="heist-live-copy">
-        <span>GUIDE</span>
-        <h1>{clueGiver?.nickname}</h1>
-        <p>Décris le mot sans le prononcer.</p>
-      </div>
-
-      <HeistVaultProgress state={state} />
-
-      <div className="heist-live-stats">
-        <div><span>TROUVÉS</span><strong>{heist.correctCount}</strong></div>
-        <div><span>PASSÉS</span><strong>{heist.passedCount}</strong></div>
-        <div><span>BUTIN</span><strong>{formatMoneyDelta(heist.correctCount * heist.pointsPerWord)}</strong></div>
-      </div>
-      <TeamScoresBar state={state} />
+      <p className="eyebrow">{headerName(state, 'heist')} · MOT {heist.turnIndex + 1}/{heist.totalTurns}</p>
+      <h1>À {crewWord(state)} {teamName}</h1>
+      <strong className="heist-mdp-value">{formatMoney(heist.currentValue)}</strong>
+      <HeistMdpBoard state={state} />
+      <p className="heist-mdp-status">{heist.clueGiven ? 'Indice donné. Réponse !' : 'Un seul mot pour l’indice.'}</p>
     </motion.section>
   )
 }
 
 function TheHeistSummaryScreen({ state }: { state: RoomState }) {
   const heist = state.theHeist
-  const teamName = state.settings.teams[heist.currentTeam].name
+  const found = heist.wordResult === 'found' && heist.wordWinner
+  const won = heist.wordAttempts.find((attempt) => attempt.outcome === 'correct')
   return (
     <motion.section
-      className={`screen-content heist-summary-screen heist-team-${heist.currentTeam}`}
+      className={`screen-content heist-mdp-screen heist-team-${heist.wordWinner ?? 'none'}`}
       initial={{ opacity: 0, scale: 0.94 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0 }}
     >
-      <p className="eyebrow">MANCHE {heist.turnIndex + 1} TERMINÉE</p>
-      <h1>{crewWord(state, true)} {teamName}</h1>
-      <HeistVaultProgress state={state} />
-      <div className="heist-summary-score">
-        <span>{heist.correctCount} MOTS TROUVÉS</span>
-        <strong>{formatMoneyDelta(heist.correctCount * heist.pointsPerWord)}</strong>
+      <p className="eyebrow">MOT {heist.turnIndex + 1}/{heist.totalTurns} · {found ? 'TROUVÉ' : 'PERDU'}</p>
+      <h1 className="heist-mdp-word">{heist.revealedWord ?? '…'}</h1>
+      <strong className="heist-mdp-value">
+        {found && heist.wordWinner
+          ? `${crewWord(state, true)} ${state.settings.teams[heist.wordWinner].name} ${formatMoneyDelta(won?.value ?? 0)}`
+          : 'Personne ne gagne.'}
+      </strong>
+      <div className="heist-mdp-found">
+        <div className="heist-mdp-found-pink"><span>{state.settings.teams.pink.name}</span><strong>{heist.found.pink}</strong></div>
+        <div className="heist-mdp-found-cyan"><span>{state.settings.teams.cyan.name}</span><strong>{heist.found.cyan}</strong></div>
       </div>
-      <p>{heist.passedCount} mot{heist.passedCount === 1 ? '' : 's'} passé{heist.passedCount === 1 ? '' : 's'}.</p>
       <TeamScoresBar state={state} />
     </motion.section>
   )
@@ -1946,29 +1960,6 @@ function TheHeistScoreboard({ state }: { state: RoomState }) {
         <TeamCard state={state} name={`${crewWord(state, true)} ${state.settings.teams.cyan.name}`} players={cyan} team="cyan" />
       </div>
     </motion.section>
-  )
-}
-
-function HeistVaultProgress({ state }: { state: RoomState }) {
-  const heist = state.theHeist
-  return (
-    <div className="heist-vault-progress" aria-label="Progression du coffre">
-      {Array.from({ length: heist.wordsPerTurn }).map((_, index) => {
-        const outcome = heist.wordOutcomes[index]
-        const active = heist.status === 'turn' && index === heist.wordIndex
-        return (
-          <motion.div
-            className={`${outcome ? `is-${outcome}` : ''} ${active ? 'is-active' : ''}`}
-            animate={active ? { scale: [1, 1.08, 1] } : undefined}
-            transition={active ? { repeat: Infinity, duration: 1.2 } : undefined}
-            key={index}
-          >
-            {outcome === 'correct' ? <Check aria-hidden="true" /> : outcome === 'passed' ? <X aria-hidden="true" /> : <LockKeyhole aria-hidden="true" />}
-            <span>{index + 1}</span>
-          </motion.div>
-        )
-      })}
-    </div>
   )
 }
 

@@ -6302,3 +6302,34 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .fm-reveal-card { animation: none; }
 }
+
+/* The Heist as Mot de passe (TV, phone, host). Text a player reads stays >= 22px at 1080p. */
+.heist-mdp-screen { width: min(1360px, 100%); margin: 0 auto; align-content: center; text-align: center; display: grid; gap: 18px; justify-items: center; }
+.heist-mdp-screen > .eyebrow { font-size: 24px; }
+.heist-mdp-screen > h1 { margin: 0; font-size: clamp(56px, 6vw, 110px); line-height: .9; }
+.heist-mdp-word { font-size: clamp(80px, 9vw, 160px) !important; color: var(--gold); text-transform: uppercase; }
+.heist-mdp-value { font-size: clamp(48px, 5vw, 96px); font-weight: 1000; color: var(--gold); }
+.heist-mdp-roles { display: flex; gap: 64px; justify-content: center; }
+.heist-mdp-roles > div { display: grid; justify-items: center; gap: 6px; }
+.heist-mdp-roles span { font-size: 22px; font-weight: 1000; letter-spacing: .14em; color: var(--gold); }
+.heist-mdp-roles strong { font-size: clamp(32px, 3vw, 56px); }
+.heist-mdp-ladder { display: flex; gap: 14px; list-style: none; margin: 0; padding: 0; }
+.heist-mdp-ladder li { font-size: 28px; font-weight: 900; padding: 6px 14px; border-radius: 10px; opacity: .6; }
+.heist-mdp-ladder li.is-now { opacity: 1; background: var(--gold); color: #120a1e; }
+.heist-mdp-ladder li.is-gone { opacity: .25; text-decoration: line-through; }
+.heist-mdp-tries { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; list-style: none; margin: 0; padding: 0; }
+.heist-mdp-tries li { display: flex; align-items: center; gap: 8px; font-size: 24px; }
+.heist-mdp-tries li svg { width: 28px; height: 28px; }
+.heist-mdp-try-pink { color: var(--pink); }
+.heist-mdp-try-cyan { color: var(--cyan); }
+.heist-mdp-found { display: flex; gap: 48px; justify-content: center; }
+.heist-mdp-found > div { display: grid; justify-items: center; }
+.heist-mdp-found span { font-size: 22px; font-weight: 900; letter-spacing: .1em; }
+.heist-mdp-found strong { font-size: 56px; line-height: 1; }
+.heist-mdp-found-pink { color: var(--pink); }
+.heist-mdp-found-cyan { color: var(--cyan); }
+.heist-mdp-status { margin: 0; font-size: 28px; color: #d3daeb; }
+.heist-mdp-card { text-align: center; }
+.heist-mdp-secret { font-size: clamp(2.4rem, 13vw, 3.6rem); line-height: 1; word-break: break-word; text-transform: uppercase; color: var(--gold); }
+.heist-mdp-phone-value { font-size: 1.4rem; color: var(--gold); }
+.heist-mdp-host-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

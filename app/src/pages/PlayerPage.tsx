@@ -1012,9 +1012,7 @@ function PlayerExperience({
     )
   }
 
-  if (heist.status === 'summary') {
-    return <TheHeistSummaryPhone connected={connected} player={player} state={state} />
-  }
+  if (heist.status === 'summary') return <LookAtTv />
 
   if (heist.status === 'scoreboard') {
     return <TheHeistScoreboardPhone connected={connected} player={player} state={state} />
@@ -2259,31 +2257,18 @@ function TheHeistSetupPhone({
   state: RoomState
 }) {
   const heist = state.theHeist
-  const clueGiver = state.players.find((candidate) => candidate.id === heist.clueGiverId)
-  const isClueGiver = player.id === heist.clueGiverId
-  const isPlayingTeam = player.team === heist.currentTeam
+  const isGuide = player.id === heist.clueGiverId
+  const isGuesser = player.id === heist.guesserId
+  if (!isGuide && !isGuesser) return <LookAtTv />
   return (
-    <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
+    <main className={`phone-page phone-waiting heist-mdp-phone team-phone-${player.team ?? 'none'}`}>
       <MiamiBackdrop />
-      <PhoneTopbar connected={connected} label={`MANCHE ${heist.turnIndex + 1}/${heist.totalTurns}`} />
-      <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
-        {isClueGiver ? <KeyRound size={62} aria-hidden="true" /> : <LockKeyhole size={62} aria-hidden="true" />}
+      <PhoneTopbar connected={connected} label={`MOT ${heist.turnIndex + 1}/${heist.totalTurns}`} />
+      <motion.section className="waiting-card heist-mdp-card glass-panel" initial={{ opacity: 0, y: 22 }} animate={{ opacity: 1, y: 0 }}>
+        {isGuide ? <KeyRound size={62} aria-hidden="true" /> : <LockKeyhole size={62} aria-hidden="true" />}
         <p className="eyebrow">{state.settings.gameNames.heist.toUpperCase()}</p>
-        <h1>
-          {isClueGiver
-            ? 'Tu es le guide'
-            : isPlayingTeam
-              ? `${clueGiver?.nickname} vous guide`
-              : `${crewWord(state)} ${teamName(state, heist.currentTeam)}`}
-        </h1>
-        <p className="waiting-message">
-          {isClueGiver
-            ? 'Le mot secret apparaîtra ici.'
-            : isPlayingTeam
-              ? 'Écoute bien. Devine vite.'
-              : 'Observe la manche adverse.'}
-        </p>
-        <div className="pulse-line"><span /></div>
+        <h1>{isGuide ? 'Tu guides.' : 'Tu devines.'}</h1>
+        <p className="waiting-message">{isGuide ? 'Le mot arrive ici.' : 'Écoute ton guide.'}</p>
       </motion.section>
     </main>
   )
@@ -2301,79 +2286,27 @@ function TheHeistTurnPhone({
   state: RoomState
 }) {
   const heist = state.theHeist
-  const isClueGiver = player.id === heist.clueGiverId
-  const isPlayingTeam = player.team === heist.currentTeam
-  const remainingMs = useCountdown(
-    heist.startedAt,
-    heist.durationMs,
-    heist.status === 'turn',
-    state.serverNow,
-  )
-  const teamScore = crewTotalText(state, player.team)
+  const isGuide = player.id === heist.clueGiverId
+  const isGuesser = player.id === heist.guesserId
+  if (!isGuide && !isGuesser) return <LookAtTv />
   return (
-    <main className={`phone-page phone-waiting heist-turn-phone team-phone-${player.team ?? 'none'}`}>
+    <main className={`phone-page phone-waiting heist-mdp-phone team-phone-${player.team ?? 'none'}`}>
       <MiamiBackdrop />
-      <PhoneTopbar connected={connected} label={`MOT ${heist.wordIndex + 1}/${heist.wordsPerTurn}`} />
-      <motion.section className="waiting-card heist-phone-card glass-panel" initial={{ opacity: 0, y: 22 }} animate={{ opacity: 1, y: 0 }}>
-        <div className="phone-timer" role="timer">{Math.ceil(remainingMs / 1000)}</div>
+      <PhoneTopbar connected={connected} label={`MOT ${heist.turnIndex + 1}/${heist.totalTurns}`} />
+      <motion.section className="waiting-card heist-mdp-card glass-panel" initial={{ opacity: 0, y: 22 }} animate={{ opacity: 1, y: 0 }}>
         <p className="eyebrow">{state.settings.gameNames.heist.toUpperCase()}</p>
-        {isClueGiver ? (
+        {isGuide ? (
           <>
-            <span className="heist-phone-role">MOT SECRET</span>
-            <h1 className="heist-secret-word">{secretWord ?? 'Chargement…'}</h1>
-            <p className="waiting-message">Décris-le sans prononcer le mot.</p>
-          </>
-        ) : isPlayingTeam ? (
-          <>
-            <KeyRound size={64} aria-hidden="true" />
-            <h1>Devine !</h1>
-            <p className="waiting-message">Écoute ton guide. Crie ta réponse.</p>
+            <h1 className="heist-mdp-secret">{secretWord ?? '…'}</h1>
+            <p className="waiting-message">Un seul mot.</p>
           </>
         ) : (
           <>
-            <LockKeyhole size={64} aria-hidden="true" />
-            <h1>Observe.</h1>
-            <p className="waiting-message">Le crew adverse joue.</p>
+            <KeyRound size={64} aria-hidden="true" />
+            <h1>À toi de deviner.</h1>
           </>
         )}
-        <div className="heist-phone-progress">
-          <span>{heist.correctCount} trouvés</span>
-          <span>{heist.passedCount} passés</span>
-        </div>
-        <div className="phone-quiz-footer">
-          <span>{crewWord(state, true)} {teamName(state, player.team)}</span>
-          <span>{teamScore}</span>
-        </div>
-      </motion.section>
-    </main>
-  )
-}
-
-function TheHeistSummaryPhone({
-  connected,
-  player,
-  state,
-}: {
-  connected: boolean
-  player: Player
-  state: RoomState
-}) {
-  const heist = state.theHeist
-  const teamScore = crewTotalText(state, player.team)
-  const playedThisTurn = player.team === heist.currentTeam
-  return (
-    <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
-      <MiamiBackdrop />
-      <PhoneTopbar connected={connected} label="MANCHE TERMINÉE" />
-      <motion.section className="waiting-card result-phone-card glass-panel" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
-        <Trophy size={58} aria-hidden="true" />
-        <p className="eyebrow">{crewWord(state, true)} {teamName(state, heist.currentTeam)}</p>
-        <h1>{formatMoneyDelta(heist.correctCount * heist.pointsPerWord)}</h1>
-        <strong className="result-score">{heist.correctCount} MOTS TROUVÉS</strong>
-        <p className="waiting-message">
-          {playedThisTurn ? 'Bien joué.' : 'À votre tour bientôt.'}
-        </p>
-        <small>TON {crewWord(state, true)} · {teamScore}</small>
+        <strong className="heist-mdp-phone-value">{formatMoney(heist.currentValue)}</strong>
       </motion.section>
     </main>
   )
