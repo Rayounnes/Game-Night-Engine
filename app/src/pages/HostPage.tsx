@@ -173,6 +173,7 @@ export function HostPage() {
   const switchInsider = state.players.find((player) => player.id === theSwitch.insiderId)
   const switchDecider = state.players.find((player) => player.id === theSwitch.deciderId)
   const switchMoneyHolder = state.players.find((player) => player.id === theSwitch.moneyHolderId)
+  const heistGuesser = state.players.find((player) => player.id === theHeist.guesserId)
   const heistClueGiver = state.players.find(
     (player) => player.id === theHeist.clueGiverId,
   )
@@ -895,7 +896,7 @@ export function HostPage() {
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.heist}</h2>
             <span>
-              {theHeist.status === 'transition' || theHeist.status === 'turn'
+              {theHeist.status === 'transition'
                 ? `${heistSeconds}s`
                 : theHeistLabel(theHeist.status)}
             </span>
@@ -906,7 +907,7 @@ export function HostPage() {
             theHeist.status === 'idle' &&
             !theHeist.completed && (
             <>
-              <p className="host-note">{theHeist.totalTurns} manches. {theHeist.wordsPerTurn} mots par manche. {formatMoney(theHeist.pointsPerWord)} par mot.</p>
+              <p className="host-note">{theHeist.totalTurns} mots. {formatMoney(theHeist.pointsPerWord)} au premier essai.</p>
               <button
                 className="primary-button host-main-action"
                 disabled={!canStart}
@@ -925,9 +926,9 @@ export function HostPage() {
           {theHeist.status === 'setup' && (
             <>
               <div className="host-question-summary">
-                <span>MANCHE {theHeist.turnIndex + 1}/{theHeist.totalTurns}</span>
+                <span>MOT {theHeist.turnIndex + 1}/{theHeist.totalTurns}</span>
                 <strong>{crewWord(state)} {state.settings.teams[theHeist.currentTeam].name}</strong>
-                <small>Guide : {heistClueGiver?.nickname ?? 'Joueur inconnu'}</small>
+                <small>Guide : {heistClueGiver?.nickname ?? 'Joueur inconnu'} · Devine : {heistGuesser?.nickname ?? 'Joueur inconnu'}</small>
               </div>
               <button
                 className="primary-button host-main-action"
@@ -935,7 +936,7 @@ export function HostPage() {
                 onClick={() => socket.emit('host:heist-start-turn')}
                 type="button"
               >
-                Lancer les {Math.round(theHeist.durationMs / 1000)} secondes
+                Montrer le mot au guide
               </button>
             </>
           )}
@@ -943,20 +944,31 @@ export function HostPage() {
           {theHeist.status === 'turn' && (
             <>
               <div className="host-question-summary heist-secret-summary">
-                <span>MOT {theHeist.wordIndex + 1}/{theHeist.wordsPerTurn}</span>
+                <span>MOT {theHeist.turnIndex + 1}/{theHeist.totalTurns} · {crewWord(state)} {state.settings.teams[theHeist.currentTeam].name} · {formatMoney(theHeist.currentValue)}</span>
                 <strong>{theHeist.secretWord}</strong>
-                <small>{theHeist.correctCount} trouvé · {theHeist.passedCount} passé</small>
+                <small>Guide : {heistClueGiver?.nickname ?? '…'} · Devine : {heistGuesser?.nickname ?? '…'}</small>
               </div>
-              <div className="heist-host-actions">
-                <button className="primary-button" onClick={() => socket.emit('host:heist-correct')} type="button">
-                  Trouvé · {formatMoneyDelta(theHeist.pointsPerWord)}
+              <div className="heist-host-actions heist-mdp-host-actions">
+                <button className="secondary-button" disabled={theHeist.clueGiven} onClick={() => socket.emit('host:heist-clue')} type="button">
+                  Indice donné
                 </button>
-                <button className="secondary-button" onClick={() => socket.emit('host:heist-pass')} type="button">
-                  Passer
+                <button className="primary-button" disabled={!theHeist.clueGiven} onClick={() => socket.emit('host:heist-correct')} type="button">
+                  Juste · {formatMoneyDelta(theHeist.currentValue)}
+                </button>
+                <button className="secondary-button" disabled={!theHeist.clueGiven} onClick={() => socket.emit('host:heist-wrong')} type="button">
+                  Faux · le mot passe
+                </button>
+                <button className="danger-button" onClick={() => socket.emit('host:heist-foul')} type="button">
+                  Faute · mot perdu
                 </button>
               </div>
+              <p className="host-note heist-mdp-host-why">
+                {theHeist.clueGiven
+                  ? 'Indice déjà donné. Attends la réponse.'
+                  : 'Juste et Faux attendent l’indice.'}
+              </p>
               <button className="danger-button host-main-action" onClick={() => socket.emit('host:heist-end-turn')} type="button">
-                Terminer la manche
+                Abandonner le mot
               </button>
             </>
           )}
@@ -964,12 +976,12 @@ export function HostPage() {
           {theHeist.status === 'summary' && (
             <>
               <div className="host-question-summary">
-                <span>MANCHE TERMINÉE</span>
-                <strong>{theHeist.correctCount} mots · {formatMoneyDelta(theHeist.correctCount * theHeist.pointsPerWord)}</strong>
-                <small>{theHeist.passedCount} mots passés</small>
+                <span>{theHeist.wordResult === 'found' ? 'MOT TROUVÉ' : 'MOT PERDU'}</span>
+                <strong>{theHeist.revealedWord}</strong>
+                <small>{state.settings.teams.pink.name} {theHeist.found.pink} · {state.settings.teams.cyan.name} {theHeist.found.cyan}</small>
               </div>
               <button className="primary-button host-main-action" onClick={() => socket.emit('host:heist-next')} type="button">
-                {finalHeistTurn ? `Afficher le ${state.settings.labels.ledger}` : 'Préparer la manche suivante'}
+                {finalHeistTurn ? `Afficher le ${state.settings.labels.ledger}` : 'Mot suivant'}
               </button>
             </>
           )}
