@@ -93,6 +93,7 @@ export const emptyState: RoomState = {
     points: 100,
     pointsAwarded: 0,
   },
+  buzzOrder: [],
   quiz: {
     status: 'idle',
     runId: null,

@@ -6192,3 +6192,11 @@ body {
 .safe-admin-kind select { min-height: 43px; border: 1px solid rgba(255,255,255,.13); border-radius: 10px; padding: 9px 11px; color: #fff; background: rgba(8,20,43,.5); font: inherit; color-scheme: dark; }
 .safe-admin-word input { max-width: 220px; text-transform: uppercase; }
 .safe-admin-error { color: #ed6d72; font-weight: 800; }
+
+/* Buzz order (host console only) */
+.buzzorder-panel { display: grid; gap: 8px; margin-top: 10px; }
+.buzzorder-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.buzzorder-row { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: baseline; padding: 4px 8px; border-radius: 6px; }
+.buzzorder-row.is-answering { background: rgba(255, 255, 255, 0.08); }
+.buzzorder-row.is-locked { opacity: 0.45; }
+.buzzorder-row span:last-child { font-variant-numeric: tabular-nums; }
