@@ -1209,15 +1209,22 @@ function ViceFmRoundScreen({ state }: { state: RoomState }) {
       )}
 
       {fm.status === 'reveal' ? (
-        <div className="fm-reveal-block">
-          <span>MAINTENANT À L’ANTENNE</span>
-          <h1>{fm.revealedTitle}</h1>
-          <h2>{fm.revealedArtist}</h2>
-          <div className="emoji-team-gains">
-            <div className="gain-vice"><span>{state.settings.teams.pink.name}</span><strong>{formatMoneyDelta(viceGain)}</strong></div>
-            <div className="gain-city"><span>{state.settings.teams.cyan.name}</span><strong>{formatMoneyDelta(cityGain)}</strong></div>
+        <div className="fm-reveal-card">
+          <div className="fm-reveal-station">
+            <i aria-hidden="true" />
+            <span>EN DIRECT</span>
+            <b>100.7 · VICE CITY</b>
           </div>
-          <CorrectPlayers players={state.players} results={correctResults} />
+          <h1 className="fm-reveal-title">{fm.revealedTitle}</h1>
+          <p className="fm-reveal-artist">{fm.revealedArtist}</p>
+          <div className="fm-reveal-footer">
+            <div className="fm-reveal-gain-pink"><span>{state.settings.teams.pink.name}</span><strong>{formatMoneyDelta(viceGain)}</strong></div>
+            <div className="fm-reveal-found">
+              <span>{correctResults.length ? 'TROUVÉ PAR' : 'PERSONNE N’A TROUVÉ'}</span>
+              {correctResults.length > 0 && <CorrectPlayers players={state.players} results={correctResults} />}
+            </div>
+            <div className="fm-reveal-gain-cyan"><span>{state.settings.teams.cyan.name}</span><strong>{formatMoneyDelta(cityGain)}</strong></div>
+        </div>
         </div>
       ) : (
         <div className="fm-clue-block">
