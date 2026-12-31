@@ -1502,13 +1502,13 @@ export function HostPage() {
           {(viceFm.status === 'round' || viceFm.status === 'buzzed' || viceFm.status === 'reveal') && viceFm.round && (
             <>
               <div className="host-question-summary">
-                <span>PISTE {viceFm.roundIndex + 1}/{viceFm.totalRounds} · {viceFm.round.modeLabel.toUpperCase()}</span>
+                <span>PISTE {viceFm.roundIndex + 1}/{viceFm.totalRounds}</span>
                 <strong>
                   {viceFm.status === 'reveal'
                     ? `${viceFm.revealedTitle} · ${viceFm.revealedArtist}`
                     : viceFm.status === 'buzzed'
                       ? `${fmBuzzedPlayer?.nickname ?? 'Joueur'} a buzzé`
-                      : viceFm.round.prompt}
+                      : 'Écoute l’extrait'}
                 </strong>
                 {viceFm.status === 'reveal'
                   ? <small>{fmCorrectPlayer ? `${fmCorrectPlayer.nickname} · +${viceFm.pointsAwarded}` : 'Personne n’a trouvé'}</small>

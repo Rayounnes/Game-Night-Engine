@@ -443,9 +443,6 @@ export type BuyInState = {
 
 export type PublicViceFmRound = {
   id: string
-  modeLabel: string
-  prompt: string
-  clueText: string | null
   audioUrl: string | null
   multiplier: 1 | 2
 }

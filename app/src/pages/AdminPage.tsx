@@ -739,14 +739,10 @@ export function AdminPage() {
       draft.games.fm.rounds.push({
         id: `fm-${id}`,
         publicId: `fm-public-${id}`,
-        modeLabel: 'Nouvelle épreuve',
-        prompt: 'Trouve le titre ou l’artiste.',
-        clueText: 'Nouvel indice',
         audioUrl: null,
         revealAudioUrl: null,
         title: 'Nouveau titre',
         artist: 'Nouvel artiste',
-        acceptedAnswers: ['nouveau titre'],
         multiplier: 1,
         coverUrl: null,
         palette: null,
@@ -1909,13 +1905,9 @@ export function AdminPage() {
                 </div>
               </div>
               <div className="admin-fm-fields">
-                <label><span>Mode</span><input maxLength={80} value={round.modeLabel} onChange={(event) => updateFmRound(roundIndex, 'modeLabel', event.target.value)} /></label>
-                <label><span>Multiplicateur</span><select value={round.multiplier} onChange={(event) => updateFmRound(roundIndex, 'multiplier', Number(event.target.value))}><option value={1}>Gains normaux</option><option value={2}>Gains ×2</option></select></label>
-                <label className="admin-wide-field"><span>Consigne</span><input maxLength={300} value={round.prompt} onChange={(event) => updateFmRound(roundIndex, 'prompt', event.target.value)} /></label>
-                <label className="admin-wide-field"><span>Indice texte facultatif</span><input maxLength={500} value={round.clueText ?? ''} onChange={(event) => updateFmRound(roundIndex, 'clueText', event.target.value.trim() ? event.target.value : null)} /></label>
-                <label><span>Titre</span><input maxLength={200} value={round.title} onChange={(event) => updateFmRound(roundIndex, 'title', event.target.value)} /></label>
                 <label><span>Artiste</span><input maxLength={200} value={round.artist} onChange={(event) => updateFmRound(roundIndex, 'artist', event.target.value)} /></label>
-                <label className="admin-wide-field"><span>Réponses acceptées</span><textarea defaultValue={round.acceptedAnswers.join('\n')} onBlur={(event) => updateFmRound(roundIndex, 'acceptedAnswers', parseAnswerLines(event.target.value))} /></label>
+                <label><span>Titre</span><input maxLength={200} value={round.title} onChange={(event) => updateFmRound(roundIndex, 'title', event.target.value)} /></label>
+                <label><span>Multiplicateur</span><select value={round.multiplier} onChange={(event) => updateFmRound(roundIndex, 'multiplier', Number(event.target.value))}><option value={1}>Gains normaux</option><option value={2}>Gains ×2</option></select></label>
               </div>
               <div
                 className="admin-media-row"

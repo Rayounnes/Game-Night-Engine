@@ -4710,9 +4710,6 @@ function finishViceFm() {
 function toPublicViceFmRound(round: ViceFmRoundDefinition): PublicViceFmRound {
   return {
     id: round.publicId,
-    modeLabel: round.modeLabel,
-    prompt: round.prompt,
-    clueText: round.clueText,
     audioUrl: round.audioUrl,
     multiplier: round.multiplier,
   }

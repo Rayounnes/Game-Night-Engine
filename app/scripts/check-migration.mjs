@@ -249,6 +249,20 @@ assert(coverResult.fmCovers.length === withoutCovers.games.fm.rounds.length
   && coverResult.fmCovers.every(([cover, palette]) => cover === null && palette === null), 'old Vice FM rounds did not get null cover and palette')
 console.log('✓ Vice FM rounds without covers load with no cover and no palette')
 
+// (b13) A Vice FM song saved without Mode, Consigne, Indice and Réponses acceptées loads and gets neutral values.
+const slimSong = structuredClone(defaultShowConfig)
+for (const round of slimSong.games.fm.rounds) {
+  delete round.modeLabel
+  delete round.prompt
+  if (round.audioUrl) delete round.clueText
+  delete round.acceptedAnswers
+}
+const slimResult = probe('load', slimSong)
+assert(slimResult.title === slimSong.event.title, 'a show with slim Vice FM songs was replaced by defaults')
+assert(slimResult.fmOld.length === slimSong.games.fm.rounds.length
+  && slimResult.fmOld.every(([mode, prompt, clue, answers, title]) => typeof mode === 'string' && typeof prompt === 'string' && (clue === null || typeof clue === 'string') && answers.length === 1 && answers[0] === title), 'slim Vice FM songs did not get neutral values')
+console.log('✓ Vice FM songs without mode, prompt, clue and accepted answers load')
+
 // (c) Backup restore still works, for version 2 and version 1 backups.
 const restored = probe('restore', structuredClone(defaultShowConfig), { LEGACY_CONFIG: JSON.stringify(version1Config()) })
 assert(restored.title === defaultShowConfig.event.title, 'restoring a version 2 backup did not bring back the saved version')

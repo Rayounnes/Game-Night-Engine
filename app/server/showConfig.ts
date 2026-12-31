@@ -872,6 +872,19 @@ export function getDefaultShowConfig(): ShowConfig {
   return structuredClone(defaultShowConfig)
 }
 
+// A song needs only artist, title, multiplier, clips and cover. The old fields get neutral values.
+function fillViceFmDefaults(rounds: unknown[]) {
+  for (const round of rounds) {
+    if (!isRecord(round)) continue
+    if (typeof round.modeLabel !== 'string') round.modeLabel = 'Piste'
+    if (typeof round.prompt !== 'string') round.prompt = 'Trouve le titre ou l’artiste.'
+    if (typeof round.clueText !== 'string') round.clueText = null
+    if (!Array.isArray(round.acceptedAnswers)) {
+      round.acceptedAnswers = typeof round.title === 'string' ? [round.title] : []
+    }
+  }
+}
+
 export function saveShowConfig(
   candidate: unknown,
   expectedRevision: number,
@@ -884,6 +897,7 @@ export function saveShowConfig(
   if (errors.length > 0) return { ok: false, errors }
 
   const nextConfig = structuredClone(candidate as ShowConfig)
+  fillViceFmDefaults(nextConfig.games.fm.rounds)
   nextConfig.revision = currentConfig.revision + 1
   ensureDirectories()
   backupCurrentConfig()
@@ -1229,10 +1243,21 @@ export function validateShowConfig(value: unknown): string[] {
 
   validateTimedGame(games.fm, 'games.fm', errors, true)
   validateRoundList(games.fm, 'rounds', 'games.fm.rounds', errors, (round, path, list) => {
-    validateAnswerItem(round, path, list)
-    if (!isRecord(round)) return
-    validateText(round.modeLabel, `${path}.modeLabel`, 1, 80, list)
-    validateText(round.prompt, `${path}.prompt`, 1, 300, list)
+    // Mode, instruction, text clue and accepted answers are optional: the host rules by hand.
+    if (!isRecord(round)) {
+      list.push(`${path} doit être un objet.`)
+      return
+    }
+    validateText(round.id, `${path}.id`, 1, 80, list)
+    if ('publicId' in round) validateText(round.publicId, `${path}.publicId`, 1, 100, list)
+    validateText(round.title, `${path}.title`, 1, 200, list)
+    if (round.modeLabel !== undefined) validateText(round.modeLabel, `${path}.modeLabel`, 1, 80, list)
+    if (round.prompt !== undefined) validateText(round.prompt, `${path}.prompt`, 1, 300, list)
+    if (Array.isArray(round.acceptedAnswers)) {
+      round.acceptedAnswers.forEach((answer, index) => {
+        validateText(answer, `${path}.acceptedAnswers[${index}]`, 1, 200, list)
+      })
+    }
     validateText(round.artist, `${path}.artist`, 1, 200, list)
     if (round.clueText !== null && round.clueText !== undefined) {
       validateText(round.clueText, `${path}.clueText`, 1, 500, list)
@@ -1582,6 +1607,7 @@ function migrateShowConfig(value: unknown): unknown {
       if (!('coverUrl' in round)) round.coverUrl = null
       if (!('palette' in round)) round.palette = null
     }
+    fillViceFmDefaults(migrated.games.fm.rounds)
   }
   if (isRecord(migrated.games.price) && Array.isArray(migrated.games.price.rounds)) {
     for (const round of migrated.games.price.rounds) {
