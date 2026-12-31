@@ -200,6 +200,53 @@ export function HostPage() {
     (player) => player.id === (buzzer.winnerPlayerId ?? buzzer.buzzedPlayerId),
   )
 
+
+  // Show order: the game in play opens on top, the others fold to one line, in the night's order.
+  const [openGames, setOpenGames] = useState<ReadonlySet<string>>(new Set())
+  const flowKey = (segment: string) => (segment.startsWith('emoji') ? 'emoji' : segment)
+  const flowOrder = state.settings.sequence.map(flowKey).filter((key, index, all) => all.indexOf(key) === index)
+  const currentKey = state.showFlow.finished ? null : flowKey(state.showFlow.currentSegment)
+  const flowObjects: Record<string, { status: string; completed?: boolean }> = {
+    quiz: { status: quiz.status, completed: quiz.status === 'teams' },
+    emoji: emojiGang, street: streetScramble, price: vicePrice, bar: barOuPasBar, wanted: mostWanted, focus,
+    buyin: buyIn, heist: theHeist, safe: safeCracker, dye: dyePack, alibi, switch: theSwitch, fm: viceFm,
+  }
+  function flowState(key: string): string {
+    const game = flowObjects[key]
+    const position = flowOrder.indexOf(key)
+    if (game.completed || (currentKey !== null && position >= 0 && position < flowOrder.indexOf(currentKey)) || (state.showFlow.finished && position >= 0)) return 'Terminé'
+    if (key === currentKey && game.status !== 'idle' && game.status !== 'teams') return 'En cours'
+    return 'Prêt'
+  }
+  function gamePanel(key: string, panelClass: string) {
+    const isCurrent = key === currentKey
+    const open = isCurrent || openGames.has(key)
+    const position = flowOrder.indexOf(key)
+    const toggle = () => setOpenGames((previous) => {
+      const next = new Set(previous)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+    return {
+      className: `host-panel ${panelClass} host-flow-game ${isCurrent ? 'host-flow-current' : ''} ${open ? '' : 'host-flow-folded'}`,
+      'data-flow-state': flowState(key),
+      style: { order: isCurrent ? -10 : 100 + (position >= 0 ? position : 50) },
+      tabIndex: open ? undefined : 0,
+      onClick: (event: React.MouseEvent) => {
+        if (!open) toggle()
+        else if (!isCurrent && (event.target as HTMLElement).closest('.panel-title-row')) toggle()
+      },
+      onKeyDown: (event: React.KeyboardEvent) => {
+        if (!open && event.key === 'Enter' && event.target === event.currentTarget) toggle()
+      },
+    }
+  }
+  const nightNames = state.settings.gameNames as Record<string, string>
+  const nextSegment = state.settings.sequence[state.showFlow.currentIndex + 1]
+  const flowTitle = (segment: string | undefined) => (segment ? nightNames[flowKey(segment)] ?? segment : null)
+  const startBlocked = currentKey !== null && flowObjects[currentKey].status === 'idle' && !canStart && quiz.status !== 'idle'
+
   function resetQuiz() {
     if (!window.confirm('Recommencer le Quiz et effacer tous les scores ?')) return
     socket.emit('host:quiz-reset')
@@ -220,6 +267,12 @@ export function HostPage() {
       </header>
 
       <section className="host-grid">
+        <div className="host-flow-strip">
+          <strong>{state.showFlow.finished ? 'Fin de soirée' : `Jeu ${state.showFlow.currentIndex + 1} sur ${state.settings.sequence.length}`}</strong>
+          <span className="host-flow-now">{state.showFlow.finished ? 'Finale' : flowTitle(state.showFlow.currentSegment)}</span>
+          {nextSegment && !state.showFlow.finished && <span className="host-flow-next">Ensuite : {flowTitle(nextSegment)}</span>}
+          {startBlocked && <span className="host-flow-why">{alibiWhyNot}</span>}
+        </div>
         {/* A new phase starts with the skip question closed. */}
         <StepPanel key={state.step ? `${state.step.kind}-${state.step.phase}` : 'none'} socket={socket} state={state} />
         <article className="host-panel room-panel">
@@ -363,7 +416,7 @@ export function HostPage() {
           )}
         </article>
 
-        <article className="host-panel quiz-control-panel">
+        <article {...gamePanel('quiz', 'quiz-control-panel')}>
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.quiz}</h2>
             <span>{quiz.status === 'transition' || quiz.status === 'question' ? `${seconds}s` : quizLabel(quiz.status)}</span>
@@ -457,7 +510,7 @@ export function HostPage() {
           )}
         </article>
 
-        <article className="host-panel emoji-control-panel">
+        <article {...gamePanel('emoji', 'emoji-control-panel')}>
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.emoji}</h2>
             <span>
@@ -548,7 +601,7 @@ export function HostPage() {
           )}
         </article>
 
-        <article className="host-panel street-control-panel">
+        <article {...gamePanel('street', 'street-control-panel')}>
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.street}</h2>
             <span>
@@ -631,7 +684,7 @@ export function HostPage() {
           )}
         </article>
 
-        <article className="host-panel price-control-panel">
+        <article {...gamePanel('price', 'price-control-panel')}>
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.price}</h2>
             <span>
@@ -698,7 +751,7 @@ export function HostPage() {
             <p className="host-note">{state.settings.gameNames.price} terminé. Les montants sont conservés.</p>
           )}
         </article>
-        <article className="host-panel bar-control-panel">
+        <article {...gamePanel('bar', 'bar-control-panel')}>
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.bar}</h2>
             <span>
@@ -751,7 +804,7 @@ export function HostPage() {
           {barOuPasBar.completed && <p className="host-note">{state.settings.gameNames.bar} terminé.</p>}
         </article>
 
-        <article className="host-panel wanted-control-panel">
+        <article {...gamePanel('wanted', 'wanted-control-panel')}>
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.wanted}</h2>
             <span>
@@ -832,7 +885,7 @@ export function HostPage() {
             <p className="host-note">{state.settings.gameNames.wanted} terminé. Les montants sont conservés.</p>
           )}
         </article>
-        <article className="host-panel focus-control-panel">
+        <article {...gamePanel('focus', 'focus-control-panel')}>
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.focus}</h2>
             <span>
@@ -900,7 +953,7 @@ export function HostPage() {
           {focus.completed && <p className="host-note">{state.settings.gameNames.focus} terminé.</p>}
         </article>
 
-        <article className="host-panel buyin-control-panel">
+        <article {...gamePanel('buyin', 'buyin-control-panel')}>
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.buyin}</h2>
             <span>{buyIn.status === 'betting' ? `${buyInSeconds}s` : buyInLabel(buyIn.status)}</span>
@@ -949,7 +1002,7 @@ export function HostPage() {
 
           {buyIn.completed && buyIn.status === 'idle' && <p className="host-note">{state.settings.gameNames.buyin} terminé.</p>}
         </article>
-        <article className="host-panel heist-control-panel">
+        <article {...gamePanel('heist', 'heist-control-panel')}>
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.heist}</h2>
             <span>
@@ -1056,7 +1109,7 @@ export function HostPage() {
             <p className="host-note">{state.settings.gameNames.heist} terminé. Les montants sont conservés.</p>
           )}
         </article>
-        <article className="host-panel safe-control-panel">
+        <article {...gamePanel('safe', 'safe-control-panel')}>
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.safe}</h2>
             <span>{safeCracker.status === 'transition' || safeCracker.status === 'round' ? `${safeSeconds}s` : safeCrackerLabel(safeCracker.status)}</span>
@@ -1109,7 +1162,7 @@ export function HostPage() {
 
           {safeCracker.completed && <p className="host-note">{state.settings.gameNames.safe} terminé.</p>}
         </article>
-        <article className="host-panel dye-control-panel">
+        <article {...gamePanel('dye', 'dye-control-panel')}>
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.dye}</h2>
             <span>{dyePack.status === 'transition' ? `${dyeSeconds}s` : dyePackLabel(dyePack.status)}</span>
@@ -1168,7 +1221,7 @@ export function HostPage() {
 
           {dyePack.completed && <p className="host-note">{state.settings.gameNames.dye} terminé.</p>}
         </article>
-        <article className="host-panel alibi-control-panel">
+        <article {...gamePanel('alibi', 'alibi-control-panel')}>
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.alibi}</h2>
             <span>{alibi.status === 'transition' || alibi.status === 'prep' || alibi.status === 'question' ? `${alibiSeconds}s` : alibiLabel(alibi.status)}</span>
@@ -1255,7 +1308,7 @@ export function HostPage() {
 
           {alibi.completed && <p className="host-note">{state.settings.gameNames.alibi} terminé.</p>}
         </article>
-        <article className="host-panel switch-control-panel">
+        <article {...gamePanel('switch', 'switch-control-panel')}>
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.switch}</h2>
             <span>{theSwitch.status === 'transition' || theSwitch.status === 'bluff' ? `${switchSeconds}s` : theSwitchLabel(theSwitch.status)}</span>
@@ -1328,7 +1381,7 @@ export function HostPage() {
 
           {theSwitch.completed && <p className="host-note">{state.settings.gameNames.switch} terminé.</p>}
         </article>
-        <article className="host-panel fm-control-panel">
+        <article {...gamePanel('fm', 'fm-control-panel')}>
           <div className="panel-title-row">
             <h2>{state.settings.gameNames.fm}</h2>
             <span>
