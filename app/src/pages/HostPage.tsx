@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Socket } from 'socket.io-client'
 import { PlayerAvatar } from '../components/PlayerAvatar'
 import { FmHostPlayer } from '../components/FmPlayer'
@@ -10,8 +10,43 @@ import type { FinaleStep, NightTile, Player, RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
 
+const TV_PREVIEW_KEY = 'gn-host-tv-preview'
+
+// The « Aperçu TV » switch, remembered on this device. On unless the host turned it off.
+function useStoredTvPreview(): [boolean, (on: boolean) => void] {
+  const [on, setOn] = useState(() => {
+    try { return window.localStorage.getItem(TV_PREVIEW_KEY) !== '0' } catch { return true }
+  })
+  const set = (next: boolean) => {
+    setOn(next)
+    try { window.localStorage.setItem(TV_PREVIEW_KEY, next ? '1' : '0') } catch { /* private mode: not remembered */ }
+  }
+  return [on, set]
+}
+
+// The public TV page, silent (?apercu=1), scaled from 1920 x 1080 to the frame's width.
+function TvPreviewFrame() {
+  const boxRef = useRef<HTMLDivElement>(null)
+  const [scale, setScale] = useState(0)
+  useEffect(() => {
+    const box = boxRef.current
+    if (!box) return
+    const observer = new ResizeObserver(() => setScale(box.clientWidth / 1920))
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [])
+  return (
+    <div aria-label="Aperçu du grand écran" className="host-tv-frame" ref={boxRef} role="region">
+      {scale > 0 && (
+        <iframe scrolling="no" src="/screen?apercu=1" style={{ transform: `scale(${scale})` }} tabIndex={-1} title="Aperçu du grand écran" />
+      )}
+    </div>
+  )
+}
+
 export function HostPage() {
   const { socket, state, connected } = useRoom('host')
+  const [tvPreview, setTvPreview] = useStoredTvPreview()
   const buzzer = state.buzzer
   const quiz = state.quiz
   const emojiGang = state.emojiGang
@@ -267,20 +302,151 @@ export function HostPage() {
     socket.emit('host:quiz-reset')
   }
 
+  const peoplePanels = (
+    <>
+          <article className="host-panel room-panel">
+            <div className="panel-heading">
+              <div>
+                <span>SALLE</span>
+                <strong>{state.roomCode || '------'}</strong>
+              </div>
+              <button
+                className={state.roomOpen ? 'secondary-button host-people-rare' : 'primary-button'}
+                disabled={
+                  buzzer.status !== 'idle' ||
+                  quiz.status !== 'idle' ||
+                  emojiGang.status !== 'idle' ||
+                  streetScramble.status !== 'idle' ||
+                  vicePrice.status !== 'idle' ||
+                  barOuPasBar.status !== 'idle' ||
+                  mostWanted.status !== 'idle' ||
+                  focus.status !== 'idle' ||
+                  theHeist.status !== 'idle' ||
+                  safeCracker.status !== 'idle' ||
+                  dyePack.status !== 'idle' ||
+                  alibi.status !== 'idle' ||
+                  ['betting', 'sealed', 'payout'].includes(buyIn.status) ||
+                  theSwitch.status !== 'idle' ||
+                  viceFm.status !== 'idle'
+                }
+                onClick={() => {
+                  if (state.roomOpen && !window.confirm('Fermer la salle ? Les nouveaux joueurs ne pourront plus entrer.')) return
+                  socket.emit('host:set-room-open', !state.roomOpen)
+                }}
+                type="button"
+              >
+                {state.roomOpen ? 'Fermer la salle' : 'Ouvrir la salle'}
+              </button>
+            </div>
+            <dl className="room-details">
+              <div>
+                <dt>Adresse joueurs</dt>
+                <dd className="host-people-address">
+                  {state.guestUrl || 'Chargement…'}
+                  {state.guestUrl && <CopyButton text={state.guestUrl} />}
+                </dd>
+              </div>
+              <div><dt>Joueurs</dt><dd>{state.players.length}/8</dd></div>
+              <div><dt>Étape</dt><dd>{showLabel(state)}</dd></div>
+              {state.players.some((player) => player.team) && (
+                <div>
+                  <dt>Totaux</dt>
+                  <dd>
+                    {state.settings.teams.pink.name} {formatMoney(hostCrewTotal(state, 'pink'))} · {state.settings.teams.cyan.name} {formatMoney(hostCrewTotal(state, 'cyan'))}
+                    {state.ledger.dark ? ` · ${state.settings.labels.dark} : les joueurs ne les voient pas` : ''}
+                  </dd>
+                </div>
+              )}
+            </dl>
+            <nav aria-label="Autres pages" className="host-people-links">
+              <a href="/screen" rel="noopener" target="_blank">Grand écran ↗</a>
+              <a href="/test" rel="noopener" target="_blank">Mode test ↗</a>
+              <a href="/admin" rel="noopener" target="_blank">Modifier la soirée ↗</a>
+            </nav>
+          </article>
+
+          <article className="host-panel player-panel">
+            <div className="panel-title-row">
+              <h2>Joueurs</h2>
+              <span>{connectedPlayers} en ligne{state.players.length > connectedPlayers ? ` · ${state.players.length - connectedPlayers} hors ligne` : ''}</span>
+            </div>
+            {state.players.length === 0 && <p className="empty-message">Les joueurs apparaîtront ici.</p>}
+            {state.players.length > 0 && !state.players.some((player) => player.team) && (
+              <div className="host-people-list">
+                {state.players.map((player) => (
+                  <HostPeopleRow canRemove={canRemovePlayers} key={player.id} player={player} socket={socket} />
+                ))}
+              </div>
+            )}
+            {state.players.some((player) => player.team) && (
+              <div className="host-people-crews">
+                {(['pink', 'cyan'] as const).map((team) => {
+                  const members = state.players.filter((player) => player.team === team)
+                  const leader = state.players.find((player) => player.id === state.leaders[team])
+                  return (
+                    <section className={`host-people-crew host-people-crew-${team}`} key={team}>
+                      <header>
+                        <strong>{crewWord(state)} {state.settings.teams[team].name}</strong>
+                        <span className="host-people-money">{formatMoney(hostCrewTotal(state, team))}</span>
+                      </header>
+                      <p className="host-people-leader">
+                        ★ Chef du crew : {leader ? leader.nickname : state.leaders.open ? 'vote en cours' : '—'}
+                      </p>
+                      <div className="host-people-list">
+                        {members.map((player) => (
+                          <HostPeopleRow
+                            canRemove={canRemovePlayers}
+                            isLeader={player.id === state.leaders[team]}
+                            key={player.id}
+                            player={player}
+                            socket={socket}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )
+                })}
+                {state.players.some((player) => !player.team) && (
+                  <section className="host-people-crew">
+                    <header><strong>Sans crew</strong></header>
+                    <div className="host-people-list">
+                      {state.players.filter((player) => !player.team).map((player) => (
+                        <HostPeopleRow canRemove={canRemovePlayers} key={player.id} player={player} socket={socket} />
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </div>
+            )}
+          </article>
+    </>
+  )
+
   return (
-    <main className="host-page">
+    <main className={`host-page${tvPreview ? ' host-tv-on' : ''}`}>
       <header className="host-header">
         <div>
           <p className="eyebrow">CONSOLE HÔTE</p>
           <h1>{state.settings.event.title}</h1>
         </div>
         <SoundControl socket={socket} state={state} />
+        <label className="host-tv-switch">
+          <input checked={tvPreview} onChange={(event) => setTvPreview(event.currentTarget.checked)} type="checkbox" />
+          Aperçu TV
+        </label>
         <div className="host-status">
           <span className={`connection-dot ${connected ? 'is-live' : ''}`} />
           {connected ? 'Connecté' : 'Déconnecté'}
         </div>
       </header>
 
+      <div className={tvPreview ? 'host-tv-layout' : 'host-tv-off'}>
+      {tvPreview && (
+        <aside className="host-tv-side">
+          <TvPreviewFrame />
+          <div className="host-tv-people">{peoplePanels}</div>
+        </aside>
+      )}
       <section className="host-grid">
         <div className="host-flow-strip">
           <strong>{state.showFlow.finished ? 'Fin de soirée' : `Jeu ${state.showFlow.currentIndex + 1} sur ${state.settings.sequence.length}`}</strong>
@@ -290,121 +456,7 @@ export function HostPage() {
         </div>
         {/* A new phase starts with the skip question closed. */}
         <StepPanel key={state.step ? `${state.step.kind}-${state.step.phase}` : 'none'} socket={socket} state={state} />
-        <article className="host-panel room-panel">
-          <div className="panel-heading">
-            <div>
-              <span>SALLE</span>
-              <strong>{state.roomCode || '------'}</strong>
-            </div>
-            <button
-              className={state.roomOpen ? 'secondary-button host-people-rare' : 'primary-button'}
-              disabled={
-                buzzer.status !== 'idle' ||
-                quiz.status !== 'idle' ||
-                emojiGang.status !== 'idle' ||
-                streetScramble.status !== 'idle' ||
-                vicePrice.status !== 'idle' ||
-                barOuPasBar.status !== 'idle' ||
-                mostWanted.status !== 'idle' ||
-                focus.status !== 'idle' ||
-                theHeist.status !== 'idle' ||
-                safeCracker.status !== 'idle' ||
-                dyePack.status !== 'idle' ||
-                alibi.status !== 'idle' ||
-                ['betting', 'sealed', 'payout'].includes(buyIn.status) ||
-                theSwitch.status !== 'idle' ||
-                viceFm.status !== 'idle'
-              }
-              onClick={() => {
-                if (state.roomOpen && !window.confirm('Fermer la salle ? Les nouveaux joueurs ne pourront plus entrer.')) return
-                socket.emit('host:set-room-open', !state.roomOpen)
-              }}
-              type="button"
-            >
-              {state.roomOpen ? 'Fermer la salle' : 'Ouvrir la salle'}
-            </button>
-          </div>
-          <dl className="room-details">
-            <div>
-              <dt>Adresse joueurs</dt>
-              <dd className="host-people-address">
-                {state.guestUrl || 'Chargement…'}
-                {state.guestUrl && <CopyButton text={state.guestUrl} />}
-              </dd>
-            </div>
-            <div><dt>Joueurs</dt><dd>{state.players.length}/8</dd></div>
-            <div><dt>Étape</dt><dd>{showLabel(state)}</dd></div>
-            {state.players.some((player) => player.team) && (
-              <div>
-                <dt>Totaux</dt>
-                <dd>
-                  {state.settings.teams.pink.name} {formatMoney(hostCrewTotal(state, 'pink'))} · {state.settings.teams.cyan.name} {formatMoney(hostCrewTotal(state, 'cyan'))}
-                  {state.ledger.dark ? ` · ${state.settings.labels.dark} : les joueurs ne les voient pas` : ''}
-                </dd>
-              </div>
-            )}
-          </dl>
-          <nav aria-label="Autres pages" className="host-people-links">
-            <a href="/screen" rel="noopener" target="_blank">Grand écran ↗</a>
-            <a href="/test" rel="noopener" target="_blank">Mode test ↗</a>
-            <a href="/admin" rel="noopener" target="_blank">Modifier la soirée ↗</a>
-          </nav>
-        </article>
-
-        <article className="host-panel player-panel">
-          <div className="panel-title-row">
-            <h2>Joueurs</h2>
-            <span>{connectedPlayers} en ligne{state.players.length > connectedPlayers ? ` · ${state.players.length - connectedPlayers} hors ligne` : ''}</span>
-          </div>
-          {state.players.length === 0 && <p className="empty-message">Les joueurs apparaîtront ici.</p>}
-          {state.players.length > 0 && !state.players.some((player) => player.team) && (
-            <div className="host-people-list">
-              {state.players.map((player) => (
-                <HostPeopleRow canRemove={canRemovePlayers} key={player.id} player={player} socket={socket} />
-              ))}
-            </div>
-          )}
-          {state.players.some((player) => player.team) && (
-            <div className="host-people-crews">
-              {(['pink', 'cyan'] as const).map((team) => {
-                const members = state.players.filter((player) => player.team === team)
-                const leader = state.players.find((player) => player.id === state.leaders[team])
-                return (
-                  <section className={`host-people-crew host-people-crew-${team}`} key={team}>
-                    <header>
-                      <strong>{crewWord(state)} {state.settings.teams[team].name}</strong>
-                      <span className="host-people-money">{formatMoney(hostCrewTotal(state, team))}</span>
-                    </header>
-                    <p className="host-people-leader">
-                      ★ Chef du crew : {leader ? leader.nickname : state.leaders.open ? 'vote en cours' : '—'}
-                    </p>
-                    <div className="host-people-list">
-                      {members.map((player) => (
-                        <HostPeopleRow
-                          canRemove={canRemovePlayers}
-                          isLeader={player.id === state.leaders[team]}
-                          key={player.id}
-                          player={player}
-                          socket={socket}
-                        />
-                      ))}
-                    </div>
-                  </section>
-                )
-              })}
-              {state.players.some((player) => !player.team) && (
-                <section className="host-people-crew">
-                  <header><strong>Sans crew</strong></header>
-                  <div className="host-people-list">
-                    {state.players.filter((player) => !player.team).map((player) => (
-                      <HostPeopleRow canRemove={canRemovePlayers} key={player.id} player={player} socket={socket} />
-                    ))}
-                  </div>
-                </section>
-              )}
-            </div>
-          )}
-        </article>
+        {!tvPreview && peoplePanels}
 
         <article className="host-panel buzzer-control-panel">
           <div className="panel-title-row">
@@ -1514,6 +1566,7 @@ export function HostPage() {
         <SideJobsPanel state={state} />
         <FinalePanel socket={socket} state={state} />
       </section>
+      </div>
     </main>
   )
 }

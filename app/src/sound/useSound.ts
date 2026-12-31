@@ -10,6 +10,7 @@ import {
   type CueName,
 } from './cues'
 import { Ambience, SoundEngine } from './engine'
+import { isTvPreview } from '../tvPreview'
 
 // Gap between two cues that fall on the same change, so they do not smear into one.
 const STAGGER_S = 0.2
@@ -27,6 +28,8 @@ export function useSound(state: RoomState, connected: boolean): { needsUnlock: b
   const [everRunning, setEverRunning] = useState(false)
 
   useEffect(() => {
+    // The host's preview stays silent: no audio context, no ambience, no unlock prompt.
+    if (isTvPreview) return
     const engine = new SoundEngine()
     const ambience = new Ambience()
     engineRef.current = engine

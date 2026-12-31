@@ -17,6 +17,7 @@ import type { CrowdBetChoice, NightTile, Player, RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
 import { useSound } from '../sound/useSound'
+import { isTvPreview } from '../tvPreview'
 
 const optionLetters = ['A', 'B', 'C', 'D']
 
@@ -1211,7 +1212,7 @@ function ViceFmRoundScreen({ state }: { state: RoomState }) {
         {fm.round.multiplier === 2 && <span className="fm-tv-double">GAINS ×2</span>}
       </header>
 
-      {activeAudioUrl && (
+      {activeAudioUrl && !isTvPreview && (
         <FmTvAudio
           key={activeAudioUrl}
           playback={fm.playback}
