@@ -30,7 +30,6 @@ import {
   type Dossier,
   type FocusBuzzResult,
   type JoinResult,
-  type MostWantedAnswerResult,
   type Player,
   type AlibiAnswerResult,
   type BuyInBetResult,
