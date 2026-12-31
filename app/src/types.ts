@@ -481,6 +481,10 @@ export type ViceFmState = {
   revealedTitle: string | null
   revealedArtist: string | null
   revealAudioUrl: string | null
+  // Null until the reveal, like the title and artist.
+  cover: string | null
+  // Sent from the start of the round. Null: the Vice City look.
+  palette: { primary: string; secondary: string; text: string } | null
   results: ViceFmResult[]
   playback: ViceFmPlayback
 }

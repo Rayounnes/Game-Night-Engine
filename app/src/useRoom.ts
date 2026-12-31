@@ -360,6 +360,8 @@ export const emptyState: RoomState = {
     revealedTitle: null,
     revealedArtist: null,
     revealAudioUrl: null,
+    cover: null,
+    palette: null,
     results: [],
     playback: { playing: false, positionMs: 0, setAt: 0, volume: 1 },
   },

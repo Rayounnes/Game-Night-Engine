@@ -237,6 +237,18 @@ halfSideJobs.sideJobs = { enabled: false }
 assert(JSON.stringify(probe('load', halfSideJobs).sideJobs) === JSON.stringify({ enabled: false, points: 250 }), 'partial side job settings were not filled field by field')
 console.log('✓ saved files without side job settings load with the defaults')
 
+// (b12) Vice FM rounds saved before covers load with no cover and no palette.
+const withoutCovers = structuredClone(defaultShowConfig)
+for (const round of withoutCovers.games.fm.rounds) {
+  delete round.coverUrl
+  delete round.palette
+}
+const coverResult = probe('load', withoutCovers)
+assert(coverResult.title === withoutCovers.event.title, 'a show without Vice FM covers was replaced by defaults')
+assert(coverResult.fmCovers.length === withoutCovers.games.fm.rounds.length
+  && coverResult.fmCovers.every(([cover, palette]) => cover === null && palette === null), 'old Vice FM rounds did not get null cover and palette')
+console.log('✓ Vice FM rounds without covers load with no cover and no palette')
+
 // (c) Backup restore still works, for version 2 and version 1 backups.
 const restored = probe('restore', structuredClone(defaultShowConfig), { LEGACY_CONFIG: JSON.stringify(version1Config()) })
 assert(restored.title === defaultShowConfig.event.title, 'restoring a version 2 backup did not bring back the saved version')

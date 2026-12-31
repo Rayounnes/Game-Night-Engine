@@ -10,7 +10,13 @@ export type ViceFmRoundDefinition = {
   artist: string
   acceptedAnswers: string[]
   multiplier: 1 | 2
+  // Picture shown at the reveal. Never sent to phones before it.
+  coverUrl: string | null
+  // Cover colours, sent from the start of the round.
+  palette: ViceFmPalette | null
 }
+
+export type ViceFmPalette = { primary: string; secondary: string; text: string }
 
 export const viceFmRounds: ViceFmRoundDefinition[] = [
   {
@@ -25,6 +31,8 @@ export const viceFmRounds: ViceFmRoundDefinition[] = [
     artist: 'Favé feat. Gazo',
     acceptedAnswers: ['flashback', 'fave', 'favé', 'gazo', 'fave gazo', 'favé gazo'],
     multiplier: 1,
+    coverUrl: null,
+    palette: null,
   },
   {
     id: 'spider',
@@ -38,6 +46,8 @@ export const viceFmRounds: ViceFmRoundDefinition[] = [
     artist: 'Gims & Dystinct',
     acceptedAnswers: ['spider', 'gims', 'dystinct', 'gims dystinct'],
     multiplier: 1,
+    coverUrl: null,
+    palette: null,
   },
   {
     id: 'santa',
@@ -51,6 +61,8 @@ export const viceFmRounds: ViceFmRoundDefinition[] = [
     artist: 'Rvssian, Rauw Alejandro & Ayra Starr',
     acceptedAnswers: ['santa', 'rvssian', 'rauw alejandro', 'ayra starr'],
     multiplier: 1,
+    coverUrl: null,
+    palette: null,
   },
   {
     id: 'gata-only',
@@ -64,6 +76,8 @@ export const viceFmRounds: ViceFmRoundDefinition[] = [
     artist: 'FloyyMenor & Cris MJ',
     acceptedAnswers: ['gata only', 'gataonly', 'floyymenor', 'floyy menor', 'cris mj'],
     multiplier: 1,
+    coverUrl: null,
+    palette: null,
   },
   {
     id: '92i-veyron',
@@ -77,6 +91,8 @@ export const viceFmRounds: ViceFmRoundDefinition[] = [
     artist: 'Booba',
     acceptedAnswers: ['92i veyron', '92i', 'veyron', 'booba'],
     multiplier: 1,
+    coverUrl: null,
+    palette: null,
   },
   {
     id: 'hotline-bling',
@@ -90,6 +106,8 @@ export const viceFmRounds: ViceFmRoundDefinition[] = [
     artist: 'Drake',
     acceptedAnswers: ['hotline bling', 'hotlinebling', 'drake'],
     multiplier: 1,
+    coverUrl: null,
+    palette: null,
   },
   {
     id: 'in-da-club',
@@ -103,6 +121,8 @@ export const viceFmRounds: ViceFmRoundDefinition[] = [
     artist: '50 Cent',
     acceptedAnswers: ['in da club', 'intheclub', 'in the club', '50 cent', 'fifty cent'],
     multiplier: 1,
+    coverUrl: null,
+    palette: null,
   },
   {
     id: 'paris',
@@ -116,6 +136,8 @@ export const viceFmRounds: ViceFmRoundDefinition[] = [
     artist: 'Jay-Z & Kanye West',
     acceptedAnswers: ['niggas in paris', 'in paris', 'paris', 'jay z', 'jay-z', 'kanye', 'kanye west'],
     multiplier: 1,
+    coverUrl: null,
+    palette: null,
   },
   {
     id: 'abdel',
@@ -129,6 +151,8 @@ export const viceFmRounds: ViceFmRoundDefinition[] = [
     artist: 'Édition Chalet',
     acceptedAnswers: ['abdel', 'abdelhakim', 'abdel hakim'],
     multiplier: 1,
+    coverUrl: null,
+    palette: null,
   },
   {
     id: 'adem',
@@ -142,5 +166,7 @@ export const viceFmRounds: ViceFmRoundDefinition[] = [
     artist: 'Édition Chalet',
     acceptedAnswers: ['adem', 'demande a adem', 'demande à adem', 'adem il le sait'],
     multiplier: 2,
+    coverUrl: null,
+    palette: null,
   },
 ]

@@ -4406,6 +4406,8 @@ function createEmptyViceFmState(completed = false): RoomState['viceFm'] {
     revealedTitle: null,
     revealedArtist: null,
     revealAudioUrl: null,
+    cover: null,
+    palette: null,
     results: [],
     playback: { playing: false, positionMs: 0, setAt: Date.now(), volume: fmVolume },
   }
@@ -4566,6 +4568,9 @@ function openViceFmRound(index: number) {
     revealedTitle: null,
     revealedArtist: null,
     revealAudioUrl: null,
+    // Colours do not give the song away; the cover waits for the reveal.
+    cover: null,
+    palette: round.palette,
     results: [],
     playback: { ...state.viceFm.playback, playing: true, positionMs: 0, setAt: Date.now() },
   }
@@ -4655,6 +4660,7 @@ function revealViceFm() {
   state.viceFm.revealedTitle = round.title
   state.viceFm.revealedArtist = round.artist
   state.viceFm.revealAudioUrl = round.revealAudioUrl
+  state.viceFm.cover = round.coverUrl
   state.viceFm.results = results
   state.viceFm.playback = { ...state.viceFm.playback, playing: true, positionMs: 0, setAt: Date.now() }
   updateState()

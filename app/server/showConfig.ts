@@ -693,6 +693,7 @@ export type LocalMediaLibrary = {
   mostWanted: string[]
   vicePrice: string[]
   viceFm: string[]
+  viceFmCovers: string[]
   uploaded: string[]
 }
 
@@ -733,11 +734,17 @@ export function listLocalMedia(): LocalMediaLibrary {
     'vice-fm',
     /\.(?:mp3|m4a|wav|aac)$/i,
   )
+  const uploadedCovers = listMediaDirectory(
+    uploadedMediaDirectory,
+    'vice-fm',
+    /\.(?:jpe?g|png|webp|gif)$/i,
+  )
   return {
     mostWanted: [...bundledImages, ...uploadedImages],
     vicePrice: [...bundledProductImages, ...uploadedProductImages],
     viceFm: [...bundledAudio, ...uploadedAudio],
-    uploaded: [...uploadedImages, ...uploadedProductImages, ...uploadedAudio],
+    viceFmCovers: uploadedCovers,
+    uploaded: [...uploadedImages, ...uploadedProductImages, ...uploadedAudio, ...uploadedCovers],
   }
 }
 
@@ -762,7 +769,9 @@ export function uploadLocalMedia(request: unknown):
     return { ok: false, errors: ['Contenu du fichier invalide.'] }
   }
 
-  const imageKind = kind === 'most-wanted' || kind === 'vice-price'
+  // A Vice FM cover is a picture in the vice-fm folder.
+  const coverKind = kind === 'vice-fm' && request.cover === true
+  const imageKind = kind === 'most-wanted' || kind === 'vice-price' || coverKind
   const maxBytes = imageKind ? 10 * 1024 * 1024 : 25 * 1024 * 1024
   if (base64.length > Math.ceil(maxBytes * 4 / 3) + 4) {
     return { ok: false, errors: [`Le fichier dépasse ${imageKind ? '10' : '25'} Mo.`] }
@@ -789,7 +798,10 @@ export function uploadLocalMedia(request: unknown):
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 60) || 'media'
-  const storedFilename = `${baseName}-${randomUUID().slice(0, 8)}.${extension}`
+  // A cover name must not hint at the song, so it ignores the original filename.
+  const storedFilename = coverKind
+    ? `cover-${randomUUID()}.${extension}`
+    : `${baseName}-${randomUUID().slice(0, 8)}.${extension}`
   const directory = getUploadedMediaDirectory(kind)
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   writeFileSync(join(directory, storedFilename), bytes, { mode: 0o600 })
@@ -1231,6 +1243,18 @@ export function validateShowConfig(value: unknown): string[] {
       const mediaPath = round[field]
       if (mediaPath !== null) validateMediaPath(mediaPath, `${path}.${field}`, 'vice-fm', list)
     }
+    if (round.coverUrl !== null) {
+      validateMediaPath(round.coverUrl, `${path}.coverUrl`, 'vice-fm', list)
+      if (typeof round.coverUrl === 'string' && !/\.(?:jpe?g|png|webp|gif)$/i.test(round.coverUrl)) {
+        list.push(`${path}.coverUrl doit être une image.`)
+      }
+    }
+    if (round.palette !== null) {
+      const palette = isRecord(round.palette) ? round.palette : null
+      if (!palette || (['primary', 'secondary', 'text'] as const).some(
+        (key) => typeof palette[key] !== 'string' || !/^#[0-9a-f]{6}$/i.test(palette[key] as string),
+      )) list.push(`${path}.palette doit contenir trois couleurs #rrggbb.`)
+    }
   })
 
   for (const key of MINI_GAME_KEYS) {
@@ -1547,6 +1571,14 @@ function migrateShowConfig(value: unknown): unknown {
   if (!isRecord(migrated.games.bar)) migrated.games.bar = structuredClone(defaultShowConfig.games.bar)
   if (!isRecord(migrated.games.focus)) migrated.games.focus = structuredClone(defaultShowConfig.games.focus)
   if (!isRecord(migrated.games.switch)) migrated.games.switch = structuredClone(defaultShowConfig.games.switch)
+  // Older Vice FM rounds have no cover and no palette.
+  if (isRecord(migrated.games.fm) && Array.isArray(migrated.games.fm.rounds)) {
+    for (const round of migrated.games.fm.rounds) {
+      if (!isRecord(round)) continue
+      if (!('coverUrl' in round)) round.coverUrl = null
+      if (!('palette' in round)) round.palette = null
+    }
+  }
   if (isRecord(migrated.games.price) && Array.isArray(migrated.games.price.rounds)) {
     for (const round of migrated.games.price.rounds) {
       if (isRecord(round) && !('image' in round)) round.image = null
@@ -1692,7 +1724,7 @@ function isMediaReferenced(path: string): boolean {
   ) || currentConfig.games.focus.rounds.some(
     (round) => round.image === path,
   ) || currentConfig.games.fm.rounds.some(
-    (round) => round.audioUrl === path || round.revealAudioUrl === path,
+    (round) => round.audioUrl === path || round.revealAudioUrl === path || round.coverUrl === path,
   ) || currentConfig.sound.ambienceUrl === path
 }
 
