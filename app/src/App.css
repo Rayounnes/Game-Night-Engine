@@ -6472,3 +6472,41 @@ body {
 .fm-tv-screen .team-scores-bar .team-scores-label { color: color-mix(in srgb, var(--fm-tv-secondary) 45%, #fffaf1); }
 /* The TV's audio keeps playing; only its native bar is hidden here. */
 .screen-page.fm-tv-active .fm-audio { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+/* Host console, people part: room links, players and the two crews. */
+.host-people-address { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.host-people-copy,
+.host-people-remove {
+  border: 1px solid rgba(255,255,255,.22); border-radius: 8px; background: transparent; color: inherit;
+  font: inherit; font-size: .78rem; padding: 3px 9px; cursor: pointer; opacity: .8;
+}
+.host-people-copy:hover, .host-people-remove:hover { opacity: 1; }
+.host-people-remove:hover { border-color: #ff6b6b; color: #ff9b9b; }
+.host-people-rare { font-size: .75rem; padding: 6px 12px; min-height: 0; }
+.host-people-links { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 14px; }
+.host-people-links a { color: var(--cyan); text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
+.host-people-links a:hover { color: #fff; }
+.host-people-list { display: grid; gap: 6px; }
+.host-people-row {
+  display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 10px;
+  padding: 6px 10px; border-radius: 12px; background: rgba(255,255,255,.04);
+}
+.host-people-row:not(:has(.host-people-remove)) { grid-template-columns: auto 1fr auto; }
+.host-people-row:has(.host-people-score):has(.host-people-remove) { grid-template-columns: auto 1fr auto auto auto; }
+.host-people-row:has(.host-people-score):not(:has(.host-people-remove)) { grid-template-columns: auto 1fr auto auto; }
+.host-people-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.host-people-score { font-size: .8rem; opacity: .7; }
+.host-people-state { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; opacity: .8; }
+.host-people-row.is-offline { background: rgba(255,80,80,.12); outline: 1px solid rgba(255,107,107,.5); }
+.host-people-row.is-offline .host-people-state { color: #ff9b9b; opacity: 1; font-weight: 700; }
+.host-people-row.is-offline .player-avatar, .host-people-row.is-offline > :first-child { opacity: .45; }
+.host-people-crews { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.host-people-crew { border-radius: 14px; padding: 10px; border: 1px solid rgba(255,255,255,.12); border-top: 4px solid rgba(255,255,255,.3); }
+.host-people-crew:last-child:nth-child(3) { grid-column: 1 / -1; }
+.host-people-crew-pink { border-top-color: var(--pink); background: color-mix(in srgb, var(--pink) 8%, transparent); }
+.host-people-crew-cyan { border-top-color: var(--cyan); background: color-mix(in srgb, var(--cyan) 8%, transparent); }
+.host-people-crew header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.host-people-crew-pink header strong { color: var(--pink); }
+.host-people-crew-cyan header strong { color: var(--cyan); }
+.host-people-money { font-size: 1.3rem; font-weight: 800; }
+.host-people-leader { margin: 0 0 8px; font-size: .85rem; color: #ffd36b; }
