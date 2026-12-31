@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { motion } from 'motion/react'
-import { ArrowLeftRight, BellRing, Bomb, BriefcaseBusiness, CarFront, Check, Coins, Fingerprint, Flame, Headphones, KeyRound, Lock, LockKeyhole, LockKeyholeOpen, Radio, ScanFace, ScanSearch, Shuffle, ThumbsDown, Trophy, Vault, X } from 'lucide-react'
+import { ArrowLeftRight, BellRing, Bomb, BriefcaseBusiness, CarFront, Check, Coins, Fingerprint, Flame, KeyRound, Lock, LockKeyhole, LockKeyholeOpen, Radio, ScanFace, ScanSearch, Shuffle, ThumbsDown, Trophy, Vault, X } from 'lucide-react'
 import { DossierLayer } from '../components/DossierLayer'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
 import { LookAtTv } from '../components/LookAtTv'
@@ -28,6 +28,7 @@ import {
   type BarVoteResult,
   type BuzzerBuzzResult,
   type Dossier,
+  type FmBuzzResult,
   type FocusBuzzResult,
   type JoinResult,
   type MostWantedAnswerResult,
@@ -39,7 +40,6 @@ import {
   type SwitchBagContent,
   type SwitchChoice,
   type SwitchChoiceResult,
-  type ViceFmAnswerResult,
   type VicePriceGuessResult,
 } from '../types'
 import { useCountdown } from '../useCountdown'
@@ -49,7 +49,6 @@ const PLAYER_ID_KEY = 'vice-city-baby-player-id'
 const RESUME_TOKEN_KEY = 'vice-city-baby-resume-token'
 const PRICE_DRAFTS_KEY = 'vice-city-baby-price-drafts'
 const WANTED_DRAFTS_KEY = 'vice-city-baby-wanted-drafts'
-const FM_DRAFTS_KEY = 'vice-city-baby-fm-drafts'
 const optionLetters = ['A', 'B', 'C', 'D']
 
 export function PlayerPage() {
@@ -76,10 +75,6 @@ export function PlayerPage() {
   const [wantedAnswers, setWantedAnswers] = useState<Record<string, string>>({})
   const [wantedDrafts, setWantedDrafts] = useState<Record<string, string>>(
     () => readDrafts(WANTED_DRAFTS_KEY),
-  )
-  const [fmAnswers, setFmAnswers] = useState<Record<string, string>>({})
-  const [fmDrafts, setFmDrafts] = useState<Record<string, string>>(
-    () => readDrafts(FM_DRAFTS_KEY),
   )
   const [heistSecret, setHeistSecret] = useState<string | null>(null)
   const [switchBag, setSwitchBag] = useState<SwitchBagContent | null>(null)
@@ -258,16 +253,6 @@ export function PlayerPage() {
     setBallot(result.currentBallot)
     setCrowdBetCard(result.currentCrowdBet)
     setRaidCard(result.currentRaid)
-    if (result.currentViceFmAnswer) {
-      const key = fmAnswerKey(
-        result.state.viceFm.runId,
-        result.currentViceFmAnswer.roundId,
-      )
-      setFmAnswers((answers) => ({
-        ...answers,
-        [key]: result.currentViceFmAnswer!.answer,
-      }))
-    }
   }
 
   function join(event: FormEvent) {
@@ -511,28 +496,20 @@ export function PlayerPage() {
     )
   }
 
-  function answerViceFm(roundId: string, answerValue: string) {
-    const key = fmAnswerKey(state.viceFm.runId, roundId)
-    if (fmAnswers[key] !== undefined || answerPendingKey === key) return
+  function buzzViceFm() {
+    const key = `fm:${state.viceFm.runId}:${state.viceFm.round?.id}`
+    if (answerPendingKey === key) return
     setAnswerError(null)
     setAnswerPendingKey(key)
     socket.timeout(3_000).emit(
-      'player:fm-answer',
-      answerValue,
-      (timeoutError: Error | null, result?: ViceFmAnswerResult) => {
+      'player:fm-buzz',
+      (timeoutError: Error | null, result?: FmBuzzResult) => {
         setAnswerPendingKey((pendingKey) => pendingKey === key ? '' : pendingKey)
         if (timeoutError || !result) {
           setAnswerError({ key, message: 'Connexion perdue. Réessaie.' })
           return
         }
-        if (!result.ok) {
-          setAnswerError({ key, message: result.error })
-          return
-        }
-        setFmAnswers((answers) => ({
-          ...answers,
-          [key]: result.answer,
-        }))
+        if (!result.ok) setAnswerError({ key, message: result.error })
       },
     )
   }
@@ -543,10 +520,6 @@ export function PlayerPage() {
 
   function updateWantedDraft(key: string, draft: string) {
     setWantedDrafts((drafts) => storeDraft(drafts, key, draft, WANTED_DRAFTS_KEY))
-  }
-
-  function updateFmDraft(key: string, draft: string) {
-    setFmDrafts((drafts) => storeDraft(drafts, key, draft, FM_DRAFTS_KEY))
   }
 
   if (player && resumeToken && (!connected || sessionSocketId !== socket.id)) {
@@ -561,15 +534,12 @@ export function PlayerPage() {
         barVotes={barVotes}
         connected={connected}
         error={currentAnswerError}
-        fmAnswers={fmAnswers}
-        fmDrafts={fmDrafts}
         heistSecret={heistSecret}
         onAnswer={answer}
         onBarVote={voteBar}
         onBuzzerBuzz={buzz}
         onFocusBuzz={buzzFocus}
-        onFmAnswer={answerViceFm}
-        onFmDraftChange={updateFmDraft}
+        onFmBuzz={buzzViceFm}
         onPriceDraftChange={updatePriceDraft}
         onPriceGuess={guessPrice}
         onStreetBuzz={buzzStreet}
@@ -700,14 +670,11 @@ function PlayerExperience({
   barVotes,
   connected,
   error,
-  fmAnswers,
-  fmDrafts,
   heistSecret,
   onAnswer,
   onBarVote,
   onBuzzerBuzz,
-  onFmAnswer,
-  onFmDraftChange,
+  onFmBuzz,
   onFocusBuzz,
   onPriceDraftChange,
   onPriceGuess,
@@ -745,14 +712,11 @@ function PlayerExperience({
   barVotes: Record<string, BarChoice>
   connected: boolean
   error: string
-  fmAnswers: Record<string, string>
-  fmDrafts: Record<string, string>
   heistSecret: string | null
   onAnswer: (questionId: string, optionIndex: number) => void
   onBarVote: (roundId: string, choice: BarChoice) => void
   onBuzzerBuzz: () => void
-  onFmAnswer: (roundId: string, answer: string) => void
-  onFmDraftChange: (key: string, draft: string) => void
+  onFmBuzz: () => void
   onFocusBuzz: (roundId: string) => void
   onPriceDraftChange: (key: string, draft: string) => void
   onPriceGuess: (roundId: string, guess: string) => void
@@ -917,20 +881,16 @@ function PlayerExperience({
     return <ViceFmTransitionPhone connected={connected} player={player} state={state} />
   }
 
-  if ((fm.status === 'round' || fm.status === 'reveal') && fm.round) {
-    const key = fmAnswerKey(fm.runId, fm.round.id)
+  if ((fm.status === 'round' || fm.status === 'buzzed' || fm.status === 'reveal') && fm.round) {
     return (
       <ViceFmRoundPhone
         answerPending={answerPending}
         connected={connected}
-        draft={fmDrafts[key] ?? ''}
         error={error}
         key={fm.round.id}
-        onAnswer={(answer) => onFmAnswer(fm.round!.id, answer)}
-        onDraftChange={(draft) => onFmDraftChange(key, draft)}
+        onBuzz={onFmBuzz}
         player={player}
         state={state}
-        submittedAnswer={fmAnswers[key]}
       />
     )
   }
@@ -1801,113 +1761,94 @@ function ViceFmTransitionPhone({
   )
 }
 
+function fmReadable(color: string | undefined, fallback: string): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(color ?? '')
+  if (!m) return fallback
+  const n = parseInt(m[1], 16)
+  const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255
+  return lum > 0.6 ? '#10101a' : '#ffffff'
+}
+
 function ViceFmRoundPhone({
   answerPending,
   connected,
-  draft,
   error,
-  onAnswer,
-  onDraftChange,
+  onBuzz,
   player,
   state,
-  submittedAnswer,
 }: {
   answerPending: boolean
   connected: boolean
-  draft: string
   error: string
-  onAnswer: (answer: string) => void
-  onDraftChange: (draft: string) => void
+  onBuzz: () => void
   player: Player
   state: RoomState
-  submittedAnswer: string | undefined
 }) {
   const fm = state.viceFm
-  const isRound = fm.status === 'round'
-  const remainingMs = useCountdown(
-    fm.startedAt,
-    fm.durationMs,
-    isRound,
-    state.serverNow,
-  )
-  const result = fm.results.find((candidate) => candidate.playerId === player.id)
-  const locked = Boolean(submittedAnswer) || answerPending || !isRound || remainingMs === 0
-  const teamScore = crewTotalText(state, player.team)
-  const correct = fm.status === 'reveal' && Boolean(result?.points)
-  const missed = fm.status === 'reveal' && !submittedAnswer && !answerPending
+  const reveal = fm.status === 'reveal'
+  const n = fm.roundIndex + 1
+  const pal = fm.palette
+  const bg = pal?.primary ?? '#1a0b2e'
+  const accent = pal?.secondary ?? '#ff3d9a'
+  // Text colour from the palette, forced to black or white when it would not read on the background.
+  const ink = fmReadable(bg, '#ffffff')
+  const fg = pal && fmReadable(pal.text, '') === fmReadable(bg, '') ? ink : pal?.text ?? ink
+  const btnInk = fmReadable(accent, '#ffffff')
+  const buzzer = fm.buzzedPlayerId ? state.players.find((p) => p.id === fm.buzzedPlayerId) : undefined
+  const mine = fm.buzzedPlayerId === player.id
+  const locked = fm.lockedPlayerIds.includes(player.id)
+  const winner = fm.correctPlayerId ? state.players.find((p) => p.id === fm.correctPlayerId) : undefined
+  const [now, setNow] = useState(() => Date.now())
+  const [offset, setOffset] = useState(0)
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 250)
+    return () => window.clearInterval(id)
+  }, [])
+  useEffect(() => { setOffset(state.serverNow - Date.now()) }, [state.serverNow, state.updatedAt])
+  const pb = fm.playback
+  const nowServer = now + offset
+  const pos = pb ? pb.positionMs + (pb.playing ? Math.max(0, nowServer - pb.setAt) : 0) : 0
+  const pct = Math.min(100, Math.max(0, (pos / Math.max(1, fm.durationMs)) * 100))
 
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    if (!locked && draft.trim()) onAnswer(draft)
-  }
+  let label = 'BUZZ'
+  let disabled = false
+  if (reveal) { label = winner ? 'TROUVÉ' : 'RÉVÉLÉ'; disabled = true }
+  else if (mine) { label = 'À TOI !'; disabled = true }
+  else if (fm.status === 'buzzed') { label = `${(buzzer?.nickname ?? '').toUpperCase()} A BUZZÉ`; disabled = true }
+  else if (locked) { label = 'BLOQUÉ'; disabled = true }
+  else if (answerPending) { disabled = true }
 
   return (
     <main className="phone-page quiz-phone-page fm-phone-page">
       <MiamiBackdrop />
-      <PhoneTopbar connected={connected} label={`PISTE ${fm.roundIndex + 1}/${fm.totalRounds}`} />
-      <motion.form
-        className="phone-quiz-card fm-answer-card glass-panel"
-        onSubmit={submit}
-        initial={{ opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
+      <PhoneTopbar connected={connected} label={`PISTE ${n}/${fm.totalRounds}`} />
+      <section
+        className="fm-phone-card"
+        style={{ '--fm-bg': bg, '--fm-accent': accent, '--fm-fg': fg, '--fm-btn-fg': btnInk } as CSSProperties}
       >
-        <div
-          aria-label={fm.status === 'reveal' ? 'Chanson révélée' : `${Math.ceil(remainingMs / 1000)} secondes restantes`}
-          className={`phone-timer ${fm.status === 'reveal' ? 'timer-reveal' : ''}`}
-          role="timer"
+        <div className="fm-phone-cover">
+          {reveal && fm.cover ? <img alt="" src={fm.cover} /> : <span aria-hidden="true">?</span>}
+        </div>
+        <h1 className="fm-phone-title">{reveal ? fm.revealedTitle : `Titre ${n}`}</h1>
+        <p className="fm-phone-artist">{reveal ? fm.revealedArtist : `Artiste ${n}`}</p>
+        <div className="fm-phone-progress" aria-hidden="true"><i style={{ width: `${pct}%` }} /></div>
+        <button
+          className={`fm-phone-buzz ${mine ? 'is-mine' : ''}`}
+          disabled={disabled}
+          onClick={onBuzz}
+          type="button"
         >
-          {fm.status === 'reveal' ? <Check aria-hidden="true" /> : Math.ceil(remainingMs / 1000)}
-        </div>
-        <Headphones size={58} aria-hidden="true" />
-        <p className="eyebrow">{state.settings.gameNames.fm.toUpperCase()} · {fm.round?.modeLabel.toUpperCase()}</p>
-        {fm.round?.multiplier === 2 && <span className="fm-phone-double">GAINS ×2</span>}
-        <h1>
-          {fm.status === 'reveal'
-            ? fm.revealedTitle
-            : fm.round?.clueText
-              ? `« ${fm.round.clueText} »`
-              : fm.round?.prompt}
-        </h1>
-        {fm.status === 'reveal' && <p className="fm-phone-artist">{fm.revealedArtist}</p>}
-
-        <label className="emoji-answer-field">
-          <span>TA RÉPONSE</span>
-          <input
-            autoCapitalize="words"
-            autoComplete="off"
-            disabled={locked}
-            maxLength={80}
-            onChange={(event) => onDraftChange(event.target.value)}
-            placeholder="Titre ou artiste"
-            value={submittedAnswer ?? draft}
-          />
-        </label>
-
-        {fm.status === 'round' && (
-          <button className="primary-button" disabled={locked || !draft.trim()} type="submit">
-            {answerPending ? 'ENVOI…' : submittedAnswer ? 'RÉPONSE ENVOYÉE' : 'VALIDER'}
-          </button>
-        )}
-
-        {fm.status === 'reveal' && (
-          <div className={`emoji-phone-result ${correct ? 'is-correct' : missed ? 'is-missed' : 'is-wrong'}`} aria-live="polite">
-            {correct ? <Check aria-hidden="true" /> : missed ? <Lock aria-hidden="true" /> : <X aria-hidden="true" />}
-            <strong>
-              {correct
-                ? `Bonne réponse · ${formatMoneyDelta(result?.points ?? 0)}`
-                : missed
-                  ? 'Pas de réponse'
-                  : 'Mauvaise réponse'}
-            </strong>
-          </div>
-        )}
-
-        {error && <p className="phone-answer-error" role="alert">{error}</p>}
-        <div className="phone-quiz-footer">
-          <span>{crewWord(state, true)} {teamName(state, player.team)}</span>
-          <span>{teamScore}</span>
-        </div>
-      </motion.form>
+          {label}
+        </button>
+        <p className="fm-phone-note" aria-live="polite">
+          {error ||
+            (reveal
+              ? winner
+                ? `${winner.nickname} a trouvé · ${formatMoneyDelta(fm.pointsAwarded)}`
+                : 'Personne n’a trouvé'
+              : '')}
+        </p>
+      </section>
     </main>
   )
 }
