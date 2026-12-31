@@ -557,6 +557,7 @@ export function PlayerPage() {
     return (
       <>
       <PlayerExperience
+        socket={socket}
         answerPending={answerPendingKey === currentAnswerKey}
         barVotes={barVotes}
         connected={connected}
@@ -696,6 +697,7 @@ export function PlayerPage() {
 }
 
 function PlayerExperience({
+  socket,
   answerPending,
   barVotes,
   connected,
@@ -735,6 +737,7 @@ function PlayerExperience({
   wantedAnswers,
   wantedDrafts,
 }: {
+  socket: ReturnType<typeof useRoom>['socket']
   ballot: BallotState | null
   raidCard: RaidCard | null
   onRaidTap: () => Promise<RaidTapResult>
@@ -1135,7 +1138,7 @@ function PlayerExperience({
 
   if (quiz.status === 'teams') {
     const teamScore = crewTotalText(state, player.team)
-    return <TeamPhone connected={connected} player={player} state={state} teamScore={teamScore} />
+    return <TeamPhone socket={socket} connected={connected} player={player} state={state} teamScore={teamScore} />
   }
 
   return <WaitingPhone connected={connected} player={player} state={state} />
@@ -3055,11 +3058,13 @@ function LeaderboardPhone({ connected, player, rank }: { connected: boolean; pla
 }
 
 function TeamPhone({
+  socket,
   connected,
   player,
   state,
   teamScore,
 }: {
+  socket: ReturnType<typeof useRoom>['socket']
   connected: boolean
   player: Player
   state: RoomState
@@ -3067,6 +3072,8 @@ function TeamPhone({
 }) {
   const afterIntermission = state.showFlow.currentIndex > 1
   const nextSegment = segmentName(state, state.showFlow.currentSegment)
+  const [picked, setPicked] = useState<string | null>(null)
+  const vote = (id: string) => socket.emit('player:leader-vote', id, (ok: boolean) => ok && setPicked(id))
   return (
     <main className={`phone-page phone-waiting team-phone team-phone-${player.team ?? 'none'}`}>
       <MiamiBackdrop />
@@ -3092,6 +3099,24 @@ function TeamPhone({
             : <>{crewWord(state, true)}<br />{teamName(state, player.team)}</>}
         </h1>
         <strong className="result-score">{crewTotalLabel(state).toUpperCase()} {teamScore}</strong>
+        {!afterIntermission && player.team && state.leaders.open && (
+          <div className="leader-vote">
+            <p className="eyebrow">CHEF DU CREW</p>
+            {state.players.filter((member) => member.team === player.team).map((member) => (
+              <button
+                className={`leader-pick${picked === member.id ? ' is-picked' : ''}`}
+                key={member.id}
+                onClick={() => vote(member.id)}
+                type="button"
+              >
+                {member.nickname}
+              </button>
+            ))}
+          </div>
+        )}
+        {!state.leaders.open && player.team && state.leaders[player.team] && (
+          <p className="leader-line">★ Chef du crew : {state.players.find((member) => member.id === state.leaders[player.team!])?.nickname}</p>
+        )}
         <p className="waiting-message">
           {afterIntermission
             ? 'Regarde le grand écran.'

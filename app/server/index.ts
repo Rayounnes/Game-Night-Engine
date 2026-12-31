@@ -226,6 +226,7 @@ const state: RoomState = {
   moles: { inPlay: false, reason: null, detail: null, report: null },
   sideJobs: { detail: null },
   step: null,
+  leaders: { open: false, pink: null, cyan: null },
   crowdBet: createEmptyCrowdBet(),
   loading: { active: false, tip: null },
   blackout: null,
@@ -665,6 +666,8 @@ hostIo.on('connection', (socket) => {
   socket.on('host:quiz-next', nextQuizQuestion)
   socket.on('host:quiz-show-leaderboard', showLeaderboard)
   socket.on('host:quiz-form-teams', formTeams)
+  socket.on('host:leaders-settle', settleLeaders)
+  socket.on('host:leader-set', setLeader)
   socket.on('host:quiz-reset', resetQuiz)
   socket.on('host:test-select-segment', (segment: unknown) => {
     if (!isTrustedTestSocket(socket)) return
@@ -939,6 +942,14 @@ function registerPlayerSocket(io: Server) {
       (choice: unknown, acknowledge: (result: SwitchChoiceResult) => void) => {
         if (typeof acknowledge !== 'function') return
         acknowledge(resolveTheSwitchChoice(joinedPlayerId, choice))
+      },
+    )
+
+    socket.on(
+      'player:leader-vote',
+      (targetId: unknown, acknowledge: (ok: boolean) => void) => {
+        const ok = recordLeaderVote(joinedPlayerId, targetId)
+        if (typeof acknowledge === 'function') acknowledge(ok)
       },
     )
 
@@ -1252,6 +1263,52 @@ function showLeaderboard() {
   updateState()
 }
 
+// Crew leaders. Votes stay on the server: the public state only holds the result.
+const leaderVotes = new Map<string, string>()
+
+function crewMembers(team: 'pink' | 'cyan') {
+  return state.players.filter((player) => player.team === team)
+}
+
+function recordLeaderVote(voterId: string | undefined, targetId: unknown): boolean {
+  if (!voterId || !state.leaders.open || typeof targetId !== 'string') return false
+  const voter = state.players.find((player) => player.id === voterId)
+  const target = state.players.find((player) => player.id === targetId)
+  if (!voter?.team || !target || target.team !== voter.team) return false
+  leaderVotes.set(voterId, targetId)
+  const connected = state.players.filter((player) => player.connected && player.team)
+  if (connected.every((player) => leaderVotes.has(player.id))) settleLeaders()
+  else updateState()
+  return true
+}
+
+// Most votes wins. A tie, or no vote, is picked at random among the top. A leader who left stays.
+function settleLeaders() {
+  if (!state.leaders.open) return
+  for (const team of ['pink', 'cyan'] as const) {
+    const members = crewMembers(team)
+    if (members.length === 0) continue
+    const counts = new Map<string, number>()
+    for (const member of members) {
+      const target = leaderVotes.get(member.id)
+      if (target && members.some((candidate) => candidate.id === target)) counts.set(target, (counts.get(target) ?? 0) + 1)
+    }
+    const best = Math.max(0, ...counts.values())
+    const top = best > 0 ? members.filter((member) => counts.get(member.id) === best) : members
+    state.leaders[team] = top[Math.floor(Math.random() * top.length)].id
+  }
+  state.leaders.open = false
+  leaderVotes.clear()
+  updateState()
+}
+
+function setLeader(team: unknown, playerId: unknown) {
+  if (team !== 'pink' && team !== 'cyan') return
+  if (!state.players.some((player) => player.id === playerId && player.team === team)) return
+  state.leaders[team] = playerId as string
+  updateState()
+}
+
 function formTeams() {
   if (state.quiz.status !== 'leaderboard') return
   const ranking = getRanking()
@@ -1266,6 +1323,8 @@ function formTeams() {
   }
 
   dealMoles()
+  leaderVotes.clear()
+  state.leaders = { open: true, pink: null, cyan: null }
   state.showView = 'teams'
   state.quiz.status = 'teams'
   advanceShowFlow('quiz')
@@ -1313,6 +1372,8 @@ function selectTestSegment(value: unknown) {
 }
 
 function resetShowState(target: TestSegmentId) {
+  leaderVotes.clear()
+  state.leaders = { open: false, pink: null, cyan: null }
   resetNightStats()
   const toFinale = target === 'finale'
   const segment: SegmentId = toFinale ? showConfig.sequence.at(-1)! : target
@@ -5904,6 +5965,7 @@ function applyShowConfig(nextConfig: ShowConfig) {
 function updateState(patch: Partial<RoomState> = {}) {
   const now = Date.now()
   Object.assign(state, patch, { updatedAt: now, serverNow: now })
+  if (state.leaders.open && state.showView === 'game') settleLeaders()
   refreshCrowdBetCounts()
   syncLedger()
   for (const socket of hostIo.sockets.sockets.values()) {

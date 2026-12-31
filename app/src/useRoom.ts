@@ -350,6 +350,7 @@ export const emptyState: RoomState = {
   moles: { inPlay: false, reason: null, detail: null, report: null },
   sideJobs: { detail: null },
   step: null,
+  leaders: { open: false, pink: null, cyan: null },
   loading: { active: false, tip: null },
   crowdBet: { kind: null, phase: 'idle', startedAt: null, durationMs: 0, stake: 50, placed: 0, of: 0, result: null },
   blackout: null,

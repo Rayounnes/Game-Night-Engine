@@ -910,6 +910,7 @@ export type RoomState = {
   moles: MolesState
   sideJobs: SideJobsState
   step: StepState | null
+  leaders: { open: boolean; pink: string | null; cyan: string | null }
   crowdBet: CrowdBetState
   loading: LoadingState
   blackout: BlackoutHit | null
