@@ -748,6 +748,30 @@ export function AdminPage() {
     })
   }
 
+  function setFmColour(index: number, key: 'primary' | 'secondary' | 'text', value: string) {
+    updateConfig((draft) => {
+      const palette = draft.games.fm.rounds[index].palette
+      if (palette) palette[key] = value
+    })
+  }
+
+  async function resetFmPalette(index: number) {
+    const url = config?.games.fm.rounds[index]?.coverUrl
+    if (!url) return
+    setErrors([])
+    try {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error('Pochette introuvable.')
+      const palette = await coverPalette(await response.blob())
+      if (!palette) throw new Error('Impossible de lire les couleurs de la pochette.')
+      updateConfig((draft) => {
+        draft.games.fm.rounds[index].palette = palette
+      })
+    } catch (error) {
+      setErrors([String(error)])
+    }
+  }
+
   async function uploadFmCover(index: number, file: File | undefined) {
     if (!file || uploading) return
     setUploading(true)
@@ -1659,13 +1683,31 @@ export function AdminPage() {
                 {round.coverUrl
                   ? <img alt={`Pochette de la piste ${roundIndex + 1}`} height={96} src={round.coverUrl} width={96} />
                   : <span>Aucune pochette</span>}
-                {round.palette && (
-                  <div aria-label="Couleurs de la pochette" style={{ display: 'flex', gap: 6 }}>
-                    {(['primary', 'secondary', 'text'] as const).map((key) => (
-                      <span key={key} style={{ background: round.palette[key], border: '1px solid #fff4', borderRadius: 4, display: 'inline-block', height: 24, width: 24 }} title={round.palette[key]} />
-                    ))}
-                  </div>
-                )}
+                <div aria-label="Couleurs de la piste" style={{ display: 'grid', gap: 6 }}>
+                  {round.palette ? (
+                    <>
+                      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                        {([['primary', 'Couleur principale'], ['secondary', 'Couleur secondaire'], ['text', 'Texte']] as const).map(([key, label]) => (
+                          <label key={key} style={{ alignItems: 'center', display: 'flex', gap: 4 }}>
+                            <span>{label}</span>
+                            <input type="color" value={round.palette[key]} onChange={(event) => setFmColour(roundIndex, key, event.target.value)} />
+                          </label>
+                        ))}
+                      </div>
+                      <div style={{ background: `linear-gradient(135deg, ${round.palette.primary}, ${round.palette.secondary})`, borderRadius: 6, color: round.palette.text, fontWeight: 700, maxWidth: 220, padding: '8px 12px' }}>
+                        {round.title || 'Titre de la chanson'}
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {round.coverUrl && <button className="secondary-button" disabled={uploading} onClick={() => void resetFmPalette(roundIndex)} type="button">Reprendre les couleurs de la pochette</button>}
+                        <button className="secondary-button" onClick={() => updateFmRound(roundIndex, 'palette', null)} type="button">Retirer les couleurs</button>
+                      </div>
+                    </>
+                  ) : (
+                    <button className="secondary-button" onClick={() => (round.coverUrl ? void resetFmPalette(roundIndex) : updateFmRound(roundIndex, 'palette', { primary: '#ff2d95', secondary: '#7a1fa2', text: '#ffffff' }))} type="button">
+                      {round.coverUrl ? 'Reprendre les couleurs de la pochette' : 'Choisir les couleurs'}
+                    </button>
+                  )}
+                </div>
                 <label className="secondary-button">
                   {round.coverUrl ? 'Changer la pochette' : 'Importer une pochette'}
                   <input accept="image/jpeg,image/png,image/webp,image/gif" disabled={uploading} hidden onChange={(event) => { void uploadFmCover(roundIndex, event.target.files?.[0]); event.target.value = '' }} type="file" />
@@ -1797,7 +1839,7 @@ export function AdminPage() {
 type CoverPalette = { primary: string; secondary: string; text: string }
 
 // Draws the cover small and keeps its two most common colour buckets.
-async function coverPalette(file: File): Promise<CoverPalette | null> {
+async function coverPalette(file: Blob): Promise<CoverPalette | null> {
   const url = URL.createObjectURL(file)
   try {
     const image = new Image()
