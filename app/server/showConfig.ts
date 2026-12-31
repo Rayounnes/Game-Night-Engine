@@ -799,8 +799,12 @@ export function uploadLocalMedia(request: unknown):
     .replace(/^-+|-+$/g, '')
     .slice(0, 60) || 'media'
   // A cover name must not hint at the song, so it ignores the original filename.
+  // A clip name must not hint at the song either.
+  const clipKind = kind === 'vice-fm' && request.clip === true && !imageKind
   const storedFilename = coverKind
     ? `cover-${randomUUID()}.${extension}`
+    : clipKind
+    ? `clip-${randomUUID()}.${extension}`
     : `${baseName}-${randomUUID().slice(0, 8)}.${extension}`
   const directory = getUploadedMediaDirectory(kind)
   mkdirSync(directory, { recursive: true, mode: 0o700 })

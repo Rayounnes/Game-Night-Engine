@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, Copy, History, Image as ImageIcon, Music, Plus, RotateCcw, Save, Settings2, Trash2, Upload, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, Copy, History, Image as ImageIcon, Music, Pause, Play, Plus, RotateCcw, Save, Settings2, Trash2, Upload, X } from 'lucide-react'
 import { io, type Socket } from 'socket.io-client'
 import { isHostedOnline, returnToSignInWhenSignedOut, socketPathFor } from '../hostSocket'
 import { formatMoney } from '../money'
@@ -189,6 +189,7 @@ export function AdminPage() {
   })
   const [backups, setBackups] = useState<AdminBackup[]>([])
   const [uploading, setUploading] = useState(false)
+  const [clipNames, setClipNames] = useState<Record<string, string>>({})
   const [pictureErrors, setPictureErrors] = useState<Record<string, string>>({})
   const [activeSection, setActiveSection] = useState<AdminSectionId>('event')
 
@@ -915,6 +916,42 @@ export function AdminPage() {
         </label>
       </div>
     )
+  }
+
+  // Uploads MP3 clips one after the other and sets each song field at once.
+  async function uploadFmClips(index: number, items: { field: 'audioUrl' | 'revealAudioUrl'; file: File }[]) {
+    if (items.length === 0 || uploading) return
+    setUploading(true)
+    for (const { field, file } of items) {
+      const slot = `fm-${index}-${field}`
+      setPictureErrors((current) => ({ ...current, [slot]: '' }))
+      try {
+        if (!/\.mp3$/i.test(file.name) && file.type !== 'audio/mpeg') throw new Error('Format refusé. Utilise un fichier MP3.')
+        if (file.size > 25 * 1024 * 1024) throw new Error(`${file.name} dépasse 25 Mo.`)
+        const base64 = await fileToBase64(file)
+        const result = await new Promise<AdminMediaResult & { path?: string }>((resolve, reject) => {
+          socket.timeout(60_000).emit(
+            'admin:upload-media',
+            { kind: 'vice-fm', clip: true, filename: file.name, base64 },
+            (timeoutError: Error | null, response?: AdminMediaResult & { path?: string }) => {
+              if (timeoutError || !response) reject(new Error('Le serveur ne répond pas. Réessaie.'))
+              else resolve(response)
+            },
+          )
+        })
+        if (!result.ok) throw new Error(result.errors.join(' '))
+        setMedia(result.media)
+        const path = result.path
+        if (!path) throw new Error('Aucun chemin reçu.')
+        setClipNames((current) => ({ ...current, [path]: file.name }))
+        updateFmRound(index, field, path)
+        setNotice('Extrait importé. Pense à enregistrer.')
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        setPictureErrors((current) => ({ ...current, [slot]: `Échec de l’import : ${message}` }))
+      }
+    }
+    setUploading(false)
   }
 
   function removeFmCover(index: number) {
@@ -1878,9 +1915,201 @@ export function AdminPage() {
                 <label className="admin-wide-field"><span>Indice texte facultatif</span><input maxLength={500} value={round.clueText ?? ''} onChange={(event) => updateFmRound(roundIndex, 'clueText', event.target.value.trim() ? event.target.value : null)} /></label>
                 <label><span>Titre</span><input maxLength={200} value={round.title} onChange={(event) => updateFmRound(roundIndex, 'title', event.target.value)} /></label>
                 <label><span>Artiste</span><input maxLength={200} value={round.artist} onChange={(event) => updateFmRound(roundIndex, 'artist', event.target.value)} /></label>
+                <label className="admin-wide-field"><span>Réponses acceptées</span><textarea defaultValue={round.acceptedAnswers.join('\n')} onBlur={(event) => updateFocusRound(roundIndex, 'acceptedAnswers', parseAnswerLines(event.target.value))} /></label>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="admin-section" hidden={activeSection !== 'buyin'}>
+        <div className="admin-section-heading">
+          <div><span>11</span><h2>The Buy-In</h2></div>
+          <p>Un pari secret juste avant le jeu suivant dans l’ordre de la soirée.</p>
+        </div>
+        <div className="admin-switch-overview">
+          <article><b>01</b><strong>Le banquier</strong><span>Un joueur par crew, tiré au hasard, mise sur son téléphone pendant {config.games.buyin.durationMs / 1000} secondes.</span></article>
+          <article><b>02</b><strong>La mise</strong><span>Par pas de {formatMoney(config.games.buyin.step)}, au maximum {formatMoney(config.games.buyin.maxBet)} et jamais plus que le total du crew.</span></article>
+          <article><b>03</b><strong>Le secret</strong><span>Les montants restent cachés. Seul le fait d’avoir scellé est visible.</span></article>
+          <article><b>04</b><strong>Le résultat</strong><span>Après le jeu, le crew qui a marqué le plus empoche sa mise. L’autre perd la sienne. Égalité : mises rendues.</span></article>
+        </div>
+        <p className="admin-switch-note">Le temps, le pas et la mise maximale se règlent dans « Temps et argent ».</p>
+      </section>
+
+      <section className="admin-section" hidden={activeSection !== 'heist'}>
+        <div className="admin-section-heading">
+          <div><span>12</span><h2>Mots The Heist</h2></div>
+          <button className="primary-button admin-add-question" onClick={addHeistWord} type="button"><Plus size={17} /> Ajouter un mot</button>
+        </div>
+        <div className={`admin-word-count ${config.games.heist.words.length < heistRequiredWords ? 'is-short' : ''}`}>
+          <strong>{config.games.heist.words.length}</strong>
+          <span>/ {heistRequiredWords} mots requis</span>
+        </div>
+        <div className="admin-heist-words">
+          {config.games.heist.words.map((word: string, wordIndex: number) => (
+            <div className="admin-heist-word" key={wordIndex}>
+              <b>{wordIndex + 1}</b>
+              <input maxLength={100} value={word} onChange={(event) => updateHeistWord(wordIndex, event.target.value)} />
+              <div>
+                <button aria-label="Monter" disabled={wordIndex === 0} onClick={() => moveHeistWord(wordIndex, -1)} type="button"><ArrowUp /></button>
+                <button aria-label="Descendre" disabled={wordIndex === config.games.heist.words.length - 1} onClick={() => moveHeistWord(wordIndex, 1)} type="button"><ArrowDown /></button>
+                <button aria-label="Dupliquer" onClick={() => duplicateHeistWord(wordIndex)} type="button"><Copy /></button>
+                <button aria-label="Supprimer" disabled={config.games.heist.words.length <= 1} onClick={() => removeHeistWord(wordIndex)} type="button"><Trash2 /></button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="admin-section" hidden={activeSection !== 'safe'}>
+        <div className="admin-section-heading">
+          <div><span>13</span><h2>Coffres Safe Cracker</h2></div>
+          <button className="primary-button admin-add-question" onClick={addSafeRound} type="button"><Plus size={17} /> Ajouter un coffre</button>
+        </div>
+        <p className="admin-switch-note">Chaque crew reçoit son coffre. Les indices (un par ligne) sont distribués aux téléphones du crew. Ensemble, ils doivent désigner un seul code.</p>
+        <div className="admin-safe-list">
+          {config.games.safe.rounds.map((round: AdminConfig, roundIndex: number) => (
+            <article className="admin-safe-card" key={round.id}>
+              <div className="admin-question-toolbar">
+                <strong>Coffre {roundIndex + 1}</strong>
+                <div>
+                  <button aria-label="Monter" disabled={roundIndex === 0} onClick={() => moveSafeRound(roundIndex, -1)} type="button"><ArrowUp /></button>
+                  <button aria-label="Descendre" disabled={roundIndex === config.games.safe.rounds.length - 1} onClick={() => moveSafeRound(roundIndex, 1)} type="button"><ArrowDown /></button>
+                  <button aria-label="Dupliquer" onClick={() => duplicateSafeRound(roundIndex)} type="button"><Copy /></button>
+                  <button aria-label="Supprimer" disabled={config.games.safe.rounds.length <= 1} onClick={() => removeSafeRound(roundIndex)} type="button"><Trash2 /></button>
+                </div>
+              </div>
+              <label className="safe-admin-kind">
+                <span>Type de coffre</span>
+                <select value={round.kind === 'word' ? 'word' : 'code'} onChange={(event) => setSafeKind(roundIndex, event.target.value === 'word' ? 'word' : 'code')}>
+                  <option value="code">Code à 4 chiffres</option>
+                  <option value="word">Mot de 4 à 8 lettres</option>
+                </select>
+              </label>
+              <div className="admin-safe-crews">
+                {(['pink', 'cyan'] as const).map((team) => (
+                  <div className={`admin-safe-crew team-${team}`} key={team}>
+                    {round.kind === 'word' ? (
+                      <label className="admin-safe-code safe-admin-word">
+                        <span>Mot · crew {config.teams[team].name}</span>
+                        <input autoCapitalize="characters" autoCorrect="off" maxLength={8} spellCheck={false} value={round[team].code} onChange={(event) => updateSafeCrew(roundIndex, team, 'code', event.target.value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 8))} />
+                        {!/^[A-Z]{4,8}$/.test(round[team].code) && <small className="safe-admin-error">De 4 à 8 lettres.</small>}
+                      </label>
+                    ) : (
+                      <label className="admin-safe-code"><span>Code · crew {config.teams[team].name}</span><input inputMode="numeric" maxLength={4} value={round[team].code} onChange={(event) => updateSafeCrew(roundIndex, team, 'code', event.target.value.replace(/\D/g, '').slice(0, 4))} /></label>
+                    )}
+                    <label><span>Indices ({round[team].clues.length}/6)</span><textarea value={round[team].clues.join('\n')} onBlur={(event) => updateSafeCrew(roundIndex, team, 'clues', parseLines(event.target.value))} onChange={(event) => updateSafeCrew(roundIndex, team, 'clues', event.target.value.split('\n'))} /></label>
+                  </div>
+                ))}
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="admin-section" hidden={activeSection !== 'dye'}>
+        <div className="admin-section-heading">
+          <div><span>14</span><h2>Thèmes Dye Pack</h2></div>
+          <button className="primary-button admin-add-question" onClick={addDyeTheme} type="button"><Plus size={17} /> Ajouter un thème</button>
+        </div>
+        <p className="admin-switch-note">Un thème par sac. Le sac explose à la fin de la manche. Aucun écran ne montre le temps.</p>
+        <div className="admin-heist-words">
+          {config.games.dye.themes.map((item: AdminConfig, themeIndex: number) => (
+            <div className="admin-heist-word" key={item.id}>
+              <b>{themeIndex + 1}</b>
+              <input maxLength={120} value={item.theme} onChange={(event) => updateDyeTheme(themeIndex, event.target.value)} />
+              <div>
+                <button aria-label="Monter" disabled={themeIndex === 0} onClick={() => moveDyeTheme(themeIndex, -1)} type="button"><ArrowUp /></button>
+                <button aria-label="Descendre" disabled={themeIndex === config.games.dye.themes.length - 1} onClick={() => moveDyeTheme(themeIndex, 1)} type="button"><ArrowDown /></button>
+                <button aria-label="Dupliquer" onClick={() => duplicateDyeTheme(themeIndex)} type="button"><Copy /></button>
+                <button aria-label="Supprimer" disabled={config.games.dye.themes.length <= 1} onClick={() => removeDyeTheme(themeIndex)} type="button"><Trash2 /></button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="admin-section" hidden={activeSection !== 'alibi'}>
+        <div className="admin-section-heading">
+          <div><span>15</span><h2>Scénarios The Alibi</h2></div>
+          <button className="primary-button admin-add-question" onClick={addAlibiScenario} type="button"><Plus size={17} /> Ajouter un scénario</button>
+        </div>
+        <p className="admin-switch-note">Le tour n utilise le scénario n. Les questions (une par ligne, 8 au maximum) sont posées dans l’ordre.</p>
+        <div className="admin-safe-list">
+          {config.games.alibi.scenarios.map((scenario: AdminConfig, scenarioIndex: number) => (
+            <article className="admin-safe-card" key={scenario.id}>
+              <div className="admin-question-toolbar">
+                <strong>Scénario {scenarioIndex + 1}</strong>
+                <div>
+                  <button aria-label="Monter" disabled={scenarioIndex === 0} onClick={() => moveAlibiScenario(scenarioIndex, -1)} type="button"><ArrowUp /></button>
+                  <button aria-label="Descendre" disabled={scenarioIndex === config.games.alibi.scenarios.length - 1} onClick={() => moveAlibiScenario(scenarioIndex, 1)} type="button"><ArrowDown /></button>
+                  <button aria-label="Dupliquer" onClick={() => duplicateAlibiScenario(scenarioIndex)} type="button"><Copy /></button>
+                  <button aria-label="Supprimer" disabled={config.games.alibi.scenarios.length <= 1} onClick={() => removeAlibiScenario(scenarioIndex)} type="button"><Trash2 /></button>
+                </div>
+              </div>
+              <div className="admin-safe-crew">
+                <label><span>Histoire commune</span><input maxLength={300} value={scenario.prompt} onChange={(event) => updateAlibiScenario(scenarioIndex, 'prompt', event.target.value)} /></label>
+                <label><span>Questions ({scenario.questions.length}/8)</span><textarea value={scenario.questions.join('\n')} onBlur={(event) => updateAlibiScenario(scenarioIndex, 'questions', parseLines(event.target.value))} onChange={(event) => updateAlibiScenario(scenarioIndex, 'questions', event.target.value.split('\n'))} /></label>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="admin-section" hidden={activeSection !== 'switch'}>
+        <div className="admin-section-heading">
+          <div><span>16</span><h2>The Switch</h2></div>
+          <p>Le jeu crée automatiquement les duels entre les deux crews.</p>
+        </div>
+        <div className="admin-switch-overview">
+          <article><b>01</b><strong>Le sac</strong><span>L’initié voit si son sac contient {formatMoney(config.games.switch.points)} ou s’il est vide.</span></article>
+          <article><b>02</b><strong>Le bluff</strong><span>Il dispose de {config.games.switch.bluffDurationMs / 1000} secondes pour convaincre son adversaire.</span></article>
+          <article><b>03</b><strong>La décision</strong><span>Le décideur choisit de garder les sacs ou de les échanger.</span></article>
+          <article><b>04</b><strong>Le gain</strong><span>Le joueur qui finit avec le sac plein rapporte {formatMoney(config.games.switch.points)} à son crew.</span></article>
+        </div>
+        <p className="admin-switch-note">Le temps de bluff, le nom du jeu et le gain se règlent dans « Temps et argent ».</p>
+      </section>
+
+      <section className="admin-section" hidden={activeSection !== 'fm'}>
+        <div className="admin-section-heading">
+          <div><span>17</span><h2>Pistes Vice FM</h2></div>
+          <button className="primary-button admin-add-question" onClick={addFmRound} type="button"><Plus size={17} /> Ajouter une piste</button>
+        </div>
+        <div className="admin-fm-list">
+          {config.games.fm.rounds.map((round: AdminConfig, roundIndex: number) => (
+            <article className="admin-fm-card" key={round.id}>
+              <div className="admin-question-toolbar">
+                <strong>Piste {roundIndex + 1}</strong>
+                <div>
+                  <button aria-label="Monter" disabled={roundIndex === 0} onClick={() => moveFmRound(roundIndex, -1)} type="button"><ArrowUp /></button>
+                  <button aria-label="Descendre" disabled={roundIndex === config.games.fm.rounds.length - 1} onClick={() => moveFmRound(roundIndex, 1)} type="button"><ArrowDown /></button>
+                  <button aria-label="Dupliquer" onClick={() => duplicateFmRound(roundIndex)} type="button"><Copy /></button>
+                  <button aria-label="Supprimer" disabled={config.games.fm.rounds.length <= 1} onClick={() => removeFmRound(roundIndex)} type="button"><Trash2 /></button>
+                </div>
+              </div>
+              <div className="admin-fm-fields">
+                <label><span>Mode</span><input maxLength={80} value={round.modeLabel} onChange={(event) => updateFmRound(roundIndex, 'modeLabel', event.target.value)} /></label>
+                <label><span>Multiplicateur</span><select value={round.multiplier} onChange={(event) => updateFmRound(roundIndex, 'multiplier', Number(event.target.value))}><option value={1}>Gains normaux</option><option value={2}>Gains ×2</option></select></label>
+                <label className="admin-wide-field"><span>Consigne</span><input maxLength={300} value={round.prompt} onChange={(event) => updateFmRound(roundIndex, 'prompt', event.target.value)} /></label>
+                <label className="admin-wide-field"><span>Indice texte facultatif</span><input maxLength={500} value={round.clueText ?? ''} onChange={(event) => updateFmRound(roundIndex, 'clueText', event.target.value.trim() ? event.target.value : null)} /></label>
+                <label><span>Titre</span><input maxLength={200} value={round.title} onChange={(event) => updateFmRound(roundIndex, 'title', event.target.value)} /></label>
+                <label><span>Artiste</span><input maxLength={200} value={round.artist} onChange={(event) => updateFmRound(roundIndex, 'artist', event.target.value)} /></label>
                 <label><span>Extrait à deviner</span><select value={round.audioUrl ?? ''} onChange={(event) => updateFmRound(roundIndex, 'audioUrl', event.target.value || null)}><option value="">Aucun son</option>{media.viceFm.map((path) => <option key={path} value={path}>{mediaLabel(path)}</option>)}</select></label>
                 <label><span>Extrait de révélation</span><select value={round.revealAudioUrl ?? ''} onChange={(event) => updateFmRound(roundIndex, 'revealAudioUrl', event.target.value || null)}><option value="">Aucun son</option>{media.viceFm.map((path) => <option key={path} value={path}>{mediaLabel(path)}</option>)}</select></label>
                 <label className="admin-wide-field"><span>Réponses acceptées</span><textarea defaultValue={round.acceptedAnswers.join('\n')} onBlur={(event) => updateFmRound(roundIndex, 'acceptedAnswers', parseAnswerLines(event.target.value))} /></label>
+              </div>
+              <div
+                className="admin-media-row"
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={(event) => {
+                  event.preventDefault()
+                  const files = Array.from(event.dataTransfer.files).slice(0, 2)
+                  void uploadFmClips(roundIndex, files.map((file, i) => ({ field: i === 0 ? 'audioUrl' : 'revealAudioUrl', file })))
+                }}
+              >
+                <ClipSlot key={`a-${round.audioUrl ?? ''}`} busy={uploading} error={pictureErrors[`fm-${roundIndex}-audioUrl`]} label="Extrait à deviner" library={media.viceFm} name={round.audioUrl ? clipNames[round.audioUrl] : undefined} onPick={(path) => updateFmRound(roundIndex, 'audioUrl', path || null)} onUpload={(file) => void uploadFmClips(roundIndex, [{ field: 'audioUrl', file }])} src={round.audioUrl} />
+                <ClipSlot key={`r-${round.revealAudioUrl ?? ''}`} busy={uploading} error={pictureErrors[`fm-${roundIndex}-revealAudioUrl`]} label="Extrait de révélation" library={media.viceFm} name={round.revealAudioUrl ? clipNames[round.revealAudioUrl] : undefined} onPick={(path) => updateFmRound(roundIndex, 'revealAudioUrl', path || null)} onUpload={(file) => void uploadFmClips(roundIndex, [{ field: 'revealAudioUrl', file }])} onRemove={() => updateFmRound(roundIndex, 'revealAudioUrl', null)} src={round.revealAudioUrl} />
+                <p className="admin-media-hint">Glisse 2 MP3 sur la chanson : le 1er est l’extrait à deviner, le 2e la révélation.</p>
               </div>
               <div className="admin-fm-cover">
                 {round.coverUrl
@@ -1917,12 +2146,6 @@ export function AdminPage() {
                 </label>
                 {round.coverUrl && <button aria-label="Retirer la pochette" onClick={() => removeFmCover(roundIndex)} type="button"><Trash2 /></button>}
               </div>
-              {(round.audioUrl || round.revealAudioUrl) && (
-                <div className="admin-audio-preview">
-                  {round.audioUrl && <div><span>INDICE</span><audio controls preload="none" src={round.audioUrl} /></div>}
-                  {round.revealAudioUrl && <div><span>RÉVÉLATION</span><audio controls preload="none" src={round.revealAudioUrl} /></div>}
-                </div>
-              )}
             </article>
           ))}
         </div>
@@ -2127,6 +2350,69 @@ function configUsesMedia(config: AdminConfig, path: string): boolean {
     (round: AdminConfig) => round.image === path,
   ) || config.games.fm.rounds.some(
     (round: AdminConfig) => round.audioUrl === path || round.revealAudioUrl === path || round.coverUrl === path,
+  )
+}
+
+function formatClipLength(seconds: number): string {
+  const whole = Math.round(seconds)
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
+}
+
+function ClipSlot(props: {
+  label: string
+  src: string | null | undefined
+  name?: string
+  library: string[]
+  busy: boolean
+  error?: string
+  onUpload: (file: File) => void
+  onPick: (path: string) => void
+  onRemove?: () => void
+}) {
+  const { label, src, name, library, busy, error, onUpload, onPick, onRemove } = props
+  const audio = useRef<HTMLAudioElement>(null)
+  const [playing, setPlaying] = useState(false)
+  const [length, setLength] = useState<number | null>(null)
+  return (
+    <div
+      className="admin-media-slot"
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        const file = event.dataTransfer.files?.[0]
+        if (file) onUpload(file)
+      }}
+    >
+      <span className="admin-media-label">{label}</span>
+      <div className="admin-media-clip">
+        {src ? (
+          <>
+            <button aria-label={playing ? 'Pause' : 'Écouter'} onClick={() => { const el = audio.current; if (!el) return; if (el.paused) void el.play(); else el.pause() }} type="button">
+              {playing ? <Pause /> : <Play />}
+            </button>
+            <span>{name ?? mediaLabel(src)}{length !== null ? ` · ${formatClipLength(length)}` : ''}</span>
+            <audio onEnded={() => setPlaying(false)} onLoadedMetadata={(event) => setLength(event.currentTarget.duration)} onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)} preload="metadata" ref={audio} src={src} />
+          </>
+        ) : <span>Glisse un MP3 ici</span>}
+      </div>
+      <div className="admin-media-actions">
+        <label className="secondary-button">
+          {busy ? 'Import…' : src ? 'Remplacer' : 'Importer'}
+          <input accept="audio/mpeg,.mp3" disabled={busy} hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) onUpload(file); event.target.value = '' }} type="file" />
+        </label>
+        {src && onRemove && <button aria-label={`Retirer ${label.toLowerCase()}`} onClick={onRemove} type="button"><Trash2 /></button>}
+      </div>
+      {error && <p className="admin-media-error" role="alert">{error}</p>}
+      <label className="admin-media-pick">
+        <span>Choisir un fichier déjà importé</span>
+        <select value={src ?? ''} onChange={(event) => onPick(event.target.value)}>
+          <option value="">Aucun son</option>
+          {src && !library.includes(src) && <option value={src}>{mediaLabel(src)}</option>}
+          {library.map((path) => <option key={path} value={path}>{mediaLabel(path)}</option>)}
+        </select>
+      </label>
+    </div>
   )
 }
 
