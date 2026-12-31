@@ -16,6 +16,7 @@ const summary = () => ({
   loading: config.loading,
   raids: config.raids,
   sideJobs: config.sideJobs,
+  fmCovers: config.games.fm.rounds.map((round) => [round.coverUrl, round.palette]),
   beats: Object.fromEntries(['quiz', 'emoji', 'street', 'price', 'bar', 'wanted', 'focus', 'heist', 'safe', 'dye', 'alibi', 'buyin', 'switch', 'fm']
     .map((key) => [key, config.games[key].beat])),
   topicBeats: Object.fromEntries(Object.entries(config.games.emoji.topics).map(([id, topic]) => [id, topic.beat])),

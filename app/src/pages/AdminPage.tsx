@@ -127,6 +127,7 @@ type AdminMedia = {
   mostWanted: string[]
   vicePrice: string[]
   viceFm: string[]
+  viceFmCovers: string[]
   uploaded: string[]
 }
 type AdminMediaResult = { ok: true; media: AdminMedia } | { ok: false; errors: string[] }
@@ -152,6 +153,7 @@ export function AdminPage() {
     mostWanted: [],
     vicePrice: [],
     viceFm: [],
+    viceFmCovers: [],
     uploaded: [],
   })
   const [backups, setBackups] = useState<AdminBackup[]>([])
@@ -704,6 +706,8 @@ export function AdminPage() {
         artist: 'Nouvel artiste',
         acceptedAnswers: ['nouveau titre'],
         multiplier: 1,
+        coverUrl: null,
+        palette: null,
       })
     })
   }
@@ -732,6 +736,46 @@ export function AdminPage() {
   function updateFmRound(index: number, field: string, value: unknown) {
     updateConfig((draft) => {
       draft.games.fm.rounds[index][field] = value
+    })
+  }
+
+  async function uploadFmCover(index: number, file: File | undefined) {
+    if (!file || uploading) return
+    setUploading(true)
+    setErrors([])
+    try {
+      if (file.size > 10 * 1024 * 1024) throw new Error(`${file.name} dépasse 10 Mo.`)
+      const [base64, palette] = await Promise.all([fileToBase64(file), coverPalette(file)])
+      const result = await new Promise<AdminMediaResult & { path?: string }>((resolve, reject) => {
+        socket.timeout(60_000).emit(
+          'admin:upload-media',
+          { kind: 'vice-fm', cover: true, filename: file.name, base64 },
+          (timeoutError: Error | null, response?: AdminMediaResult & { path?: string }) => {
+            if (timeoutError || !response) reject(timeoutError ?? new Error('Aucune réponse.'))
+            else resolve(response)
+          },
+        )
+      })
+      if (!result.ok) throw new Error(result.errors.join(' '))
+      setMedia(result.media)
+      const path = result.path
+      if (!path) throw new Error('Aucun chemin reçu.')
+      updateConfig((draft) => {
+        draft.games.fm.rounds[index].coverUrl = path
+        draft.games.fm.rounds[index].palette = palette
+      })
+      setNotice('Pochette importée localement.')
+    } catch (error) {
+      setErrors([String(error)])
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  function removeFmCover(index: number) {
+    updateConfig((draft) => {
+      draft.games.fm.rounds[index].coverUrl = null
+      draft.games.fm.rounds[index].palette = null
     })
   }
 
@@ -1587,6 +1631,23 @@ export function AdminPage() {
                 <label><span>Extrait de révélation</span><select value={round.revealAudioUrl ?? ''} onChange={(event) => updateFmRound(roundIndex, 'revealAudioUrl', event.target.value || null)}><option value="">Aucun son</option>{media.viceFm.map((path) => <option key={path} value={path}>{mediaLabel(path)}</option>)}</select></label>
                 <label className="admin-wide-field"><span>Réponses acceptées</span><textarea defaultValue={round.acceptedAnswers.join('\n')} onBlur={(event) => updateFmRound(roundIndex, 'acceptedAnswers', parseAnswerLines(event.target.value))} /></label>
               </div>
+              <div className="admin-fm-cover">
+                {round.coverUrl
+                  ? <img alt={`Pochette de la piste ${roundIndex + 1}`} height={96} src={round.coverUrl} width={96} />
+                  : <span>Aucune pochette</span>}
+                {round.palette && (
+                  <div aria-label="Couleurs de la pochette" style={{ display: 'flex', gap: 6 }}>
+                    {(['primary', 'secondary', 'text'] as const).map((key) => (
+                      <span key={key} style={{ background: round.palette[key], border: '1px solid #fff4', borderRadius: 4, display: 'inline-block', height: 24, width: 24 }} title={round.palette[key]} />
+                    ))}
+                  </div>
+                )}
+                <label className="secondary-button">
+                  {round.coverUrl ? 'Changer la pochette' : 'Importer une pochette'}
+                  <input accept="image/jpeg,image/png,image/webp,image/gif" disabled={uploading} hidden onChange={(event) => { void uploadFmCover(roundIndex, event.target.files?.[0]); event.target.value = '' }} type="file" />
+                </label>
+                {round.coverUrl && <button aria-label="Retirer la pochette" onClick={() => removeFmCover(roundIndex)} type="button"><Trash2 /></button>}
+              </div>
               {(round.audioUrl || round.revealAudioUrl) && (
                 <div className="admin-audio-preview">
                   {round.audioUrl && <div><span>INDICE</span><audio controls preload="none" src={round.audioUrl} /></div>}
@@ -1709,6 +1770,68 @@ export function AdminPage() {
   )
 }
 
+type CoverPalette = { primary: string; secondary: string; text: string }
+
+// Draws the cover small and keeps its two most common colour buckets.
+async function coverPalette(file: File): Promise<CoverPalette | null> {
+  const url = URL.createObjectURL(file)
+  try {
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    const size = 32
+    const canvas = document.createElement('canvas')
+    canvas.width = size
+    canvas.height = size
+    const context = canvas.getContext('2d')
+    if (!context) return null
+    context.drawImage(image, 0, 0, size, size)
+    const pixels = context.getImageData(0, 0, size, size).data
+    const buckets = new Map<number, { count: number; r: number; g: number; b: number }>()
+    for (let index = 0; index < pixels.length; index += 4) {
+      if (pixels[index + 3] < 128) continue
+      const [r, g, b] = [pixels[index], pixels[index + 1], pixels[index + 2]]
+      const key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5)
+      const bucket = buckets.get(key) ?? { count: 0, r: 0, g: 0, b: 0 }
+      bucket.count += 1
+      bucket.r += r
+      bucket.g += g
+      bucket.b += b
+      buckets.set(key, bucket)
+    }
+    const colours = [...buckets.values()]
+      .sort((left, right) => right.count - left.count)
+      .map((bucket) => [bucket.r / bucket.count, bucket.g / bucket.count, bucket.b / bucket.count] as const)
+    const primary = colours[0]
+    if (!primary) return null
+    const distance = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+    const secondary = colours.find((colour) => distance(colour, primary) > 80)
+      ?? primary.map((channel) => (luminance(primary) > 0.4 ? channel * 0.55 : channel + (255 - channel) * 0.45))
+    return {
+      primary: toHex(primary),
+      secondary: toHex(secondary),
+      text: luminance(primary) > 0.45 ? '#111111' : '#ffffff',
+    }
+  } catch {
+    return null
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+// WCAG relative luminance, 0 (black) to 1 (white).
+function luminance(colour: readonly number[]): number {
+  const [r, g, b] = colour.map((channel) => {
+    const value = channel / 255
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+function toHex(colour: readonly number[]): string {
+  return `#${colour.map((channel) => Math.round(Math.min(255, Math.max(0, channel))).toString(16).padStart(2, '0')).join('')}`
+}
+
 async function fileToBase64(file: File): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer())
   const chunks: string[] = []
@@ -1734,7 +1857,7 @@ function configUsesMedia(config: AdminConfig, path: string): boolean {
   ) || config.games.focus.rounds.some(
     (round: AdminConfig) => round.image === path,
   ) || config.games.fm.rounds.some(
-    (round: AdminConfig) => round.audioUrl === path || round.revealAudioUrl === path,
+    (round: AdminConfig) => round.audioUrl === path || round.revealAudioUrl === path || round.coverUrl === path,
   )
 }
 

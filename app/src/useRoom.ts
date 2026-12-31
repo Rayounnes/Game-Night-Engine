@@ -334,6 +334,8 @@ export const emptyState: RoomState = {
     revealedTitle: null,
     revealedArtist: null,
     revealAudioUrl: null,
+    cover: null,
+    palette: null,
     results: [],
   },
   finale: {
