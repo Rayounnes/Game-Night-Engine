@@ -1480,20 +1480,9 @@ try {
   )
   passed('The Switch pairing, secrecy, choice, and scoring')
 
-  const fmAnswers = [
-    'Flashback',
-    'Spider',
-    'Santa',
-    'Gata Only',
-    'Booba',
-    'Drake',
-    '50 Cent',
-    'Paris',
-    'Abdel',
-    'Adem',
-  ]
+  const fmRoundCount = 10
   host.emit('host:fm-start')
-  for (let roundIndex = 0; roundIndex < fmAnswers.length; roundIndex += 1) {
+  for (let roundIndex = 0; roundIndex < fmRoundCount; roundIndex += 1) {
     await waitFor(
       () => state.viceFm.status === 'round' && state.viceFm.roundIndex === roundIndex,
       `fm round ${roundIndex + 1}`,
@@ -1502,11 +1491,32 @@ try {
     if ('acceptedAnswers' in state.viceFm.round || 'title' in state.viceFm.round) {
       throw new Error('Vice FM answer leaked')
     }
-    await Promise.all(
-      players.map((socket) => acknowledge(socket, 'player:fm-answer', fmAnswers[roundIndex])),
-    )
+    if (!state.viceFm.expectedAnswer || screenState.viceFm.expectedAnswer !== null) {
+      throw new Error('Vice FM expected answer is not host only')
+    }
+    if (roundIndex === 0) {
+      // A wrong buzz stops the song, locks the player, then the song goes on from the same spot.
+      await sleep(300)
+      if (!(await acknowledgeOnly(players[0], 'player:fm-buzz')).ok) throw new Error('Vice FM buzz refused')
+      await waitFor(() => state.viceFm.status === 'buzzed' && !state.viceFm.playback.playing, 'fm buzz pauses the song')
+      const stoppedAt = state.viceFm.playback.positionMs
+      if (stoppedAt < 200) throw new Error(`Vice FM paused at ${stoppedAt} ms`)
+      host.emit('host:fm-wrong')
+      await waitFor(() => state.viceFm.status === 'round' && state.viceFm.playback.playing, 'fm wrong resumes the song')
+      if (state.viceFm.playback.positionMs !== stoppedAt || !state.viceFm.lockedPlayerIds.includes(playerIds[0])) {
+        throw new Error('Vice FM wrong ruling did not resume in place with the player locked')
+      }
+      if ((await acknowledgeOnly(players[0], 'player:fm-buzz')).ok) throw new Error('A locked player buzzed again')
+    }
+    const buzzer = roundIndex === 0 ? 1 : 0
+    if (!(await acknowledgeOnly(players[buzzer], 'player:fm-buzz')).ok) throw new Error('Vice FM buzz refused')
+    await waitFor(() => state.viceFm.status === 'buzzed', `fm buzz ${roundIndex + 1}`)
+    host.emit('host:fm-correct')
     await waitFor(() => state.viceFm.status === 'reveal', `fm reveal ${roundIndex + 1}`)
-    if (roundIndex === 9 && !state.viceFm.results.every((result) => result.points >= 200)) {
+    if (state.viceFm.correctPlayerId !== playerIds[buzzer] || state.viceFm.pointsAwarded <= 0) {
+      throw new Error('Vice FM right ruling did not pay the player')
+    }
+    if (roundIndex === 9 && state.viceFm.pointsAwarded < 200) {
       throw new Error('Vice FM double-points finale failed')
     }
     if (roundIndex === 4) {
@@ -2368,7 +2378,7 @@ try {
     wanted: (index) => acknowledge(players[index], 'player:wanted-answer', moleCheckConfig.games.wanted.rounds.find((round) => round.publicId === state.mostWanted.round.id).answer),
     price: (index) => acknowledge(players[index], 'player:price-guess', '1'),
     bar: (index) => acknowledge(players[index], 'player:bar-vote', 'bar'),
-    fm: (index) => acknowledge(players[index], 'player:fm-answer', 'x'),
+    fm: (index) => acknowledgeOnly(players[index], 'player:fm-buzz'),
     safe: (index) => acknowledge(players[index], 'player:safe-code', state.safeCracker.hostCodes[teamOfIndex(index)]),
   }
   // [game, status, clock, seconds lost, wait before the late answers]. The safe cannot be shorter than 10 s.
@@ -2716,15 +2726,17 @@ try {
   host.emit('host:step-continue')
   await waitFor(() => state.step === null, 'accusation 2 continued')
 
-  // Vice FM: the caught mole answers twice (mission done), the wrongly accused once (one short).
+  // Vice FM: the caught mole is right twice (mission done), the wrongly accused once (one short).
   host.emit('host:fm-start')
   await waitFor(() => state.viceFm.status === 'round', 'part 2 fm', 12_000)
   const showFmRound = () => partTwoConfig.games.fm.rounds.find((round) => round.publicId === state.viceFm.round.id)
   for (let round = 0; round < 3; round += 1) {
     await waitFor(() => state.viceFm.status === 'round' && state.viceFm.roundIndex === round, `part 2 fm round ${round + 1}`)
-    if (round < 2) await acknowledge(players[showPinkIndex], 'player:fm-answer', showFmRound().title)
-    if (round === 0) await acknowledge(players[wronglyAccused], 'player:fm-answer', showFmRound().title)
-    host.emit('host:fm-reveal')
+    if (!showFmRound()) throw new Error('part 2 fm round missing')
+    const buzzer = round < 2 ? showPinkIndex : wronglyAccused
+    if (!(await acknowledgeOnly(players[buzzer], 'player:fm-buzz')).ok) throw new Error('part 2 fm buzz refused')
+    await waitFor(() => state.viceFm.status === 'buzzed', `part 2 fm buzz ${round + 1}`)
+    host.emit('host:fm-correct')
     await waitFor(() => state.viceFm.status === 'reveal', `part 2 fm reveal ${round + 1}`)
     if (round < 2) host.emit('host:fm-next')
   }
