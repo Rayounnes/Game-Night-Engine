@@ -67,6 +67,8 @@ export function PlayerPage() {
   const [joining, setJoining] = useState(false)
   const [answerPendingKey, setAnswerPendingKey] = useState('')
   const [answerError, setAnswerError] = useState<{ key: string; message: string } | null>(null)
+  // `${buzzKey}|${answeringPlayerId}` of a buzz sent while someone else was answering.
+  const [queuedBuzz, setQueuedBuzz] = useState('')
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({})
   const [priceGuesses, setPriceGuesses] = useState<Record<string, string>>({})
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>(
@@ -169,6 +171,18 @@ export function PlayerPage() {
   const currentAnswerKey =
     currentBuzzerKey || currentSwitchChoiceKey || currentFmAnswerKey || currentFocusBuzzKey || currentWantedAnswerKey || currentBarVoteKey || currentPriceGuessKey || currentStreetBuzzKey || quizAnswerKey
   const currentAnswerError = answerError?.key === currentAnswerKey ? answerError.message : ''
+  const activeBuzzedId = currentAnswerKey && currentAnswerKey === currentBuzzerKey
+    ? state.buzzer.buzzedPlayerId
+    : currentAnswerKey && currentAnswerKey === currentFocusBuzzKey
+      ? state.focus.buzzedPlayerId
+      : currentAnswerKey && currentAnswerKey === currentStreetBuzzKey
+        ? state.streetScramble.buzzedPlayerId
+        : null
+  const buzzQueued = Boolean(activeBuzzedId) && queuedBuzz === `${currentAnswerKey}|${activeBuzzedId}`
+
+  function noteQueuedBuzz(key: string, answeringId: string | null) {
+    if (answeringId && answeringId !== playerId) setQueuedBuzz(`${key}|${answeringId}`)
+  }
 
   useEffect(() => {
     if (!connected || resuming.current || !player || sessionSocketId === socket.id) return
@@ -332,6 +346,7 @@ export function PlayerPage() {
     if (answerPendingKey === key) return
     setAnswerError(null)
     setAnswerPendingKey(key)
+    const answeringId = state.streetScramble.buzzedPlayerId
     socket.timeout(3_000).emit(
       'player:street-buzz',
       (timeoutError: Error | null, result?: FocusBuzzResult) => {
@@ -341,6 +356,7 @@ export function PlayerPage() {
           return
         }
         if (!result.ok) setAnswerError({ key, message: result.error })
+        else noteQueuedBuzz(key, answeringId)
       },
     )
   }
@@ -399,6 +415,7 @@ export function PlayerPage() {
     if (!key || answerPendingKey === key) return
     setAnswerError(null)
     setAnswerPendingKey(key)
+    const answeringId = state.buzzer.buzzedPlayerId
     socket.timeout(3_000).emit(
       'player:buzzer-buzz',
       (timeoutError: Error | null, result?: BuzzerBuzzResult) => {
@@ -408,6 +425,7 @@ export function PlayerPage() {
           return
         }
         if (!result.ok) setAnswerError({ key, message: result.error })
+        else noteQueuedBuzz(key, answeringId)
       },
     )
   }
@@ -417,6 +435,7 @@ export function PlayerPage() {
     if (answerPendingKey === key) return
     setAnswerError(null)
     setAnswerPendingKey(key)
+    const answeringId = state.focus.buzzedPlayerId
     socket.timeout(3_000).emit(
       'player:focus-buzz',
       (timeoutError: Error | null, result?: FocusBuzzResult) => {
@@ -426,6 +445,7 @@ export function PlayerPage() {
           return
         }
         if (!result.ok) setAnswerError({ key, message: result.error })
+        else noteQueuedBuzz(key, answeringId)
       },
     )
   }
@@ -559,6 +579,7 @@ export function PlayerPage() {
       <PlayerExperience
         answerPending={answerPendingKey === currentAnswerKey}
         barVotes={barVotes}
+        buzzQueued={buzzQueued}
         connected={connected}
         error={currentAnswerError}
         fmAnswers={fmAnswers}
@@ -698,6 +719,7 @@ export function PlayerPage() {
 function PlayerExperience({
   answerPending,
   barVotes,
+  buzzQueued,
   connected,
   error,
   fmAnswers,
@@ -743,6 +765,7 @@ function PlayerExperience({
   onBallot: (target: string) => Promise<BallotResult>
   answerPending: boolean
   barVotes: Record<string, BarChoice>
+  buzzQueued: boolean
   connected: boolean
   error: string
   fmAnswers: Record<string, string>
@@ -829,6 +852,7 @@ function PlayerExperience({
     return (
       <BuzzerPhone
         answerPending={answerPending}
+        buzzQueued={buzzQueued}
         connected={connected}
         error={error}
         onBuzz={onBuzzerBuzz}
@@ -952,6 +976,7 @@ function PlayerExperience({
     return (
       <FocusRoundPhone
         answerPending={answerPending}
+        buzzQueued={buzzQueued}
         connected={connected}
         error={error}
         onBuzz={() => onFocusBuzz(focus.round!.id)}
@@ -1075,6 +1100,7 @@ function PlayerExperience({
     return (
       <StreetScramblePhone
         answerPending={answerPending}
+        buzzQueued={buzzQueued}
         connected={connected}
         error={error}
         key={street.round.id}
@@ -1970,6 +1996,7 @@ function FinaleWinnerPhone({
 
 function BuzzerPhone({
   answerPending,
+  buzzQueued,
   connected,
   error,
   onBuzz,
@@ -1977,6 +2004,7 @@ function BuzzerPhone({
   state,
 }: {
   answerPending: boolean
+  buzzQueued: boolean
   connected: boolean
   error: string
   onBuzz: () => void
@@ -2005,11 +2033,19 @@ function BuzzerPhone({
             </button>
             <p className="waiting-message">{locked ? 'Regarde les autres jouer.' : 'Appuie avant les autres.'}</p>
           </>
+        ) : buzzer.status === 'buzzed' && !isBuzzedPlayer && !locked && !buzzQueued ? (
+          <>
+            <button className="buzzer-main-button" disabled={answerPending} onClick={onBuzz} type="button">
+              <BellRing aria-hidden="true" />
+              <strong>{answerPending ? 'BUZZ…' : 'BUZZER'}</strong>
+            </button>
+            <p className="waiting-message">{buzzedPlayer?.nickname ?? 'Un joueur'} répond. Buzze quand même.</p>
+          </>
         ) : buzzer.status === 'buzzed' ? (
           <>
             <BellRing className="buzzer-status-icon" aria-hidden="true" />
-            <h1>{isBuzzedPlayer ? 'À toi !' : `${buzzedPlayer?.nickname ?? 'Un joueur'} a buzzé`}</h1>
-            <p className="waiting-message">{isBuzzedPlayer ? 'Donne ta réponse à voix haute.' : 'Le buzzer est verrouillé.'}</p>
+            <h1>{isBuzzedPlayer ? 'À toi !' : buzzQueued ? 'Buzz enregistré.' : `${buzzedPlayer?.nickname ?? 'Un joueur'} a buzzé`}</h1>
+            <p className="waiting-message">{isBuzzedPlayer ? 'Donne ta réponse à voix haute.' : buzzQueued ? 'L’hôte décide.' : 'Le buzzer est verrouillé.'}</p>
           </>
         ) : (
           <>
@@ -2059,6 +2095,7 @@ function FocusTransitionPhone({
 
 function FocusRoundPhone({
   answerPending,
+  buzzQueued,
   connected,
   error,
   onBuzz,
@@ -2066,6 +2103,7 @@ function FocusRoundPhone({
   state,
 }: {
   answerPending: boolean
+  buzzQueued: boolean
   connected: boolean
   error: string
   onBuzz: () => void
@@ -2103,11 +2141,19 @@ function FocusRoundPhone({
             </button>
             <p className="waiting-message">{locked ? 'Regarde les autres jouer.' : 'Une seule tentative pour cette image.'}</p>
           </>
+        ) : focus.status === 'buzzed' && !isBuzzedPlayer && !locked && !buzzQueued ? (
+          <>
+            <button className="focus-buzz-button" disabled={answerPending} onClick={onBuzz} type="button">
+              <BellRing aria-hidden="true" />
+              <strong>{answerPending ? 'BUZZ…' : 'BUZZER'}</strong>
+            </button>
+            <p className="waiting-message">Un autre joueur répond. Buzze quand même.</p>
+          </>
         ) : focus.status === 'buzzed' ? (
           <>
             <BellRing size={62} aria-hidden="true" />
-            <h1>{isBuzzedPlayer ? 'À toi !' : 'Buzzer fermé'}</h1>
-            <p className="waiting-message">{isBuzzedPlayer ? 'Donne ta réponse à voix haute.' : 'Un autre joueur répond.'}</p>
+            <h1>{isBuzzedPlayer ? 'À toi !' : buzzQueued ? 'Buzz enregistré.' : 'Buzzer fermé'}</h1>
+            <p className="waiting-message">{isBuzzedPlayer ? 'Donne ta réponse à voix haute.' : buzzQueued ? 'L’hôte décide.' : 'Un autre joueur répond.'}</p>
           </>
         ) : (
           <>
@@ -2809,6 +2855,7 @@ function StreetTransitionPhone({
 
 function StreetScramblePhone({
   answerPending,
+  buzzQueued,
   connected,
   error,
   onBuzz,
@@ -2816,6 +2863,7 @@ function StreetScramblePhone({
   state,
 }: {
   answerPending: boolean
+  buzzQueued: boolean
   connected: boolean
   error: string
   onBuzz: () => void
@@ -2837,7 +2885,7 @@ function StreetScramblePhone({
 
   // Locked out, or someone else is answering: nothing to do on the phone.
   if (street.status === 'round' && locked) return <LookAtTv />
-  if (street.status === 'buzzed' && !isBuzzedPlayer) return <LookAtTv />
+  if (street.status === 'buzzed' && !isBuzzedPlayer && locked) return <LookAtTv />
 
   return (
     <main className="phone-page phone-waiting focus-phone-page">
@@ -2851,11 +2899,16 @@ function StreetScramblePhone({
             <BellRing aria-hidden="true" />
             <strong>{answerPending ? 'BUZZ…' : 'BUZZER'}</strong>
           </button>
+        ) : street.status === 'buzzed' && !isBuzzedPlayer && !buzzQueued ? (
+          <button className="focus-buzz-button" disabled={answerPending} onClick={onBuzz} type="button">
+            <BellRing aria-hidden="true" />
+            <strong>{answerPending ? 'BUZZ…' : 'BUZZER'}</strong>
+          </button>
         ) : street.status === 'buzzed' ? (
           <>
             <BellRing size={62} aria-hidden="true" />
-            <h1>À toi !</h1>
-            <p className="waiting-message">Donne ta réponse à voix haute.</p>
+            <h1>{isBuzzedPlayer ? 'À toi !' : 'Buzz enregistré.'}</h1>
+            <p className="waiting-message">{isBuzzedPlayer ? 'Donne ta réponse à voix haute.' : 'L’hôte décide.'}</p>
           </>
         ) : (
           <>
