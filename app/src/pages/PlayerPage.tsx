@@ -514,8 +514,6 @@ export function PlayerPage() {
     setPriceDrafts((drafts) => storeDraft(drafts, key, draft, PRICE_DRAFTS_KEY))
   }
 
-  }
-
   if (player && resumeToken && (!connected || sessionSocketId !== socket.id)) {
     return <ConnectingPhone connected={connected} title={state.settings.event.title} />
   }
