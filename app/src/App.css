@@ -6201,6 +6201,7 @@ body {
 .buzzorder-row.is-locked { opacity: 0.45; }
 .buzzorder-row span:last-child { font-variant-numeric: tabular-nums; }
 
+
 /* Vice FM host music player */
 .fm-player {
   display: grid;
@@ -6347,3 +6348,11 @@ body {
 .wanted-buzz-overlay strong { max-width: 100%; white-space: nowrap; font-size: min(7rem, calc(min(80vw, 1500px) / var(--name-chars, 8))); }
 .wanted-buzz-bar { width: min(100%, 900px); height: 10px; margin: 0 auto 8px; border-radius: 6px; background: rgba(255,255,255,.14); overflow: hidden; }
 .wanted-buzz-bar i { display: block; height: 100%; background: var(--gold); }
+
+/* Buzz order (host console only) */
+.buzzorder-panel { display: grid; gap: 8px; margin-top: 10px; }
+.buzzorder-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.buzzorder-row { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: baseline; padding: 4px 8px; border-radius: 6px; }
+.buzzorder-row.is-answering { background: rgba(255, 255, 255, 0.08); }
+.buzzorder-row.is-locked { opacity: 0.45; }
+.buzzorder-row span:last-child { font-variant-numeric: tabular-nums; }
