@@ -6586,3 +6586,4 @@ body {
   .host-tv-layout .host-grid { order: 0; }
   .host-tv-people > .host-panel { order: 1; }
 }
+.admin-media-slot, .admin-media-clip { min-width: 0; } .admin-media-clip { overflow: hidden; }
