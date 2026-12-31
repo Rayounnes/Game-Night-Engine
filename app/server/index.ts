@@ -70,7 +70,6 @@ import {
   type SwitchChoiceResult,
   type StreetScrambleRound,
   type TestSegmentId,
-  type ViceFmAnswerResult,
   type PublicViceFmRound,
   type VicePriceGuessResult,
 } from '../src/types.ts'
@@ -271,17 +270,13 @@ type StoredMostWantedAnswer = {
   responseMs: number
 }
 
-type StoredViceFmAnswer = {
-  answer: string
-  responseMs: number
-}
-
 const currentAnswers = new Map<string, StoredAnswer>()
 const currentEmojiAnswers = new Map<string, StoredEmojiAnswer>()
 const currentVicePriceGuesses = new Map<string, StoredVicePriceGuess>()
 const currentBarVotes = new Map<string, StoredBarVote>()
 const currentMostWantedAnswers = new Map<string, StoredMostWantedAnswer>()
-const currentViceFmAnswers = new Map<string, StoredViceFmAnswer>()
+// Vice FM buzzers: time left on the song's clock while a buzz is judged.
+let fmRemainingMs = 0
 let switchPairs: Array<{ insiderId: string; deciderId: string }> = []
 // Safe Cracker secrets stay on the server until the reveal.
 const safeDeals = new Map<string, string[]>()
@@ -649,7 +644,6 @@ hostIo.on('connection', (socket) => {
     currentVicePriceGuesses.delete(playerId)
     currentBarVotes.delete(playerId)
     currentMostWantedAnswers.delete(playerId)
-    currentViceFmAnswers.delete(playerId)
     safeDeals.delete(playerId)
     moleRegistry.delete(playerId)
     state.moles = { ...state.moles, inPlay: state.moles.inPlay && moleRegistry.size > 0 }
@@ -750,6 +744,8 @@ hostIo.on('connection', (socket) => {
   socket.on('host:switch-finish', finishTheSwitch)
   socket.on('host:fm-start', startViceFm)
   socket.on('host:fm-reveal', revealViceFm)
+  socket.on('host:fm-correct', resolveFmCorrect)
+  socket.on('host:fm-wrong', resolveFmWrong)
   socket.on('host:fm-next', nextViceFmRound)
   socket.on('host:fm-scoreboard', showViceFmScoreboard)
   socket.on('host:fm-finish', finishViceFm)
@@ -842,7 +838,7 @@ function registerPlayerSocket(io: Server) {
           currentSwitchBag: getCurrentSwitchBag(joinedPlayerId),
           currentSafeClues: getCurrentSafeClues(joinedPlayerId),
           currentBuyInBet: getCurrentBuyInBet(joinedPlayerId),
-          currentViceFmAnswer: getCurrentViceFmAnswer(joinedPlayerId),
+          currentViceFmAnswer: null,
           currentDossier: dossierFor(joinedPlayerId),
           currentBallot: ballotStateFor(joinedPlayerId),
           currentCrowdBet: crowdBetCardFor(joinedPlayerId),
@@ -949,10 +945,10 @@ function registerPlayerSocket(io: Server) {
     )
 
     socket.on(
-      'player:fm-answer',
-      (answer: unknown, acknowledge: (result: ViceFmAnswerResult) => void) => {
+      'player:fm-buzz',
+      (acknowledge: (result: FocusBuzzResult) => void) => {
         if (typeof acknowledge !== 'function') return
-        acknowledge(recordViceFmAnswer(joinedPlayerId, answer))
+        acknowledge(recordFmBuzz(joinedPlayerId))
       },
     )
 
@@ -1129,7 +1125,9 @@ function passBuzzToOpposing() {
       ? state.streetScramble
       : state.focus.status === 'buzzed'
         ? state.focus
-        : null
+        : state.viceFm.status === 'buzzed'
+          ? state.viceFm
+          : null
   const currentId = holder?.buzzedPlayerId
   if (!holder || !currentId) return
   const current = state.players.find((player) => player.id === currentId)
@@ -1387,7 +1385,6 @@ function resetShowState(target: TestSegmentId) {
   currentVicePriceGuesses.clear()
   currentBarVotes.clear()
   currentMostWantedAnswers.clear()
-  currentViceFmAnswers.clear()
   playerQuizStats.clear()
 
   const testingGame = segment !== 'quiz' || toFinale
@@ -4251,6 +4248,11 @@ function createEmptyViceFmState(completed = false): RoomState['viceFm'] {
     revealAudioUrl: null,
     results: [],
     playback: { playing: false, positionMs: 0, setAt: Date.now(), volume: fmVolume },
+    buzzedPlayerId: null,
+    lockedPlayerIds: [],
+    correctPlayerId: null,
+    pointsAwarded: 0,
+    expectedAnswer: null,
   }
 }
 
@@ -4261,7 +4263,7 @@ function currentFmPositionMs(playback: RoomState['viceFm']['playback'], now = Da
 // Moves the TV's song. Other games (Vice FM buzzers) call this to pause or resume the music.
 function setFmPlayback({ playing, positionMs }: { playing?: boolean; positionMs?: number }) {
   const fm = state.viceFm
-  if (fm.status !== 'round' && fm.status !== 'reveal') return
+  if (fm.status !== 'round' && fm.status !== 'buzzed' && fm.status !== 'reveal') return
   const now = Date.now()
   const nextPosition = typeof positionMs === 'number' && Number.isFinite(positionMs)
     ? Math.max(0, Math.min(positionMs, 60 * 60 * 1000))
@@ -4277,7 +4279,7 @@ function setFmPlayback({ playing, positionMs }: { playing?: boolean; positionMs?
 
 function setFmVolume(raw: unknown) {
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return
-  if (state.viceFm.status !== 'round' && state.viceFm.status !== 'reveal') return
+  if (state.viceFm.status !== 'round' && state.viceFm.status !== 'buzzed' && state.viceFm.status !== 'reveal') return
   fmVolume = Math.max(0, Math.min(1, raw))
   state.viceFm.playback = { ...state.viceFm.playback, volume: fmVolume }
   updateState()
@@ -4374,7 +4376,6 @@ function startViceFm() {
   ) return
 
   clearViceFmTimer()
-  currentViceFmAnswers.clear()
   state.showView = 'game'
   state.viceFm = {
     ...createEmptyViceFmState(),
@@ -4396,7 +4397,6 @@ function openViceFmRound(index: number) {
   if (!round) return
 
   clearViceFmTimer()
-  currentViceFmAnswers.clear()
   applyBlackout('fm', index, viceFmDurationMs)
   state.viceFm = {
     ...state.viceFm,
@@ -4411,94 +4411,118 @@ function openViceFmRound(index: number) {
     revealAudioUrl: null,
     results: [],
     playback: { ...state.viceFm.playback, playing: true, positionMs: 0, setAt: Date.now() },
+    buzzedPlayerId: null,
+    lockedPlayerIds: [],
+    correctPlayerId: null,
+    pointsAwarded: 0,
+    expectedAnswer: `${round.title} · ${round.artist}`,
   }
+  fmRemainingMs = viceFmDurationMs
+  state.buzzOrder = []
   updateState()
   viceFmTimer = setTimeout(revealViceFm, viceFmDurationMs)
 }
 
-function recordViceFmAnswer(
-  playerId: string | undefined,
-  rawAnswer: unknown,
-): ViceFmAnswerResult {
+// A buzz stops the song and the clock until the host judges the answer.
+function recordFmBuzz(playerId: string | undefined): FocusBuzzResult {
   const player = playerId
     ? state.players.find((candidate) => candidate.id === playerId)
     : undefined
-  if (!player || !player.team) return { ok: false, error: 'Joueur inconnu.' }
-  if (typeof rawAnswer !== 'string') return { ok: false, error: 'Réponse invalide.' }
-
-  const answer = rawAnswer.trim()
-  if (answer.length < 1 || answer.length > 80) {
-    return { ok: false, error: 'Entre une réponse de 1 à 80 caractères.' }
+  if (!player?.team) return { ok: false, error: 'Joueur inconnu.' }
+  const fm = state.viceFm
+  if (fm.lockedPlayerIds.includes(player.id)) {
+    return { ok: false, error: 'Tu as déjà tenté cette chanson.' }
   }
-  if (!normalizeAnswer(answer)) {
-    return { ok: false, error: 'Entre au moins une lettre ou un chiffre.' }
+  if (fm.status === 'buzzed' && fm.buzzedPlayerId !== player.id) {
+    noteBuzz(player.id, player.team)
+    updateState()
+    return { ok: true }
   }
-
-  const existingAnswer = currentViceFmAnswers.get(player.id)
-  if (state.viceFm.round && existingAnswer) {
-    return { ok: true, answer: existingAnswer.answer }
+  if (fm.status !== 'round' || !fm.startedAt) {
+    return { ok: false, error: 'Le buzzer est fermé.' }
   }
-  if (
-    state.viceFm.status !== 'round' ||
-    !state.viceFm.round ||
-    !state.viceFm.startedAt
-  ) {
-    return { ok: false, error: 'Aucune chanson active.' }
-  }
-
-  const responseMs = Date.now() - state.viceFm.startedAt
-  if (responseMs > state.viceFm.durationMs - blackoutCutMs(player.team, 'fm', state.viceFm.roundIndex)) {
+  const remainingMs = Math.max(0, fm.durationMs - (Date.now() - fm.startedAt))
+  const elapsedMs = viceFmDurationMs - remainingMs
+  if (remainingMs <= 0) {
+    revealViceFm()
     return { ok: false, error: 'Le temps est écoulé.' }
   }
-
-  currentViceFmAnswers.set(player.id, {
-    answer,
-    responseMs: Math.max(0, responseMs),
-  })
-  state.viceFm.answerCount = currentViceFmAnswers.size
-  updateState()
-  maybeRevealViceFmWhenEveryoneAnswered()
-  return { ok: true, answer }
+  if (elapsedMs > viceFmDurationMs - blackoutCutMs(player.team, 'fm', fm.roundIndex)) {
+    return { ok: false, error: 'Le temps est écoulé.' }
+  }
+  noteBuzz(player.id, player.team)
+  recordBuzzTime(player.id, elapsedMs)
+  clearViceFmTimer()
+  fmRemainingMs = remainingMs
+  fm.status = 'buzzed'
+  fm.startedAt = null
+  fm.buzzedPlayerId = player.id
+  setFmPlayback({ playing: false })
+  return { ok: true }
 }
 
+function resolveFmCorrect() {
+  const fm = state.viceFm
+  if (fm.status !== 'buzzed' || !fm.buzzedPlayerId) return
+  const round = viceFmRounds[fm.roundIndex]
+  const player = state.players.find((candidate) => candidate.id === fm.buzzedPlayerId)
+  if (!round || !player?.team) return
+  const remainingRatio = viceFmDurationMs ? fmRemainingMs / viceFmDurationMs : 0
+  const points = (
+    showConfig.games.fm.scoring.base +
+    Math.round(showConfig.games.fm.scoring.speedBonus * remainingRatio)
+  ) * round.multiplier
+  creditPlayer(player, points)
+  feedMoleJobs('getaway-answer', player.id)
+  feedSideJob('fm-right', player.id)
+  fm.status = 'round'
+  revealViceFm()
+  fm.correctPlayerId = player.id
+  fm.pointsAwarded = points
+  fm.answerCount = 1
+  fm.results = state.players.map((candidate) => ({
+    playerId: candidate.id,
+    points: candidate.id === player.id ? points : 0,
+  }))
+  updateState()
+}
+
+function resolveFmWrong() {
+  const fm = state.viceFm
+  if (fm.status !== 'buzzed' || !fm.buzzedPlayerId) return
+  const wrongPlayerId = fm.buzzedPlayerId
+  if (!fm.lockedPlayerIds.includes(wrongPlayerId)) {
+    fm.lockedPlayerIds = [...fm.lockedPlayerIds, wrongPlayerId]
+  }
+  recordWrongBuzz(wrongPlayerId)
+  fm.buzzedPlayerId = null
+  if (state.players.every((player) => !player.team || fm.lockedPlayerIds.includes(player.id))) {
+    fm.status = 'round'
+    revealViceFm()
+    return
+  }
+  fm.status = 'round'
+  fm.startedAt = Date.now() - (viceFmDurationMs - fmRemainingMs)
+  fm.durationMs = viceFmDurationMs
+  viceFmTimer = setTimeout(revealViceFm, fmRemainingMs)
+  setFmPlayback({ playing: true })
+}
+
+// Host skip or time out: show the song with nobody paid.
 function revealViceFm() {
-  if (state.viceFm.status !== 'round') return
+  if (state.viceFm.status !== 'round' && state.viceFm.status !== 'buzzed') return
   const round = viceFmRounds[state.viceFm.roundIndex]
   if (!round) return
 
   clearViceFmTimer()
-  const acceptedAnswers = acceptedAnswerSet(
-    round.acceptedAnswers,
-    round.title,
-    round.artist,
-  )
-  const results = state.players.map((player) => {
-    const submitted = currentViceFmAnswers.get(player.id)
-    if (!submitted || !acceptedAnswers.has(normalizeAnswer(submitted.answer))) {
-      return { playerId: player.id, points: 0 }
-    }
-
-    const remainingRatio = Math.max(
-      0,
-      1 - submitted.responseMs / state.viceFm.durationMs,
-    )
-    const points = (
-      showConfig.games.fm.scoring.base +
-      Math.round(showConfig.games.fm.scoring.speedBonus * remainingRatio)
-    ) * round.multiplier
-    creditPlayer(player, points)
-    feedMoleJobs('getaway-answer', player.id)
-    feedSideJob('fm-right', player.id)
-    return { playerId: player.id, points }
-  })
-
   state.viceFm.status = 'reveal'
   state.viceFm.startedAt = null
-  state.viceFm.answerCount = currentViceFmAnswers.size
+  state.viceFm.buzzedPlayerId = null
+  state.viceFm.answerCount = 0
   state.viceFm.revealedTitle = round.title
   state.viceFm.revealedArtist = round.artist
   state.viceFm.revealAudioUrl = round.revealAudioUrl
-  state.viceFm.results = results
+  state.viceFm.results = state.players.map((player) => ({ playerId: player.id, points: 0 }))
   state.viceFm.playback = { ...state.viceFm.playback, playing: true, positionMs: 0, setAt: Date.now() }
   updateState()
 }
@@ -4535,23 +4559,6 @@ function finishViceFm() {
   state.viceFm = createEmptyViceFmState(true)
   state.showView = 'teams'
   updateState()
-}
-
-function maybeRevealViceFmWhenEveryoneAnswered() {
-  if (state.viceFm.status !== 'round') return
-  if (everyConnectedPlayer((player) => currentViceFmAnswers.has(player.id))) {
-    revealViceFm()
-  }
-}
-
-function getCurrentViceFmAnswer(playerId: string) {
-  if (!state.viceFm.round) return null
-  const answer = currentViceFmAnswers.get(playerId)
-  if (!answer) return null
-  return {
-    roundId: state.viceFm.round.id,
-    answer: answer.answer,
-  }
 }
 
 function toPublicViceFmRound(round: ViceFmRoundDefinition): PublicViceFmRound {
@@ -6025,6 +6032,11 @@ function hostState(includeHostSecrets: boolean): RoomState {
     },
     // The TV and phones never see the buzz order.
     buzzOrder: includeHostSecrets ? state.buzzOrder.map((entry) => ({ ...entry })) : [],
+    viceFm: {
+      ...state.viceFm,
+      expectedAnswer: includeHostSecrets ? state.viceFm.expectedAnswer : null,
+      lockedPlayerIds: [...state.viceFm.lockedPlayerIds],
+    },
     focus: {
       ...state.focus,
       expectedAnswer: includeHostSecrets ? state.focus.expectedAnswer : null,
@@ -6131,6 +6143,8 @@ function publicState(): RoomState {
       ...state.viceFm,
       round: state.viceFm.round ? { ...state.viceFm.round } : null,
       results: state.viceFm.results.map((result) => ({ ...result })),
+      lockedPlayerIds: [...state.viceFm.lockedPlayerIds],
+      expectedAnswer: null,
     },
   }
 }

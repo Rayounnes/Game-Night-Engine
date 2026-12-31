@@ -337,6 +337,11 @@ export const emptyState: RoomState = {
     revealAudioUrl: null,
     results: [],
     playback: { playing: false, positionMs: 0, setAt: 0, volume: 1 },
+    buzzedPlayerId: null,
+    lockedPlayerIds: [],
+    correctPlayerId: null,
+    pointsAwarded: 0,
+    expectedAnswer: null,
   },
   finale: {
     status: 'idle',

@@ -134,6 +134,8 @@ export function HostPage() {
     state.serverNow,
   )
   const fmSeconds = Math.ceil(fmRemainingMs / 1000)
+  const fmBuzzedPlayer = state.players.find((player) => player.id === viceFm.buzzedPlayerId)
+  const fmCorrectPlayer = state.players.find((player) => player.id === viceFm.correctPlayerId)
   const finalQuestion = quiz.questionIndex === quiz.totalQuestions - 1
   const finalEmojiClue = emojiGang.clueIndex === emojiGang.totalClues - 1
   const finalStreetRound = streetScramble.roundIndex === streetScramble.totalRounds - 1
@@ -1285,7 +1287,7 @@ export function HostPage() {
             viceFm.status === 'idle' &&
             !viceFm.completed && (
             <>
-              <p className="host-note">{viceFm.totalRounds} piste{viceFm.totalRounds === 1 ? '' : 's'}. Les plus rapides gagnent plus.</p>
+              <p className="host-note">{viceFm.totalRounds} piste{viceFm.totalRounds === 1 ? '' : 's'}. Un buzz coupe la musique.</p>
               <button
                 className="primary-button host-main-action"
                 disabled={!canStart}
@@ -1301,16 +1303,21 @@ export function HostPage() {
             <p className="host-note">La station démarre dans {fmSeconds}s.</p>
           )}
 
-          {(viceFm.status === 'round' || viceFm.status === 'reveal') && viceFm.round && (
+          {(viceFm.status === 'round' || viceFm.status === 'buzzed' || viceFm.status === 'reveal') && viceFm.round && (
             <>
               <div className="host-question-summary">
                 <span>PISTE {viceFm.roundIndex + 1}/{viceFm.totalRounds} · {viceFm.round.modeLabel.toUpperCase()}</span>
                 <strong>
                   {viceFm.status === 'reveal'
                     ? `${viceFm.revealedTitle} · ${viceFm.revealedArtist}`
-                    : viceFm.round.prompt}
+                    : viceFm.status === 'buzzed'
+                      ? `${fmBuzzedPlayer?.nickname ?? 'Joueur'} a buzzé`
+                      : viceFm.round.prompt}
                 </strong>
-                <small>{viceFm.answerCount}/{state.players.length} réponses</small>
+                {viceFm.status === 'reveal'
+                  ? <small>{fmCorrectPlayer ? `${fmCorrectPlayer.nickname} · +${viceFm.pointsAwarded}` : 'Personne n’a trouvé'}</small>
+                  : <small>{viceFm.lockedPlayerIds.length} joueur{viceFm.lockedPlayerIds.length === 1 ? '' : 's'} bloqué{viceFm.lockedPlayerIds.length === 1 ? '' : 's'}</small>}
+                {viceFm.status !== 'reveal' && viceFm.expectedAnswer && <small>Réponse attendue : {viceFm.expectedAnswer}</small>}
               </div>
               {(viceFm.status === 'reveal' ? viceFm.revealAudioUrl : viceFm.round.audioUrl) && (
                 <FmHostPlayer
@@ -1321,7 +1328,16 @@ export function HostPage() {
                   src={(viceFm.status === 'reveal' ? viceFm.revealAudioUrl : viceFm.round.audioUrl) ?? ''}
                 />
               )}
-              {viceFm.status === 'round' ? (
+              {viceFm.status === 'buzzed' && (
+                <div className="heist-host-actions">
+                  <button className="primary-button" onClick={() => socket.emit('host:fm-correct')} type="button">Bonne réponse</button>
+                  <button className="secondary-button" onClick={() => socket.emit('host:fm-wrong')} type="button">Mauvaise réponse</button>
+                </div>
+              )}
+              {viceFm.status === 'buzzed' && (
+                <BuzzOrderPanel answeringId={viceFm.buzzedPlayerId} lockedIds={viceFm.lockedPlayerIds} socket={socket} state={state} />
+              )}
+              {viceFm.status === 'round' || viceFm.status === 'buzzed' ? (
                 <button className="danger-button host-main-action" onClick={() => socket.emit('host:fm-reveal')} type="button">
                   Révéler la chanson
                 </button>
@@ -1749,6 +1765,7 @@ function viceFmLabel(status: string): string {
     case 'idle': return 'Prêt'
     case 'transition': return 'Jingle'
     case 'round': return 'Piste active'
+    case 'buzzed': return 'Buzz'
     case 'reveal': return 'Réponse affichée'
     case 'scoreboard': return 'Scores'
     default: return status
