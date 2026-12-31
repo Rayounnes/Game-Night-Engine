@@ -77,7 +77,7 @@ const ruleCards: Array<{ key: string; fields: RuleField[] }> = [
   { key: 'buyin', fields: [seconds('Temps pour miser', ['durationMs'], 5, 120), money('Pas de la mise', ['step'], 10000), money('Mise maximale', ['maxBet'], 100000)] },
   { key: 'heist', fields: [answerTime, transitionTime, money('Gain par mot', ['pointsPerWord']), count('Manches', ['turns'], 2, 20), count('Mots par manche', ['wordsPerTurn'], 1, 50)] },
   { key: 'safe', fields: [seconds('Temps par coffre', ['durationMs'], 10, 300), transitionTime, seconds('Blocage après un faux code', ['lockoutMs'], 0, 60), money('Premier crew', ['scoring', 'first']), money('Deuxième crew', ['scoring', 'second']), ...miniFields] },
-  { key: 'dye', fields: [seconds('Explosion au plus tôt', ['minDurationMs'], 5, 120), seconds('Explosion au plus tard', ['maxDurationMs'], 5, 180), transitionTime, money('Pénalité du crew', ['penalty']), ...miniFields] },
+  { key: 'dye', fields: [seconds('Durée de la manche', ['roundDurationMs'], 10, 300), transitionTime, money('Pénalité du crew', ['penalty']), ...miniFields] },
   { key: 'alibi', fields: [seconds('Préparation', ['prepDurationMs'], 5, 180), seconds('Temps pour répondre', ['answerDurationMs'], 5, 120), transitionTime, count('Tours', ['turns'], 1, 8), count('Questions par tour', ['questionsPerTurn'], 1, 6), money('Gain par version qui colle', ['matchPoints'])] },
   { key: 'switch', fields: [seconds('Temps de bluff', ['bluffDurationMs'], 5, 120), transitionTime, money('Gain par sac gagné', ['points'])] },
   { key: 'fm', fields: [answerTime, transitionTime, ...baseScoring, ...miniFields] },
@@ -1501,7 +1501,7 @@ export function AdminPage() {
           <div><span>14</span><h2>Thèmes Dye Pack</h2></div>
           <button className="primary-button admin-add-question" onClick={addDyeTheme} type="button"><Plus size={17} /> Ajouter un thème</button>
         </div>
-        <p className="admin-switch-note">Un thème par sac. Le moment de l’explosion est tiré au hasard entre le délai minimal et maximal.</p>
+        <p className="admin-switch-note">Un thème par sac. Le sac explose à la fin de la manche. Aucun écran ne montre le temps.</p>
         <div className="admin-heist-words">
           {config.games.dye.themes.map((item: AdminConfig, themeIndex: number) => (
             <div className="admin-heist-word" key={item.id}>

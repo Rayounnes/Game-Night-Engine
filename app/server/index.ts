@@ -3731,10 +3731,8 @@ function prepareDyeRound(roundIndex: number) {
 function launchDyeBag() {
   if (state.dyePack.status !== 'ready') return
   clearDyeTimer()
-  // The fuse stays in this closure. It is never written to state or sent to a client.
-  const min = showConfig.games.dye.minDurationMs
-  const max = showConfig.games.dye.maxDurationMs
-  const fuseMs = min + randomInt(max - min + 1)
+  // The round time stays in this closure. It is never written to state or sent to a client.
+  const fuseMs = showConfig.games.dye.roundDurationMs
   state.dyePack.status = 'live'
   state.dyePack.startedAt = null
   updateState()
@@ -3745,7 +3743,8 @@ function acceptDyeAnswer() {
   if (state.dyePack.status !== 'live' || !state.dyePack.holderTeam) return
   const passerId = state.dyePack.holderId
   const rival: CrewId = state.dyePack.holderTeam === 'pink' ? 'cyan' : 'pink'
-  // Pass to the rival crew; with nobody there (solo testing), pass within the same crew.
+  // Always pass to the rival crew, so crews strictly alternate; each crew cycles its own players.
+  // shortcut: with nobody connected on the rival crew (solo testing), pass within the same crew.
   const next = nextDyeHolder(rival) ?? nextDyeHolder(state.dyePack.holderTeam)
   if (!next?.team) return
   state.dyePack.holderId = next.id

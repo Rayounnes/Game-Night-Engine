@@ -297,8 +297,11 @@ export type ShowConfig = {
       beat: string
       mini: boolean
       miniRounds: number
+      // shortcut: min/max are the old random fuse, unused since the fixed round time; kept so old shows still validate.
       minDurationMs: number
       maxDurationMs: number
+      // Fixed time per round. Never sent to a screen; the TV only hears the explosion.
+      roundDurationMs: number
       transitionMs: number
       penalty: number
       themes: typeof dyePackThemes
@@ -563,6 +566,7 @@ export const defaultShowConfig: ShowConfig = {
       miniRounds: 2,
       minDurationMs: 20_000,
       maxDurationMs: 45_000,
+      roundDurationMs: 60_000,
       transitionMs: 4_000,
       penalty: 250,
       themes: structuredClone(dyePackThemes),
@@ -1296,6 +1300,7 @@ function validateDyePack(value: unknown, errors: string[]) {
   validateInteger(dye.minDurationMs, 'games.dye.minDurationMs', 5_000, 120_000, errors)
   const minimum = Number.isInteger(dye.minDurationMs) ? Number(dye.minDurationMs) : 5_000
   validateInteger(dye.maxDurationMs, 'games.dye.maxDurationMs', minimum, 180_000, errors)
+  validateInteger(dye.roundDurationMs, 'games.dye.roundDurationMs', 10_000, 300_000, errors)
   validateInteger(dye.transitionMs, 'games.dye.transitionMs', 0, 15_000, errors)
   validateInteger(dye.penalty, 'games.dye.penalty', 0, 10_000, errors)
   if (!Array.isArray(dye.themes) || dye.themes.length < 1) {
@@ -1517,6 +1522,7 @@ function migrateShowConfig(value: unknown): unknown {
     if (!Number.isInteger(game.miniRounds)) game.miniRounds = defaultShowConfig.games[key].miniRounds
   }
   if (!isRecord(migrated.games.dye)) migrated.games.dye = structuredClone(defaultShowConfig.games.dye)
+  if (!Number.isInteger(migrated.games.dye.roundDurationMs)) migrated.games.dye.roundDurationMs = defaultShowConfig.games.dye.roundDurationMs
   if (!isRecord(migrated.games.alibi)) migrated.games.alibi = structuredClone(defaultShowConfig.games.alibi)
   if (!isRecord(migrated.games.buyin)) migrated.games.buyin = structuredClone(defaultShowConfig.games.buyin)
   // Segments are only inserted while upgrading a version 1 file, once. A version 2 file keeps
