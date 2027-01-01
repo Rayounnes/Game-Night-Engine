@@ -2840,11 +2840,6 @@ function IntroScreen({ intro, state }: { intro: IntroState; state: RoomState }) 
         )}
         {card.kind === 'title' ? <h1>{card.title}</h1> : <p>{card.line}</p>}
       </motion.div>
-      {intro.totalCards > 1 && (
-        <div className="intro-progress" aria-hidden="true">
-          {intro.cards.map((_, index) => <i className={index <= intro.cardIndex ? 'is-on' : ''} key={index} />)}
-        </div>
-      )}
     </motion.section>
   )
 }

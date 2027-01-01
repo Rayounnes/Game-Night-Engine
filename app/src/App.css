@@ -6608,9 +6608,6 @@ body {
 .intro-rule-head { display: flex; align-items: center; gap: 3vw; }
 .intro-number { font-size: clamp(8rem, 16vw, 18rem); }
 .intro-icon { width: clamp(6rem, 9vw, 10rem); height: auto; color: var(--vice-white); filter: drop-shadow(5px 5px 0 rgba(0, 0, 0, .85)); }
-.intro-progress { position: absolute; left: 6vw; right: 6vw; bottom: 5vh; display: flex; gap: 12px; }
-.intro-progress i { flex: 1; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .25); }
-.intro-progress i.is-on { background: linear-gradient(90deg, var(--vice-orange), var(--vice-pink)); }
 .intro-host-actions { align-items: stretch; }
 .intro-host-actions button { margin: 0; min-height: 56px; }
 
