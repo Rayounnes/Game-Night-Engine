@@ -1171,8 +1171,12 @@ function startIntro(request: unknown) {
   if ((req.kind !== 'chapter' && req.kind !== 'game') || typeof req.key !== 'string') return
   const intros = showConfig.intros
   const table: Record<string, IntroCard[]> = req.kind === 'chapter' ? intros.chapterIntros : intros.gameIntros
-  const cards = Object.hasOwn(table, req.key) ? table[req.key] : undefined
-  if (!cards || cards.length === 0) return
+  const saved = Object.hasOwn(table, req.key) ? table[req.key] : undefined
+  if (!saved || saved.length === 0) return
+  // A mini game plays its title card and its first rule only.
+  const game = req.kind === 'game' && Object.hasOwn(showConfig.games, req.key) ? showConfig.games[req.key as keyof typeof showConfig.games] : undefined
+  const mini = game !== undefined && 'mini' in game && game.mini === true
+  const cards = mini ? saved.filter((card, index) => index === 0 || card === saved.find((item) => item.kind === 'rule')) : saved
   updateState({ intro: { kind: req.kind, key: req.key, cardIndex: 0, totalCards: cards.length, cards: structuredClone(cards) } })
 }
 

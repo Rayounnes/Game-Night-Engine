@@ -892,38 +892,88 @@ function fillViceFmDefaults(rounds: unknown[]) {
 }
 
 // Old shows have no intros: every missing piece gets its default, what the owner saved stays.
+// Shows saved before card kinds (title/line/icon cards) are turned into the new shape:
+// a chapter keeps one title card; a game gets a title card, then each old line as a rule.
 function fillIntroDefaults(target: Record<string, unknown>) {
   const defaults = defaultIntros()
   const saved = isRecord(target.intros) ? target.intros : {}
   const savedGames = isRecord(saved.gameIntros) ? saved.gameIntros : {}
   const savedChapterIntros = isRecord(saved.chapterIntros) ? saved.chapterIntros : {}
   const chapters = Array.isArray(saved.chapters) ? saved.chapters : defaults.chapters
+  const games = isRecord(target.games) ? target.games : {}
   const chapterIntros: Record<string, unknown> = {}
   for (const chapter of chapters) {
     if (!isRecord(chapter) || typeof chapter.id !== 'string') continue
-    chapterIntros[chapter.id] = Array.isArray(savedChapterIntros[chapter.id])
-      ? savedChapterIntros[chapter.id]
+    const cards = savedChapterIntros[chapter.id]
+    chapterIntros[chapter.id] = Array.isArray(cards)
+      ? migrateIntroCards(cards, 'chapter', false)
       : defaults.chapterIntros[chapter.id] ?? []
   }
   const gameIntros: Record<string, unknown> = {}
-  for (const key of GAME_KEYS) gameIntros[key] = Array.isArray(savedGames[key]) ? savedGames[key] : defaults.gameIntros[key]
+  for (const key of GAME_KEYS) {
+    const cards = savedGames[key]
+    const mini = isRecord(games[key]) && games[key].mini === true
+    gameIntros[key] = Array.isArray(cards) ? migrateIntroCards(cards, 'game', mini) : defaults.gameIntros[key]
+  }
   target.intros = { chapters, chapterIntros, gameIntros }
 }
 
-function validateIntroCards(cards: unknown, path: string, errors: string[]) {
-  if (!Array.isArray(cards) || cards.length > 3) {
-    errors.push(`${path} doit contenir 0 à 3 cartes.`)
+function migrateIntroCards(cards: unknown[], kind: 'chapter' | 'game', mini: boolean): unknown[] {
+  if (cards.length === 0 || cards.every((card) => isRecord(card) && typeof card.kind === 'string')) return cards
+  const old = cards.filter(isRecord)
+  const first = old[0]
+  if (!first) return []
+  const title = { kind: 'title', title: first.title, line: '' }
+  if (kind === 'chapter') return [title]
+  const rules = old
+    .filter((card) => typeof card.line === 'string' && card.line.trim() !== '')
+    .map((card) => ({ kind: 'rule', title: card.title, line: card.line }))
+  return [title, ...rules.slice(0, mini ? 1 : 3)]
+}
+
+function validateIntroCard(card: unknown, path: string, errors: string[]) {
+  if (!isRecord(card)) {
+    errors.push(`${path} doit être un objet.`)
     return
   }
-  cards.forEach((card, index) => {
-    if (!isRecord(card)) {
-      errors.push(`${path}[${index}] doit être un objet.`)
-      return
-    }
-    validateText(card.title, `${path}[${index}].title`, 1, 24, errors)
-    validateText(card.line, `${path}[${index}].line`, 1, 60, errors)
-    if (card.icon !== undefined) validateText(card.icon, `${path}[${index}].icon`, 1, 40, errors)
-  })
+  if (card.kind !== 'title' && card.kind !== 'story' && card.kind !== 'rule') {
+    errors.push(`${path}.kind doit être title, story ou rule.`)
+    return
+  }
+  validateText(card.title, `${path}.title`, 1, 24, errors)
+  if (card.kind === 'title') {
+    if (card.line !== '' && card.line !== undefined) validateText(card.line, `${path}.line`, 0, 60, errors)
+  } else {
+    validateText(card.line, `${path}.line`, 1, card.kind === 'story' ? 90 : 60, errors)
+  }
+  if (card.icon !== undefined) validateText(card.icon, `${path}.icon`, 1, 40, errors)
+  if (card.image !== undefined) {
+    const directory = typeof card.image === 'string' ? card.image.split('/')[1] ?? '' : ''
+    validateMediaPath(card.image, `${path}.image`, ['most-wanted', 'vice-price', 'intros'].includes(directory) ? directory : 'most-wanted', errors)
+  }
+}
+
+// Chapter: exactly one title card. Game: title, then 0-2 story, then 0-3 rule, at most 6.
+// A mini game plays only the title card and its first rule (the owner may switch a game to mini later,
+// so extra cards are kept, not refused).
+function validateIntroCards(cards: unknown, path: string, kind: 'chapter' | 'game', errors: string[]) {
+  if (!Array.isArray(cards)) {
+    errors.push(`${path} doit être une liste de cartes.`)
+    return
+  }
+  cards.forEach((card, index) => validateIntroCard(card, `${path}[${index}]`, errors))
+  if (cards.length === 0) return
+  const kinds = cards.map((card) => (isRecord(card) ? card.kind : null))
+  if (kinds[0] !== 'title' || kinds.slice(1).includes('title')) errors.push(`${path} commence par une seule carte title.`)
+  if (kind === 'chapter') {
+    if (cards.length !== 1) errors.push(`${path} doit contenir une seule carte title.`)
+    return
+  }
+  const rest = kinds.slice(1)
+  const stories = rest.filter((item) => item === 'story').length
+  const rules = rest.filter((item) => item === 'rule').length
+  if (rest.lastIndexOf('story') > rest.indexOf('rule') && rest.includes('rule')) errors.push(`${path} : les cartes story viennent avant les cartes rule.`)
+  if (cards.length > 6 || stories > 2 || rules > 3) errors.push(`${path} : au plus 2 story, 3 rule et 6 cartes.`)
 }
 
 function validateIntros(value: unknown, errors: string[]) {
@@ -937,8 +987,8 @@ function validateIntros(value: unknown, errors: string[]) {
       errors.push(`intros.chapters[${index}] doit avoir id, name et games.`)
     }
   })
-  for (const [id, cards] of Object.entries(value.chapterIntros)) validateIntroCards(cards, `intros.chapterIntros.${id}`, errors)
-  for (const [key, cards] of Object.entries(value.gameIntros)) validateIntroCards(cards, `intros.gameIntros.${key}`, errors)
+  for (const [id, cards] of Object.entries(value.chapterIntros)) validateIntroCards(cards, `intros.chapterIntros.${id}`, 'chapter', errors)
+  for (const [key, cards] of Object.entries(value.gameIntros)) validateIntroCards(cards, `intros.gameIntros.${key}`, 'game', errors)
 }
 
 // A Most Wanted suspect needs only pictures and the shown answer. Old typed-answer lists stay as saved.

@@ -1702,7 +1702,7 @@ function IntroPanel({ currentKey, flowOrder, gameIdle, socket, state }: {
           <h2>INTRO</h2>
           <span>{intro.cardIndex + 1} sur {intro.totalCards}</span>
         </div>
-        <div className="heist-host-actions">
+        <div className="heist-host-actions intro-host-actions">
           <button className="primary-button host-main-action" onClick={() => socket.emit('host:intro-next')} type="button">Suivant</button>
           <button className="secondary-button" onClick={() => socket.emit('host:intro-skip')} type="button">Passer</button>
         </div>
@@ -1718,7 +1718,7 @@ function IntroPanel({ currentKey, flowOrder, gameIdle, socket, state }: {
   return (
     <article className="host-panel">
       <div className="panel-title-row"><h2>INTRO</h2></div>
-      <div className="heist-host-actions">
+      <div className="heist-host-actions intro-host-actions">
         {hasGameIntro && <button className="secondary-button host-main-action" onClick={() => socket.emit('host:intro-start', { kind: 'game', key: currentKey })} type="button">Lancer l’intro</button>}
         {firstOfChapter && chapter && <button className="secondary-button" onClick={() => socket.emit('host:intro-start', { kind: 'chapter', key: chapter.id })} type="button">Intro du chapitre</button>}
       </div>

@@ -271,9 +271,27 @@ assert(introResult.title === noIntros.event.title, 'a show without intros was re
 assert(introResult.intros.chapters.length === 4 && Object.keys(introResult.intros.gameIntros).length === 14
   && introResult.intros.chapterIntros.casse.length >= 1, 'a show without intros did not get the default intros')
 const ownIntros = structuredClone(defaultShowConfig)
-ownIntros.intros.gameIntros.quiz = [{ title: 'Mien', line: 'Texte du propriétaire.' }]
-assert(probe('load', ownIntros).intros.gameIntros.quiz[0].title === 'Mien', 'saved intros were replaced')
+ownIntros.intros.gameIntros.quiz = [{ kind: 'title', title: 'Mien', line: '' }, { kind: 'rule', title: 'Règle', line: 'Texte du propriétaire.' }]
+const ownResult = probe('load', ownIntros)
+assert(ownResult.title === ownIntros.event.title, 'a show with its own intros was replaced by defaults')
+assert(ownResult.intros.gameIntros.quiz[0].title === 'Mien', 'saved intros were replaced')
 console.log('✓ shows without intros load with the default intros')
+
+// (b15) A show saved with the first intro shape (cards without kind) loads in the new shape.
+const oldShape = structuredClone(defaultShowConfig)
+oldShape.intros.chapterIntros.casse = [
+  { title: 'Le casse', line: 'Le plan est prêt.', icon: '💼' },
+  { title: 'Le coffre', line: 'Chaque équipe veut l’ouvrir.', icon: '🔐' },
+]
+oldShape.intros.gameIntros.wanted = [{ title: 'Most Wanted', line: 'Qui se cache dessous ?', icon: '🕵' }, { title: 'Buzze', line: 'La première main répond.' }]
+oldShape.intros.gameIntros.dye = [{ title: 'Dye Pack', line: 'Le sac va exploser.' }, { title: 'Vite', line: 'Passe-le.' }]
+const oldResult = probe('load', oldShape)
+assert(oldResult.title === oldShape.event.title, 'a show with the first intro shape was replaced by defaults')
+assert(JSON.stringify(oldResult.intros.chapterIntros.casse) === JSON.stringify([{ kind: 'title', title: 'Le casse', line: '' }]), 'an old chapter intro did not become one title card')
+assert(oldResult.intros.gameIntros.wanted.map((card) => card.kind).join() === 'title,rule,rule'
+  && oldResult.intros.gameIntros.wanted[1].line === 'Qui se cache dessous ?', 'an old game intro did not become title then rules')
+assert(oldResult.intros.gameIntros.dye.map((card) => card.kind).join() === 'title,rule', 'an old mini intro kept more than one rule')
+console.log('✓ shows saved with the first intro shape load as title, story and rule cards')
 
 // (c) Backup restore still works, for version 2 and version 1 backups.
 const restored = probe('restore', structuredClone(defaultShowConfig), { LEGACY_CONFIG: JSON.stringify(version1Config()) })

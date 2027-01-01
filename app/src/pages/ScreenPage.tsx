@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { ArrowLeftRight, BellRing, Bomb, BriefcaseBusiness, Check, Coins, Droplets, Fingerprint, Flame, Pause, Play, LockKeyhole, LockKeyholeOpen, Radio, ScanSearch, ThumbsDown, ThumbsUp, Trophy, Vault, X } from 'lucide-react'
+import { ArrowLeftRight, BellRing, Bomb, BriefcaseBusiness, Check, Coins, Droplets, Eye, Fingerprint, Flame, KeyRound, Pause, Play, LockKeyhole, LockKeyholeOpen, Radio, ScanSearch, Smartphone, ThumbsDown, ThumbsUp, Trophy, Vault, X, type LucideIcon } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { useEffect, useState, type CSSProperties } from 'react'
 import { EmojiClueIcons } from '../components/EmojiClueIcons'
@@ -86,10 +86,10 @@ export function ScreenPage() {
     >
       <MiamiBackdrop />
       {needsUnlock && <p className="sound-prompt">Cliquer pour activer le son</p>}
-      <ScreenHeader connected={connected} title={state.settings.event.title} />
+      {!state.intro && <ScreenHeader connected={connected} title={state.settings.event.title} />}
       <AnimatePresence mode="wait">
         {state.intro ? (
-          <IntroScreen key={`intro-${state.intro.kind}-${state.intro.key}-${state.intro.cardIndex}`} intro={state.intro} />
+          <IntroScreen key={`intro-${state.intro.kind}-${state.intro.key}-${state.intro.cardIndex}`} intro={state.intro} state={state} />
         ) : state.buyIn.status === 'payout' ? (
           <BuyInPayoutScreen key="buyin-payout" state={state} />
         ) : state.buyIn.status === 'betting' ? (
@@ -2796,25 +2796,53 @@ function LeaderboardScreen({ state }: { state: RoomState }) {
   )
 }
 
-// A story card the host plays before a chapter or a game. It moves only when the host says so.
-function IntroScreen({ intro }: { intro: IntroState }) {
+// Rule card icons: lucide names the show may use. An unknown name shows no icon.
+const INTRO_ICONS: Record<string, LucideIcon> = {
+  'arrow-left-right': ArrowLeftRight, 'bell-ring': BellRing, bomb: Bomb, briefcase: BriefcaseBusiness, check: Check,
+  coins: Coins, droplets: Droplets, eye: Eye, fingerprint: Fingerprint, flame: Flame, 'key-round': KeyRound,
+  'lock-keyhole': LockKeyhole, radio: Radio, 'scan-search': ScanSearch, smartphone: Smartphone, trophy: Trophy, vault: Vault, x: X,
+}
+
+// A card the host plays before a chapter or a game. It moves only when the host says so.
+// title: the name, huge, lower left, over the picture. story: the picture dimmed, white lines. rule: number, icon, line.
+function IntroScreen({ intro, state }: { intro: IntroState; state: RoomState }) {
   const reduceMotion = useReducedMotion()
   const card = intro.cards[intro.cardIndex]
   if (!card) return null
+  const picture = intro.cards[0]?.image
+  const chapterNumber = state.settings.intros.chapters.findIndex((chapter) => chapter.id === intro.key) + 1
+  const ruleNumber = intro.cards.slice(0, intro.cardIndex + 1).filter((item) => item.kind === 'rule').length
+  const Icon = card.icon ? INTRO_ICONS[card.icon] : undefined
+  const slam = card.kind === 'title'
   return (
     <motion.section
-      className="screen-content intro-screen"
-      initial={reduceMotion ? false : { opacity: 0, x: 80 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: -80 }}
-      transition={{ duration: reduceMotion ? 0 : 0.9, ease: [0.22, 1, 0.36, 1] }}
+      className={`intro-screen intro-${card.kind}${picture ? ' has-picture' : ''}`}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: reduceMotion ? 0 : 0.25 }}
     >
-      {card.icon && <span className="intro-icon" aria-hidden="true">{card.icon}</span>}
-      <h1>{card.title}</h1>
-      <p>{card.line}</p>
+      <div className="intro-bg" aria-hidden="true">
+        {picture && <img alt="" src={picture} />}
+      </div>
+      <motion.div
+        className="intro-copy"
+        initial={reduceMotion ? false : slam ? { opacity: 0, scale: 1.35 } : { opacity: 0, x: -60 }}
+        animate={{ opacity: 1, scale: 1, x: 0 }}
+        transition={{ duration: reduceMotion ? 0 : slam ? 0.42 : 0.35, ease: [0.2, 1.4, 0.4, 1] }}
+      >
+        {card.kind === 'title' && intro.kind === 'chapter' && chapterNumber > 0 && <span className="intro-kicker">CHAPITRE {chapterNumber}</span>}
+        {card.kind === 'rule' && (
+          <div className="intro-rule-head">
+            <b className="intro-number">{ruleNumber}</b>
+            {Icon && <Icon aria-hidden="true" className="intro-icon" strokeWidth={1.6} />}
+          </div>
+        )}
+        {card.kind === 'title' ? <h1>{card.title}</h1> : <p>{card.line}</p>}
+      </motion.div>
       {intro.totalCards > 1 && (
-        <div className="intro-dots" aria-hidden="true">
-          {intro.cards.map((_, index) => <i className={index === intro.cardIndex ? 'is-on' : ''} key={index} />)}
+        <div className="intro-progress" aria-hidden="true">
+          {intro.cards.map((_, index) => <i className={index <= intro.cardIndex ? 'is-on' : ''} key={index} />)}
         </div>
       )}
     </motion.section>

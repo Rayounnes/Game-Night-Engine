@@ -935,7 +935,8 @@ export type RaidCard = { touched: boolean }
 export type RaidTapResult = { ok: true } | { ok: false; error: string }
 
 // Short story cards the host plays on the TV before a chapter or a game.
-export type IntroCard = { title: string; line: string; icon?: string }
+export type IntroCardKind = 'title' | 'story' | 'rule'
+export type IntroCard = { kind: IntroCardKind; title: string; line: string; icon?: string; image?: string }
 export type IntroChapter = { id: string; name: string; games: string[] }
 export type IntroSettings = {
   chapters: IntroChapter[]
