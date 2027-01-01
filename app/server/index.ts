@@ -6244,6 +6244,7 @@ const MANUAL_API = {
   openEmojiGangClue, openStreetScrambleRound, openBarOuPasBarRound, openMostWantedRound,
   openFocusRound, openVicePriceRound, prepareAlibiTurn, vicePriceCents: () => vicePriceRounds[state.vicePrice.roundIndex]?.priceCents ?? null,
   prepareSafeRound, prepareTheHeistTurn, addCrewPoints, settleBuyIn, updateState,
+  prepareDyeRound, prepareTheSwitchRound, openViceFmRound,
 }
 const manual = createManual({
   state,
@@ -6260,6 +6261,7 @@ const manual = createManual({
     alibi: { teams: [...alibiTeams], minCrew: alibiMinCrew, questions: [...alibiQuestions], used: new Set(alibiUsedSuspects), answers: new Map(alibiAnswers) },
     safe: { deals: new Map([...safeDeals].map(([id, clues]) => [id, [...clues]])), secret: safeSecret },
     buyIn: { bets: { ...buyInBets }, baseline: buyInBaseline ? { ...buyInBaseline } : null, target: buyInTarget },
+    dyeCursors: { ...dyeCursors }, switchPairs: switchPairs.map((pair) => ({ ...pair })), fmRemainingMs, crowdPicks: new Map(crowdPicks),
   }),
   restoreExtras: (extras) => {
     const saved = extras as { answers: typeof currentAnswers; stats: typeof playerQuizStats; votes: typeof leaderVotes; priceGuesses: typeof currentVicePriceGuesses; alibi: { teams: CrewId[]; minCrew: number; questions: string[]; used: Set<string>; answers: Map<string, string> } }
@@ -6285,6 +6287,9 @@ const manual = createManual({
     buyInBaseline = extra.buyIn.baseline ? { ...extra.buyIn.baseline } : null
     buyInTarget = extra.buyIn.target
     emitSafeClues(); emitTheHeistSecret(); emitBuyInBets()
+    const games = extras as { dyeCursors: typeof dyeCursors; switchPairs: typeof switchPairs; fmRemainingMs: number; crowdPicks: typeof crowdPicks }
+    dyeCursors = { ...games.dyeCursors }; switchPairs = games.switchPairs.map((pair) => ({ ...pair })); fmRemainingMs = games.fmRemainingMs
+    crowdPicks.clear(); for (const [id, value] of games.crowdPicks) crowdPicks.set(id, value)
   },
   clearTimers: () => {
     clearQuizTimer(); clearEmojiGangTimer(); clearStreetScrambleTimer(); clearVicePriceTimer(); clearBarOuPasBarTimer()
