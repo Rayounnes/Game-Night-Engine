@@ -6241,6 +6241,7 @@ const MANUAL_API = {
   recordBuzzer, recordQuizAnswer, recordEmojiGangAnswer, recordStreetBuzz, recordVicePriceGuess, recordBarVote,
   recordMostWantedBuzz, recordFocusBuzz, placeBuyInBet, recordAlibiAnswer, recordSafeCode, resolveTheSwitchChoice,
   recordLeaderVote, recordFmBuzz, placeCrowdBet, recordRaidTouch, castBallot, openQuizQuestion,
+  prepareSafeRound, prepareTheHeistTurn, addCrewPoints, settleBuyIn, updateState,
 }
 const manual = createManual({
   state,
@@ -6252,6 +6253,8 @@ const manual = createManual({
     answers: new Map(currentAnswers),
     stats: new Map([...playerQuizStats].map(([id, value]) => [id, { ...value }])),
     votes: new Map(leaderVotes),
+    safe: { deals: new Map([...safeDeals].map(([id, clues]) => [id, [...clues]])), secret: safeSecret },
+    buyIn: { bets: { ...buyInBets }, baseline: buyInBaseline ? { ...buyInBaseline } : null, target: buyInTarget },
   }),
   restoreExtras: (extras) => {
     const saved = extras as { answers: typeof currentAnswers; stats: typeof playerQuizStats; votes: typeof leaderVotes }
@@ -6261,6 +6264,14 @@ const manual = createManual({
     for (const [id, value] of saved.stats) playerQuizStats.set(id, { ...value })
     leaderVotes.clear()
     for (const [id, value] of saved.votes) leaderVotes.set(id, value)
+    const extra = extras as { safe: { deals: typeof safeDeals; secret: typeof safeSecret }; buyIn: { bets: typeof buyInBets; baseline: typeof buyInBaseline; target: typeof buyInTarget } }
+    safeDeals.clear()
+    for (const [id, clues] of extra.safe.deals) safeDeals.set(id, [...clues])
+    safeSecret = extra.safe.secret
+    buyInBets = { ...extra.buyIn.bets }
+    buyInBaseline = extra.buyIn.baseline ? { ...extra.buyIn.baseline } : null
+    buyInTarget = extra.buyIn.target
+    emitSafeClues(); emitTheHeistSecret(); emitBuyInBets()
   },
   clearTimers: () => {
     clearQuizTimer(); clearEmojiGangTimer(); clearStreetScrambleTimer(); clearVicePriceTimer(); clearBarOuPasBarTimer()
