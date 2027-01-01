@@ -21,8 +21,11 @@ export type ManualHost = {
 
 export type ManualView = {
   on: boolean
-  games: { segment: string; label: string }[]
+  // Show order: each chapter intro sits before its first game. A chapter item is 'chapter:<id>'.
+  games: { segment: string; label: string | null }[]
   currentSegment: string | null
+  // The item of the list on screen now (a chapter while its intro plays).
+  currentItem: string | null
   screen: { id: string; label: string; canNext: boolean; outcomes: { id: string; label: string }[] } | null
   introLabel: string | null
   canBack: boolean
@@ -47,6 +50,25 @@ export function createManual(host: ManualHost) {
     if (stack.length > MAX_SNAPSHOTS) stack.shift()
   }
 
+  // Each chapter goes just before the first segment of the show that plays one of its games.
+  function items(): { segment: string; label: string | null }[] {
+    const chapters = host.state.settings.intros.chapters
+    const placed = new Set<string>()
+    const list: { segment: string; label: string | null }[] = []
+    for (const segment of host.state.settings.sequence) {
+      const chapter = chapters.find((item) => !placed.has(item.id) && item.games.includes(gameKeyForSegment(segment)))
+      if (chapter) { placed.add(chapter.id); list.push({ segment: `chapter:${chapter.id}`, label: chapter.name }) }
+      list.push({ segment, label: null })
+    }
+    return list
+  }
+
+  function chapterFirstSegment(id: string): string | undefined {
+    const list = items()
+    const at = list.findIndex((item) => item.segment === `chapter:${id}`)
+    return at >= 0 ? list[at + 1]?.segment : undefined
+  }
+
   function currentScreen(): ManualScreen | null {
     const state = host.state
     if (state.intro || state.showFlow.finished) return null
@@ -60,12 +82,13 @@ export function createManual(host: ManualHost) {
     const intro = state.intro
     return {
       on,
-      games: state.settings.sequence.map((segment) => ({ segment, label: segment })),
+      games: items(),
       currentSegment: state.showFlow.finished ? 'finale' : state.showFlow.currentSegment,
+      currentItem: intro?.kind === 'chapter' ? `chapter:${intro.key}` : state.showFlow.finished ? 'finale' : state.showFlow.currentSegment,
       screen: screen
         ? { id: screen.id, label: screen.label, canNext: Boolean(screen.next), outcomes: (screen.outcomes ?? []).map(({ id, label }) => ({ id, label })) }
         : null,
-      introLabel: intro ? `Intro · carte ${intro.cardIndex + 1} sur ${intro.totalCards}` : null,
+      introLabel: intro ? `${intro.kind === 'chapter' ? 'Intro du chapitre' : 'Intro du jeu'} · carte ${intro.cardIndex + 1} sur ${intro.totalCards}` : null,
       canBack: stack.length > 0,
       players: on ? state.players.filter((p) => isManualId(p.id)).map((p) => ({ id: p.id, nickname: p.nickname, team: p.team })) : [],
     }
@@ -100,6 +123,16 @@ export function createManual(host: ManualHost) {
 
   function jump(segment: unknown) {
     if (!on || typeof segment !== 'string') return
+    if (segment.startsWith('chapter:')) {
+      const chapterId = segment.slice('chapter:'.length)
+      const first = chapterFirstSegment(chapterId)
+      if (!first) return
+      snapshot()
+      host.clearTimers()
+      host.fire('host:test-select-segment', first)
+      host.fire('host:intro-start', { kind: 'chapter', key: chapterId })
+      return
+    }
     if (!host.state.settings.sequence.includes(segment as never)) return
     snapshot()
     host.clearTimers()
@@ -112,7 +145,12 @@ export function createManual(host: ManualHost) {
     if (!on) return
     const state = host.state
     snapshot()
-    if (state.intro) host.fire('host:intro-next')
+    if (state.intro) {
+      const chapterEnds = state.intro.kind === 'chapter' && state.intro.cardIndex + 1 >= state.intro.totalCards
+      host.fire('host:intro-next')
+      // The chapter intro hands over to the game intro of its first game, as on the night.
+      if (chapterEnds) host.fire('host:intro-start', { kind: 'game', key: gameKeyForSegment(state.showFlow.currentSegment) })
+    }
     else if (state.buyIn.status === 'payout') host.fire('host:buyin-dismiss')
     else if (state.showFlow.finished) host.fire('host:finale-next')
     else currentScreen()?.next?.(ctx())
