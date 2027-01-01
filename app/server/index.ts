@@ -6242,6 +6242,7 @@ const MANUAL_API = {
   recordMostWantedBuzz, recordFocusBuzz, placeBuyInBet, recordAlibiAnswer, recordSafeCode, resolveTheSwitchChoice,
   recordLeaderVote, recordFmBuzz, placeCrowdBet, recordRaidTouch, castBallot, openQuizQuestion,
   openEmojiGangClue, openStreetScrambleRound, openBarOuPasBarRound, openMostWantedRound,
+  openFocusRound, openVicePriceRound, prepareAlibiTurn, vicePriceCents: () => vicePriceRounds[state.vicePrice.roundIndex]?.priceCents ?? null,
 }
 const manual = createManual({
   state,
@@ -6254,9 +6255,11 @@ const manual = createManual({
     stats: new Map([...playerQuizStats].map(([id, value]) => [id, { ...value }])),
     votes: new Map(leaderVotes),
     barVotes: new Map(currentBarVotes),
+    priceGuesses: new Map([...currentVicePriceGuesses].map(([id, value]) => [id, { ...value }])),
+    alibi: { teams: [...alibiTeams], minCrew: alibiMinCrew, questions: [...alibiQuestions], used: new Set(alibiUsedSuspects), answers: new Map(alibiAnswers) },
   }),
   restoreExtras: (extras) => {
-    const saved = extras as { answers: typeof currentAnswers; stats: typeof playerQuizStats; votes: typeof leaderVotes }
+    const saved = extras as { answers: typeof currentAnswers; stats: typeof playerQuizStats; votes: typeof leaderVotes; priceGuesses: typeof currentVicePriceGuesses; alibi: { teams: CrewId[]; minCrew: number; questions: string[]; used: Set<string>; answers: Map<string, string> } }
     currentAnswers.clear()
     for (const [id, value] of saved.answers) currentAnswers.set(id, value)
     playerQuizStats.clear()
@@ -6265,6 +6268,12 @@ const manual = createManual({
     for (const [id, value] of saved.votes) leaderVotes.set(id, value)
     currentBarVotes.clear()
     for (const [id, value] of (extras as { barVotes?: typeof currentBarVotes }).barVotes ?? []) currentBarVotes.set(id, value)
+    currentVicePriceGuesses.clear()
+    for (const [id, value] of saved.priceGuesses) currentVicePriceGuesses.set(id, { ...value })
+    alibiTeams = [...saved.alibi.teams]; alibiMinCrew = saved.alibi.minCrew; alibiQuestions = [...saved.alibi.questions]
+    alibiUsedSuspects = new Set(saved.alibi.used)
+    alibiAnswers.clear()
+    for (const [id, value] of saved.alibi.answers) alibiAnswers.set(id, value)
   },
   clearTimers: () => {
     clearQuizTimer(); clearEmojiGangTimer(); clearStreetScrambleTimer(); clearVicePriceTimer(); clearBarOuPasBarTimer()
