@@ -801,11 +801,12 @@ export function AdminPage() {
     }
   }
 
-  async function uploadFmCover(index: number, file: File | undefined) {
-    if (!file || uploading) return
+  async function uploadFmCover(index: number, picked: File | undefined) {
+    if (!picked || uploading) return
     setUploading(true)
     setErrors([])
     try {
+      const file = await pictureForUpload(picked)
       if (file.size > 10 * 1024 * 1024) throw new Error(`${file.name} dépasse 10 Mo.`)
       const [base64, palette] = await Promise.all([fileToBase64(file), coverPalette(file)])
       const result = await new Promise<AdminMediaResult & { path?: string }>((resolve, reject) => {
@@ -838,13 +839,14 @@ export function AdminPage() {
   async function uploadRoundPicture(
     slot: string,
     kind: 'most-wanted' | 'vice-price',
-    file: File | undefined,
+    picked: File | undefined,
     apply: (draft: AdminConfig, path: string) => void,
   ) {
-    if (!file || uploading) return
+    if (!picked || uploading) return
     setPictureErrors((current) => ({ ...current, [slot]: '' }))
     setUploading(true)
     try {
+      const file = await pictureForUpload(picked)
       if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) throw new Error('Format refusé. Utilise JPG, PNG, WebP ou GIF.')
       if (file.size > 10 * 1024 * 1024) throw new Error(`${file.name} dépasse 10 Mo.`)
       const base64 = await fileToBase64(file)
@@ -965,8 +967,9 @@ export function AdminPage() {
     setUploading(true)
     setErrors([])
     try {
-      for (const file of files) {
+      for (const picked of files) {
         const imageKind = kind === 'most-wanted' || kind === 'vice-price'
+        const file = imageKind ? await pictureForUpload(picked) : picked
         const maximum = imageKind ? 10 * 1024 * 1024 : 25 * 1024 * 1024
         if (file.size > maximum) {
           throw new Error(`${file.name} dépasse ${imageKind ? '10' : '25'} Mo.`)
@@ -2133,6 +2136,32 @@ function luminance(colour: readonly number[]): number {
 
 function toHex(colour: readonly number[]): string {
   return `#${colour.map((channel) => Math.round(Math.min(255, Math.max(0, channel))).toString(16).padStart(2, '0')).join('')}`
+}
+
+// A file named .png can hold another format (AVIF, HEIC from a phone or a website).
+// The server stores only JPG, PNG, WebP and GIF, so the browser re-encodes the others
+// as PNG when it can decode them. A file that is not a picture stays as is and is refused.
+async function pictureForUpload(file: File): Promise<File> {
+  const head = new Uint8Array(await file.slice(0, 12).arrayBuffer())
+  const ascii = String.fromCharCode(...head)
+  const supported = (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff)
+    || (head[0] === 0x89 && ascii.slice(1, 4) === 'PNG')
+    || ascii.startsWith('GIF8')
+    || (ascii.startsWith('RIFF') && ascii.slice(8, 12) === 'WEBP')
+  if (supported) return file
+  try {
+    const bitmap = await createImageBitmap(file)
+    const canvas = document.createElement('canvas')
+    canvas.width = bitmap.width
+    canvas.height = bitmap.height
+    canvas.getContext('2d')?.drawImage(bitmap, 0, 0)
+    bitmap.close()
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+    if (!blob) return file
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.png', { type: 'image/png' })
+  } catch {
+    return file
+  }
 }
 
 async function fileToBase64(file: File): Promise<string> {
