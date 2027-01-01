@@ -27,6 +27,7 @@ export const emptyState: RoomState = {
     loading: { enabled: true, tips: [] },
     raids: { enabled: true, count: 3, finePoints: 100, tapSeconds: 8 },
     sideJobs: { enabled: true, points: 250 },
+    intros: { chapters: [], chapterIntros: {}, gameIntros: {} },
     beats: {
       quiz: 'Recruitment', emoji: 'Intel Drop', street: 'Crack the Cipher', price: 'The Fence', bar: 'Go or No-Go',
       wanted: 'The Mark', focus: 'Surveillance', heist: 'Vault Breach', safe: 'Vault Door', dye: 'Rigged Bag',
@@ -378,6 +379,7 @@ export const emptyState: RoomState = {
   },
   moles: { inPlay: false, reason: null, detail: null, report: null },
   sideJobs: { detail: null },
+  intro: null,
   step: null,
   leaders: { open: false, pink: null, cyan: null },
   loading: { active: false, tip: null },

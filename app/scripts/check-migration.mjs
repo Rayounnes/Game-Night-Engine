@@ -263,6 +263,18 @@ assert(slimResult.fmOld.length === slimSong.games.fm.rounds.length
   && slimResult.fmOld.every(([mode, prompt, clue, answers, title]) => typeof mode === 'string' && typeof prompt === 'string' && (clue === null || typeof clue === 'string') && answers.length === 1 && answers[0] === title), 'slim Vice FM songs did not get neutral values')
 console.log('✓ Vice FM songs without mode, prompt, clue and accepted answers load')
 
+// (b14) A show saved before intros loads with the default intros; saved intros stay as saved.
+const noIntros = structuredClone(defaultShowConfig)
+delete noIntros.intros
+const introResult = probe('load', noIntros)
+assert(introResult.title === noIntros.event.title, 'a show without intros was replaced by defaults')
+assert(introResult.intros.chapters.length === 4 && Object.keys(introResult.intros.gameIntros).length === 14
+  && introResult.intros.chapterIntros.casse.length >= 1, 'a show without intros did not get the default intros')
+const ownIntros = structuredClone(defaultShowConfig)
+ownIntros.intros.gameIntros.quiz = [{ title: 'Mien', line: 'Texte du propriétaire.' }]
+assert(probe('load', ownIntros).intros.gameIntros.quiz[0].title === 'Mien', 'saved intros were replaced')
+console.log('✓ shows without intros load with the default intros')
+
 // (c) Backup restore still works, for version 2 and version 1 backups.
 const restored = probe('restore', structuredClone(defaultShowConfig), { LEGACY_CONFIG: JSON.stringify(version1Config()) })
 assert(restored.title === defaultShowConfig.event.title, 'restoring a version 2 backup did not bring back the saved version')

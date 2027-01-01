@@ -648,6 +648,7 @@ export type PublicShowSettings = {
   loading: LoadingSettings
   raids: RaidsSettings
   sideJobs: SideJobsSettings
+  intros: IntroSettings
   beats: Record<
     'quiz' | 'emoji' | 'street' | 'price' | 'bar' | 'wanted' | 'focus' | 'heist' | 'safe' | 'dye' | 'alibi' | 'buyin' | 'switch' | 'fm',
     string
@@ -933,6 +934,22 @@ export type SideJobsState = {
 export type RaidCard = { touched: boolean }
 export type RaidTapResult = { ok: true } | { ok: false; error: string }
 
+// Short story cards the host plays on the TV before a chapter or a game.
+export type IntroCard = { title: string; line: string; icon?: string }
+export type IntroChapter = { id: string; name: string; games: string[] }
+export type IntroSettings = {
+  chapters: IntroChapter[]
+  chapterIntros: Record<string, IntroCard[]>
+  gameIntros: Record<string, IntroCard[]>
+}
+export type IntroState = {
+  kind: 'chapter' | 'game'
+  key: string
+  cardIndex: number
+  totalCards: number
+  cards: IntroCard[]
+}
+
 export type TestSegmentId = SegmentId | 'finale'
 
 // Every buzz of the current question, fastest first. Host console only.
@@ -969,6 +986,7 @@ export type RoomState = {
   leaders: { open: boolean; pink: string | null; cyan: string | null }
   crowdBet: CrowdBetState
   loading: LoadingState
+  intro: IntroState | null
   blackout: BlackoutHit | null
   ledger: LedgerState
   sound: LiveSoundState

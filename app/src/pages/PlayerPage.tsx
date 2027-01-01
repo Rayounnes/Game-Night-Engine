@@ -742,6 +742,9 @@ function PlayerExperience({
   const buyIn = state.buyIn
   const fm = state.viceFm
 
+  // The host is playing story cards on the TV.
+  if (state.intro) return <LookAtTv />
+
   if (buyIn.status === 'payout' || buyIn.status === 'sealed') return <LookAtTv />
 
   // A police raid: one big button, then the TV prompt.

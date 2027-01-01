@@ -61,6 +61,7 @@ import {
   type CrowdBetKind,
   type CrowdBetPlaceResult,
   type CrowdBetState,
+  type IntroCard,
   type RoomState,
   type SideJobHostEntry,
   type SideJobReveal,
@@ -229,6 +230,7 @@ const state: RoomState = {
   leaders: { open: false, pink: null, cyan: null },
   crowdBet: createEmptyCrowdBet(),
   loading: { active: false, tip: null },
+  intro: null,
   blackout: null,
   ledger: { dark: false },
   sound: { muted: !showConfig.sound.enabled, volume: showConfig.sound.volume },
@@ -766,6 +768,9 @@ hostIo.on('connection', (socket) => {
   socket.on('host:step-continue', finishStep)
   socket.on('host:step-skip', skipStep)
   socket.on('host:raid-start', startRaidByHost)
+  socket.on('host:intro-start', startIntro)
+  socket.on('host:intro-next', nextIntroCard)
+  socket.on('host:intro-skip', skipIntro)
   socket.on('host:test-loading', () => {
     if (!isTrustedTestSocket(socket) || state.quiz.status !== 'teams' || state.showFlow.finished) return
     beginLoading()
@@ -1156,6 +1161,30 @@ function passBuzzToOpposing() {
   if (!next) return
   holder.buzzedPlayerId = next.playerId
   updateState()
+}
+
+// Intros: story cards on the TV. Only the host moves them; nothing advances on a timer.
+// An intro never starts or changes a game.
+function startIntro(request: unknown) {
+  if (typeof request !== 'object' || request === null) return
+  const req = request as { kind?: unknown; key?: unknown }
+  if ((req.kind !== 'chapter' && req.kind !== 'game') || typeof req.key !== 'string') return
+  const intros = showConfig.intros
+  const table: Record<string, IntroCard[]> = req.kind === 'chapter' ? intros.chapterIntros : intros.gameIntros
+  const cards = Object.hasOwn(table, req.key) ? table[req.key] : undefined
+  if (!cards || cards.length === 0) return
+  updateState({ intro: { kind: req.kind, key: req.key, cardIndex: 0, totalCards: cards.length, cards: structuredClone(cards) } })
+}
+
+function nextIntroCard() {
+  const intro = state.intro
+  if (!intro) return
+  if (intro.cardIndex + 1 >= intro.totalCards) updateState({ intro: null })
+  else updateState({ intro: { ...intro, cardIndex: intro.cardIndex + 1 } })
+}
+
+function skipIntro() {
+  if (state.intro) updateState({ intro: null })
 }
 
 function startQuiz() {

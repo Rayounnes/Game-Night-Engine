@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { ArrowLeftRight, BellRing, Bomb, BriefcaseBusiness, Check, Coins, Droplets, Fingerprint, Flame, Pause, Play, LockKeyhole, LockKeyholeOpen, Radio, ScanSearch, ThumbsDown, ThumbsUp, Trophy, Vault, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { useEffect, useState, type CSSProperties } from 'react'
@@ -13,7 +13,7 @@ import { formatEventDate } from '../formatEventDate'
 import { blackoutIsLive } from '../blackout'
 import { TAKE_COUNT_MS } from '../types'
 import { crewTotal, crewTotalLabel, crewTotalText, crewWord, finalCrewOf, formatMoney, formatMoneyClimbing, formatMoneyDelta, ledgerTitle } from '../money'
-import type { CrowdBetChoice, NightTile, Player, RoomState } from '../types'
+import type { CrowdBetChoice, IntroState, NightTile, Player, RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
 import { useSound } from '../sound/useSound'
@@ -88,7 +88,9 @@ export function ScreenPage() {
       {needsUnlock && <p className="sound-prompt">Cliquer pour activer le son</p>}
       <ScreenHeader connected={connected} title={state.settings.event.title} />
       <AnimatePresence mode="wait">
-        {state.buyIn.status === 'payout' ? (
+        {state.intro ? (
+          <IntroScreen key={`intro-${state.intro.kind}-${state.intro.key}-${state.intro.cardIndex}`} intro={state.intro} />
+        ) : state.buyIn.status === 'payout' ? (
           <BuyInPayoutScreen key="buyin-payout" state={state} />
         ) : state.buyIn.status === 'betting' ? (
           <BuyInBettingScreen key="buyin-betting" state={state} />
@@ -2790,6 +2792,31 @@ function LeaderboardScreen({ state }: { state: RoomState }) {
           </motion.article>
         ))}
       </div>
+    </motion.section>
+  )
+}
+
+// A story card the host plays before a chapter or a game. It moves only when the host says so.
+function IntroScreen({ intro }: { intro: IntroState }) {
+  const reduceMotion = useReducedMotion()
+  const card = intro.cards[intro.cardIndex]
+  if (!card) return null
+  return (
+    <motion.section
+      className="screen-content intro-screen"
+      initial={reduceMotion ? false : { opacity: 0, x: 80 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: -80 }}
+      transition={{ duration: reduceMotion ? 0 : 0.9, ease: [0.22, 1, 0.36, 1] }}
+    >
+      {card.icon && <span className="intro-icon" aria-hidden="true">{card.icon}</span>}
+      <h1>{card.title}</h1>
+      <p>{card.line}</p>
+      {intro.totalCards > 1 && (
+        <div className="intro-dots" aria-hidden="true">
+          {intro.cards.map((_, index) => <i className={index === intro.cardIndex ? 'is-on' : ''} key={index} />)}
+        </div>
+      )}
     </motion.section>
   )
 }

@@ -455,6 +455,7 @@ export function HostPage() {
           {startBlocked && <span className="host-flow-why">{alibiWhyNot}</span>}
         </div>
         {/* A new phase starts with the skip question closed. */}
+        <IntroPanel currentKey={currentKey} flowOrder={flowOrder} gameIdle={currentKey !== null && ['idle', 'teams'].includes(flowObjects[currentKey]?.status ?? '')} socket={socket} state={state} />
         <StepPanel key={state.step ? `${state.step.kind}-${state.step.phase}` : 'none'} socket={socket} state={state} />
         {!tvPreview && peoplePanels}
 
@@ -1685,6 +1686,46 @@ function formatTileText(tile: NightTile): string {
 }
 
 // The host's own raid button: only in a gap where nothing else is going on.
+// Story cards on the TV. Only the host moves them. An intro never starts or changes a game.
+function IntroPanel({ currentKey, flowOrder, gameIdle, socket, state }: {
+  currentKey: string | null
+  flowOrder: string[]
+  gameIdle: boolean
+  socket: Socket
+  state: RoomState
+}) {
+  const { intro } = state
+  if (intro) {
+    return (
+      <article className="host-panel">
+        <div className="panel-title-row">
+          <h2>INTRO</h2>
+          <span>{intro.cardIndex + 1} sur {intro.totalCards}</span>
+        </div>
+        <div className="heist-host-actions">
+          <button className="primary-button host-main-action" onClick={() => socket.emit('host:intro-next')} type="button">Suivant</button>
+          <button className="secondary-button" onClick={() => socket.emit('host:intro-skip')} type="button">Passer</button>
+        </div>
+      </article>
+    )
+  }
+  if (!currentKey || !gameIdle || state.showFlow.finished) return null
+  const { chapters, chapterIntros, gameIntros } = state.settings.intros
+  const chapter = chapters.find((item) => item.games.includes(currentKey) && (chapterIntros[item.id]?.length ?? 0) > 0)
+  const firstOfChapter = chapter !== undefined && flowOrder.find((key) => chapter.games.includes(key)) === currentKey
+  const hasGameIntro = (gameIntros[currentKey]?.length ?? 0) > 0
+  if (!hasGameIntro && !firstOfChapter) return null
+  return (
+    <article className="host-panel">
+      <div className="panel-title-row"><h2>INTRO</h2></div>
+      <div className="heist-host-actions">
+        {hasGameIntro && <button className="secondary-button host-main-action" onClick={() => socket.emit('host:intro-start', { kind: 'game', key: currentKey })} type="button">Lancer l’intro</button>}
+        {firstOfChapter && chapter && <button className="secondary-button" onClick={() => socket.emit('host:intro-start', { kind: 'chapter', key: chapter.id })} type="button">Intro du chapitre</button>}
+      </div>
+    </article>
+  )
+}
+
 function RaidLauncher({ socket, state }: { socket: Socket; state: RoomState }) {
   const { raids } = state.settings
   if (!raids.enabled) return null

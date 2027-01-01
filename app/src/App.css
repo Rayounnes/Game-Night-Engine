@@ -6587,3 +6587,12 @@ body {
   .host-tv-people > .host-panel { order: 1; }
 }
 .admin-media-slot, .admin-media-clip { min-width: 0; } .admin-media-clip { overflow: hidden; }
+
+/* Intro cards on the TV: big title, one line, the icon, dots. Motion is off under reduced motion. */
+.intro-screen { display: grid; align-content: center; justify-items: center; gap: clamp(14px, 2.6vh, 32px); text-align: center; }
+.intro-icon { font-size: clamp(4rem, 9vw, 9rem); line-height: 1; font-family: Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif; }
+.intro-screen h1 { margin: 0; font-family: var(--vice-display); font-size: clamp(3.4rem, 8vw, 8.5rem); font-weight: 500; letter-spacing: 0; line-height: 1; color: var(--vice-white); text-shadow: 0 0 28px var(--vice-pink), 0 0 64px rgba(22, 241, 210, .35); }
+.intro-screen p { max-width: min(1500px, 90%); margin: 0; color: var(--vice-aqua); font-size: clamp(1.6rem, 2.8vw, 3.2rem); font-weight: 800; text-wrap: balance; }
+.intro-dots { display: flex; gap: 14px; margin-top: 8px; }
+.intro-dots i { width: 14px; height: 14px; border-radius: 50%; background: rgba(255, 255, 255, .22); }
+.intro-dots i.is-on { background: var(--vice-pink); box-shadow: 0 0 14px var(--vice-pink); }

@@ -22,6 +22,8 @@ import { mostWantedRounds } from './mostWantedRounds.ts'
 import { quizQuestions } from './quizQuestions.ts'
 import { safeCrackerRounds } from './safeCrackerRounds.ts'
 import { streetScrambleRounds } from './streetScrambleRounds.ts'
+import { defaultIntros, type IntroSettings } from './intros/index.ts'
+import { GAME_KEYS } from './intros/types.ts'
 import { theHeistWords } from './theHeistWords.ts'
 import { viceFmRounds } from './viceFmRounds.ts'
 import { vicePriceRounds } from './vicePriceRounds.ts'
@@ -181,6 +183,8 @@ export type ShowConfig = {
   raids: RaidsConfig
   // A secret goal for every loyal player (everyone, with no moles in play).
   sideJobs: SideJobsConfig
+  // Short story cards the host plays on the TV before a chapter or a game.
+  intros: IntroSettings
   // TV sound. enabled/volume are the starting values of the live mute and volume.
   sound: SoundConfig
   sequence: SegmentId[]
@@ -344,7 +348,7 @@ export type ShowConfig = {
   }
 }
 
-export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' | 'sound' | 'labels' | 'ending' | 'moles' | 'crowdBets' | 'loading' | 'raids' | 'sideJobs' | 'sequence' | 'revision'> & {
+export type PublicShowSettings = Pick<ShowConfig, 'event' | 'teams' | 'buzzer' | 'sound' | 'labels' | 'ending' | 'moles' | 'crowdBets' | 'loading' | 'raids' | 'sideJobs' | 'intros' | 'sequence' | 'revision'> & {
   gameNames: {
     quiz: string
     emoji: string
@@ -439,6 +443,7 @@ export const defaultShowConfig: ShowConfig = {
     finePoints: 100,
     tapSeconds: 8,
   },
+  intros: defaultIntros(),
   sideJobs: {
     enabled: true,
     points: 250,
@@ -635,6 +640,7 @@ export function getPublicShowSettings(): PublicShowSettings {
     loading: structuredClone(currentConfig.loading),
     raids: structuredClone(currentConfig.raids),
     sideJobs: structuredClone(currentConfig.sideJobs),
+    intros: structuredClone(currentConfig.intros),
     sequence: [...currentConfig.sequence],
     gameNames: {
       quiz: currentConfig.games.quiz.name,
@@ -885,6 +891,56 @@ function fillViceFmDefaults(rounds: unknown[]) {
   }
 }
 
+// Old shows have no intros: every missing piece gets its default, what the owner saved stays.
+function fillIntroDefaults(target: Record<string, unknown>) {
+  const defaults = defaultIntros()
+  const saved = isRecord(target.intros) ? target.intros : {}
+  const savedGames = isRecord(saved.gameIntros) ? saved.gameIntros : {}
+  const savedChapterIntros = isRecord(saved.chapterIntros) ? saved.chapterIntros : {}
+  const chapters = Array.isArray(saved.chapters) ? saved.chapters : defaults.chapters
+  const chapterIntros: Record<string, unknown> = {}
+  for (const chapter of chapters) {
+    if (!isRecord(chapter) || typeof chapter.id !== 'string') continue
+    chapterIntros[chapter.id] = Array.isArray(savedChapterIntros[chapter.id])
+      ? savedChapterIntros[chapter.id]
+      : defaults.chapterIntros[chapter.id] ?? []
+  }
+  const gameIntros: Record<string, unknown> = {}
+  for (const key of GAME_KEYS) gameIntros[key] = Array.isArray(savedGames[key]) ? savedGames[key] : defaults.gameIntros[key]
+  target.intros = { chapters, chapterIntros, gameIntros }
+}
+
+function validateIntroCards(cards: unknown, path: string, errors: string[]) {
+  if (!Array.isArray(cards) || cards.length > 3) {
+    errors.push(`${path} doit contenir 0 à 3 cartes.`)
+    return
+  }
+  cards.forEach((card, index) => {
+    if (!isRecord(card)) {
+      errors.push(`${path}[${index}] doit être un objet.`)
+      return
+    }
+    validateText(card.title, `${path}[${index}].title`, 1, 24, errors)
+    validateText(card.line, `${path}[${index}].line`, 1, 60, errors)
+    if (card.icon !== undefined) validateText(card.icon, `${path}[${index}].icon`, 1, 40, errors)
+  })
+}
+
+function validateIntros(value: unknown, errors: string[]) {
+  if (value === undefined) return // old shows: filled with defaults on load and save
+  if (!isRecord(value) || !Array.isArray(value.chapters) || !isRecord(value.chapterIntros) || !isRecord(value.gameIntros)) {
+    errors.push('intros doit contenir chapters, chapterIntros et gameIntros.')
+    return
+  }
+  value.chapters.forEach((chapter, index) => {
+    if (!isRecord(chapter) || typeof chapter.id !== 'string' || typeof chapter.name !== 'string' || !Array.isArray(chapter.games)) {
+      errors.push(`intros.chapters[${index}] doit avoir id, name et games.`)
+    }
+  })
+  for (const [id, cards] of Object.entries(value.chapterIntros)) validateIntroCards(cards, `intros.chapterIntros.${id}`, errors)
+  for (const [key, cards] of Object.entries(value.gameIntros)) validateIntroCards(cards, `intros.gameIntros.${key}`, errors)
+}
+
 // A Most Wanted suspect needs only pictures and the shown answer. Old typed-answer lists stay as saved.
 function fillMostWantedDefaults(rounds: unknown[]) {
   for (const round of rounds) {
@@ -909,6 +965,7 @@ export function saveShowConfig(
   const nextConfig = structuredClone(candidate as ShowConfig)
   fillViceFmDefaults(nextConfig.games.fm.rounds)
   fillMostWantedDefaults(nextConfig.games.wanted.rounds)
+  fillIntroDefaults(nextConfig as unknown as Record<string, unknown>)
   nextConfig.revision = currentConfig.revision + 1
   ensureDirectories()
   backupCurrentConfig()
@@ -1032,6 +1089,7 @@ export function validateShowConfig(value: unknown): string[] {
     }
   }
 
+  validateIntros(value.intros, errors)
   const sideJobs = isRecord(value.sideJobs) ? value.sideJobs : null
   if (!sideJobs) {
     errors.push('sideJobs est obligatoire.')
@@ -1537,6 +1595,7 @@ function migrateShowConfig(value: unknown): unknown {
     enabled: typeof savedLoading.enabled === 'boolean' ? savedLoading.enabled : defaultShowConfig.loading.enabled,
     tips: Array.isArray(savedLoading.tips) ? savedLoading.tips : [...defaultShowConfig.loading.tips],
   }
+  fillIntroDefaults(migrated)
   const savedSideJobs = isRecord(migrated.sideJobs) ? migrated.sideJobs : {}
   const sideJobsDefaults = defaultShowConfig.sideJobs
   migrated.sideJobs = {
