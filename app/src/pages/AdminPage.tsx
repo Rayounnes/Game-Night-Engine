@@ -948,10 +948,12 @@ export function AdminPage() {
     const sameKind = cards.filter((item) => item.kind === card.kind)
     const place = sameKind.indexOf(card)
     const full = card.line.length >= max
+    // A mini plays the title card and the first rule only; the other cards stay saved for a full game.
+    const skipped = config?.games[key]?.mini === true && card !== cards.find((item) => item.kind === 'rule')
     return (
-      <div className="admin-intro-card" key={`${card.kind}-${index}`}>
+      <div className={`admin-intro-card${skipped ? ' is-skipped' : ''}`} key={`${card.kind}-${index}`}>
         <div className="admin-question-toolbar">
-          <strong>{card.kind === 'story' ? 'Histoire' : 'Règle'} {place + 1}</strong>
+          <strong>{card.kind === 'story' ? 'Histoire' : 'Règle'} {place + 1}{skipped && <em className="admin-intro-skipped">Non joué en mini</em>}</strong>
           <div>
             <button aria-label="Monter" disabled={place === 0} onClick={() => moveIntroCard(key, index, -1)} type="button"><ArrowUp /></button>
             <button aria-label="Descendre" disabled={place === sameKind.length - 1} onClick={() => moveIntroCard(key, index, 1)} type="button"><ArrowDown /></button>

@@ -654,7 +654,7 @@ hostIo.on('connection', (socket) => {
   socket.on('host:buzzer-correct', resolveBuzzerCorrect)
   socket.on('host:buzzer-close', closeBuzzer)
   socket.on('host:buzz-pass-opposing', passBuzzToOpposing)
-  socket.on('host:quiz-start', startQuiz)
+  socket.on('host:quiz-start', closingIntro(startQuiz))
   socket.on('host:quiz-reveal', revealQuiz)
   socket.on('host:quiz-next', nextQuizQuestion)
   socket.on('host:quiz-show-leaderboard', showLeaderboard)
@@ -666,7 +666,7 @@ hostIo.on('connection', (socket) => {
     if (!isTrustedTestSocket(socket)) return
     selectTestSegment(segment)
   })
-  socket.on('host:emoji-start', (topic: unknown) => startEmojiGang(topic))
+  socket.on('host:emoji-start', closingIntro((topic: unknown) => startEmojiGang(topic)))
   socket.on('host:emoji-open-buzzer', openEmojiGangBuzzer)
   socket.on('host:emoji-award', () => resolveEmojiGangBuzz('award'))
   socket.on('host:emoji-deduct', () => resolveEmojiGangBuzz('deduct'))
@@ -675,38 +675,38 @@ hostIo.on('connection', (socket) => {
   socket.on('host:emoji-next', nextEmojiGangClue)
   socket.on('host:emoji-scoreboard', showEmojiGangScoreboard)
   socket.on('host:emoji-finish', finishEmojiGang)
-  socket.on('host:street-start', startStreetScramble)
+  socket.on('host:street-start', closingIntro(startStreetScramble))
   socket.on('host:street-correct', resolveStreetCorrect)
   socket.on('host:street-wrong', resolveStreetWrong)
   socket.on('host:street-reveal', revealStreetScramble)
   socket.on('host:street-next', nextStreetScrambleRound)
   socket.on('host:street-scoreboard', showStreetScrambleScoreboard)
   socket.on('host:street-finish', finishStreetScramble)
-  socket.on('host:price-start', startVicePrice)
+  socket.on('host:price-start', closingIntro(startVicePrice))
   socket.on('host:price-reveal', revealVicePrice)
   socket.on('host:price-next', nextVicePriceRound)
   socket.on('host:price-scoreboard', showVicePriceScoreboard)
   socket.on('host:price-finish', finishVicePrice)
-  socket.on('host:bar-start', startBarOuPasBar)
+  socket.on('host:bar-start', closingIntro(startBarOuPasBar))
   socket.on('host:bar-reveal', revealBarOuPasBar)
   socket.on('host:bar-next', nextBarOuPasBarRound)
   socket.on('host:bar-scoreboard', showBarOuPasBarScoreboard)
   socket.on('host:bar-finish', finishBarOuPasBar)
-  socket.on('host:wanted-start', startMostWanted)
+  socket.on('host:wanted-start', closingIntro(startMostWanted))
   socket.on('host:wanted-reveal', revealMostWanted)
   socket.on('host:wanted-correct', resolveMostWantedCorrect)
   socket.on('host:wanted-wrong', resolveMostWantedWrong)
   socket.on('host:wanted-next', nextMostWantedRound)
   socket.on('host:wanted-scoreboard', showMostWantedScoreboard)
   socket.on('host:wanted-finish', finishMostWanted)
-  socket.on('host:focus-start', startFocus)
+  socket.on('host:focus-start', closingIntro(startFocus))
   socket.on('host:focus-correct', resolveFocusCorrect)
   socket.on('host:focus-wrong', resolveFocusWrong)
   socket.on('host:focus-reveal', revealFocus)
   socket.on('host:focus-next', nextFocusRound)
   socket.on('host:focus-scoreboard', showFocusScoreboard)
   socket.on('host:focus-finish', finishFocus)
-  socket.on('host:heist-start', startTheHeist)
+  socket.on('host:heist-start', closingIntro(startTheHeist))
   socket.on('host:heist-start-turn', startTheHeistTurn)
   socket.on('host:heist-clue', giveTheHeistClue)
   socket.on('host:heist-correct', () => resolveTheHeistWord('correct'))
@@ -717,21 +717,21 @@ hostIo.on('connection', (socket) => {
   socket.on('host:heist-end-turn', endTheHeistTurn)
   socket.on('host:heist-next', nextTheHeistTurn)
   socket.on('host:heist-finish', finishTheHeist)
-  socket.on('host:safe-start', startSafeCracker)
+  socket.on('host:safe-start', closingIntro(startSafeCracker))
   socket.on('host:safe-reveal', revealSafeCracker)
   socket.on('host:safe-next', nextSafeRound)
   socket.on('host:safe-scoreboard', showSafeScoreboard)
   socket.on('host:safe-finish', finishSafeCracker)
-  socket.on('host:dye-start', startDyePack)
+  socket.on('host:dye-start', closingIntro(startDyePack))
   socket.on('host:dye-launch', launchDyeBag)
   socket.on('host:dye-accept', acceptDyeAnswer)
   socket.on('host:dye-explode', explodeDyeBag)
   socket.on('host:dye-next', nextDyeRound)
   socket.on('host:dye-finish', finishDyePack)
-  socket.on('host:alibi-start', () => startAlibi())
+  socket.on('host:alibi-start', closingIntro(() => startAlibi()))
   socket.on('host:test-alibi-start', () => {
     if (!isTrustedTestSocket(socket)) return
-    startAlibi(true)
+    closingIntro(() => startAlibi(true))()
   })
   socket.on('host:alibi-start-prep', startAlibiPrep)
   socket.on('host:alibi-end-prep', endAlibiPrep)
@@ -740,17 +740,17 @@ hostIo.on('connection', (socket) => {
   socket.on('host:alibi-mismatch', () => judgeAlibi(false))
   socket.on('host:alibi-next', nextAlibi)
   socket.on('host:alibi-finish', finishAlibi)
-  socket.on('host:buyin-start', startBuyIn)
+  socket.on('host:buyin-start', closingIntro(startBuyIn))
   socket.on('host:buyin-close', closeBuyInBetting)
   socket.on('host:buyin-continue', continueBuyIn)
   socket.on('host:buyin-dismiss', dismissBuyIn)
-  socket.on('host:switch-start', startTheSwitch)
+  socket.on('host:switch-start', closingIntro(startTheSwitch))
   socket.on('host:switch-start-bluff', startTheSwitchBluff)
   socket.on('host:switch-end-bluff', openTheSwitchDecision)
   socket.on('host:switch-decide', (choice: unknown) => resolveTheSwitchChoice(undefined, choice))
   socket.on('host:switch-next', nextTheSwitchRound)
   socket.on('host:switch-finish', finishTheSwitch)
-  socket.on('host:fm-start', startViceFm)
+  socket.on('host:fm-start', closingIntro(startViceFm))
   socket.on('host:fm-reveal', revealViceFm)
   socket.on('host:fm-correct', resolveFmCorrect)
   socket.on('host:fm-wrong', resolveFmWrong)
@@ -1193,6 +1193,18 @@ function skipIntro() {
   if (state.intro) updateState({ intro: null })
 }
 
+// A game start closes an open intro first, so no game runs hidden behind it.
+// A refused start (nothing sent) keeps the intro on the TV.
+function closingIntro<A extends unknown[]>(start: (...args: A) => void) {
+  return (...args: A) => {
+    const intro = state.intro
+    const sentBefore = stateSends
+    state.intro = null
+    start(...args)
+    if (stateSends === sentBefore) state.intro = intro
+  }
+}
+
 function startQuiz() {
   if (state.quiz.status === 'idle') resetNightStats()
   if (
@@ -1453,6 +1465,7 @@ function selectTestSegment(value: unknown) {
 }
 
 function resetShowState(target: TestSegmentId) {
+  state.intro = null
   leaderVotes.clear()
   state.leaders = { open: false, pink: null, cyan: null }
   resetNightStats()
@@ -1843,6 +1856,7 @@ function everyConnectedPlayer(check: (player: Player) => boolean): boolean {
 function advanceShowFlow(completedSegment: SegmentId) {
   if (state.showFlow.currentSegment !== completedSegment) return
   state.blackout = null
+  state.intro = null
   // Bets on this game are settled before anything else reads the scores.
   if (completedSegment === buyInTarget) settleBuyIn()
   const nextIndex = state.showFlow.currentIndex + 1
@@ -6091,6 +6105,8 @@ function canEditShowConfiguration(): boolean {
 }
 
 function applyShowConfig(nextConfig: ShowConfig) {
+  // The open intro may hold old cards; the host starts it again.
+  state.intro = null
   resetNightStats()
   showConfig = nextConfig
   roomCode = (process.env.ROOM_CODE ?? showConfig.event.roomCode).toUpperCase()
@@ -6177,7 +6193,10 @@ function applyShowConfig(nextConfig: ShowConfig) {
   state.finale = createEmptyFinaleState()
 }
 
+let stateSends = 0
+
 function updateState(patch: Partial<RoomState> = {}) {
+  stateSends += 1
   const now = Date.now()
   Object.assign(state, patch, { updatedAt: now, serverNow: now })
   if (state.leaders.open && state.showView === 'game') settleLeaders()

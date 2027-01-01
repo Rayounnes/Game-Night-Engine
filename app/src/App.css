@@ -6624,6 +6624,8 @@ body {
 .admin-intro-title { display: grid; grid-template-columns: 260px 1fr; gap: 18px; align-items: start; }
 .admin-intro-card { border-top: 1px solid rgba(255,255,255,.09); padding-top: 12px; }
 .admin-intro-card .admin-question-toolbar { margin-bottom: 8px; }
+.admin-intro-card.is-skipped > :not(.admin-question-toolbar), .admin-intro-card.is-skipped .admin-question-toolbar strong { opacity: .45; }
+.admin-intro-skipped { margin-left: 10px; color: #9a9a9a; font-size: .8em; font-style: normal; font-weight: 500; }
 .admin-intro-line { display: grid; gap: 4px; }
 .admin-intro-line textarea { width: 100%; resize: vertical; }
 .admin-intro-icons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
