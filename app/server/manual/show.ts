@@ -60,7 +60,9 @@ function raidOutcomes(phase: string): ManualOutcome[] {
 export function stepScreen(state: RoomState, next: () => void, applied: string | null = null): ManualScreen {
   const step = state.step!
   const raid = step.kind === 'raid'
-  const moleWord = { due: 'à venir', evidence: 'preuves affichées', vote: 'ouvert', sealed: `scellé${applied ? ` · ${applied}` : ''}` } as Record<string, string>
+  // "Accusation" is a feminine noun, "Vote" a masculine one: the phase words agree with the step.
+  const fem = step.kind === 'accusation' ? 'e' : ''
+  const moleWord = { due: 'à venir', evidence: 'preuves affichées', vote: `ouvert${fem}`, sealed: `scellé${fem}${applied ? ` · ${applied}` : ''}` } as Record<string, string>
   const label = raid
     ? ({ due: 'Descente de police annoncée', on: 'Descente de police en cours', result: 'Descente de police : résultat' } as Record<string, string>)[step.phase] ?? `Descente de police (${step.phase})`
     : `${step.kind === 'accusation' ? 'Accusation finale' : 'Vote des taupes'} ${moleWord[step.phase] ?? `(${step.phase})`}`
