@@ -9,7 +9,7 @@ export const reperage: ChapterIntros = {
       { kind: 'story', title: 'La cible', line: 'Le job est à vous. Reste à savoir qui on vise.' },
       { kind: 'story', title: 'La photo', line: 'Le dossier est truqué. Une star se cache sous les retouches.' },
       { kind: 'rule', title: 'Buzzer', line: 'Tu la reconnais ? Buzze et dis son nom à voix haute.', icon: 'bell-ring' },
-      { kind: 'rule', title: 'Points', line: 'Juste : ta crew marque. Plus tu buzzes tôt, plus ça paie.', icon: 'coins' },
+      { kind: 'rule', title: 'Points', line: 'Juste : ton crew marque. Plus tu buzzes tôt, plus ça paie.', icon: 'coins' },
       { kind: 'rule', title: 'Piège', line: 'Faux nom ? Tu ne rebuzzes plus sur cette photo.', icon: 'x' },
     ],
     focus: [
@@ -27,7 +27,7 @@ export const reperage: ChapterIntros = {
     ],
     street: [
       { kind: 'title', title: 'Street Scramble', line: '' },
-      { kind: 'story', title: 'Le code', line: 'Le code du coffre est brouillé. Remettez les lettres en place.' },
+      { kind: 'story', title: 'Le code', line: 'Code du coffre brouillé. Remettez les lettres en place.' },
       { kind: 'rule', title: 'Buzzer', line: 'Lettres en vrac. Buzze et dis le mot à voix haute.', icon: 'bell-ring' },
       { kind: 'rule', title: 'Piège', line: 'Faux mot ? Plus de buzzer pour toi sur ce mot.', icon: 'x' },
     ],
@@ -36,7 +36,7 @@ export const reperage: ChapterIntros = {
       { kind: 'title', title: 'Bar ou pas Bar', line: '' },
       { kind: 'story', title: 'Le mot de passe', line: 'Le contact ne parle qu’en punchlines. À vous de trier.' },
       { kind: 'rule', title: 'Vote', line: 'Une punchline à l’écran. Vote Bar ou Pas Bar.', icon: 'smartphone' },
-      { kind: 'rule', title: 'Points', line: 'Bon vote : ta crew marque. Plus tu votes tôt, plus ça paie.', icon: 'coins' },
+      { kind: 'rule', title: 'Points', line: 'Bon vote : ton crew marque. Plus tu votes tôt, plus ça paie.', icon: 'coins' },
     ],
   },
 }
