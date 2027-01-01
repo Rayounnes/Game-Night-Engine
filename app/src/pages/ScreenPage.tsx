@@ -2816,7 +2816,7 @@ function IntroScreen({ intro, state }: { intro: IntroState; state: RoomState }) 
   const slam = card.kind === 'title'
   return (
     <motion.section
-      className={`intro-screen intro-${card.kind}${picture ? ' has-picture' : ''}`}
+      className={`intro-screen intro-of-${intro.kind} intro-${card.kind}${picture ? ' has-picture' : ''}`}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}

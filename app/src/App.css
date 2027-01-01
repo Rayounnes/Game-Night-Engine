@@ -6589,7 +6589,7 @@ body {
 .admin-media-slot, .admin-media-clip { min-width: 0; } .admin-media-clip { overflow: hidden; }
 
 /* Intro cards on the TV, GTA VI title-card style. The picture (or the backdrop with a colour wash) is full-bleed.
-   title: the name huge, lower left, sunset gradient, hard shadow. story: dimmed, white lines. rule: number, icon, line. */
+   title: the name huge, lower left, flat lobby colours. story: dimmed, white lines. rule: number, icon, line. */
 /* `.screen-page .intro-screen` outranks `.screen-page > :not(.miami-backdrop)` (position: relative). */
 .screen-page .intro-screen { position: fixed; inset: 0; z-index: 5; display: grid; align-items: end; padding: 0 6vw 13vh; overflow: hidden; }
 .intro-bg { position: absolute; inset: 0; z-index: -1; background: linear-gradient(160deg, rgba(255, 40, 169, .55), rgba(255, 123, 61, .35) 45%, rgba(20, 6, 40, .85)); }
@@ -6597,17 +6597,17 @@ body {
 .intro-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8, 2, 20, 0) 35%, rgba(8, 2, 20, .9) 100%); }
 .intro-story .intro-bg::after, .intro-rule .intro-bg::after { background: rgba(8, 2, 20, .62); }
 .intro-copy { display: grid; justify-items: start; gap: 1.4vh; max-width: 88vw; transform-origin: left bottom; }
-.intro-kicker { color: var(--vice-white); font-family: var(--vice-display); font-size: clamp(1.6rem, 2.6vw, 3rem); letter-spacing: .22em; text-shadow: 4px 4px 0 rgba(0, 0, 0, .85); }
+.intro-kicker { color: var(--vice-paper); font-family: inherit; font-size: clamp(1.1rem, 1.5vw, 1.8rem); font-weight: 800; letter-spacing: .18em; }
+/* Same text style as the lobby title (.lobby-title): condensed display face, flat cream / salmon, tight line height, no shadow. */
 .intro-screen h1, .intro-number {
-  margin: 0; font-family: var(--vice-display); font-weight: 500; line-height: .9; letter-spacing: -.01em; text-transform: uppercase;
-  background: linear-gradient(180deg, #ffd36b 0%, var(--vice-orange) 45%, var(--vice-pink) 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
-  filter: drop-shadow(8px 8px 0 rgba(10, 0, 20, .95));
+  margin: 0; font-family: var(--vice-display); font-weight: 500; line-height: .83; letter-spacing: -.015em; text-transform: uppercase; color: #f4bdad;
 }
-.intro-screen h1 { font-size: clamp(6rem, 13vw, 15rem); font-stretch: condensed; }
-.intro-screen p { margin: 0; max-width: 72vw; color: var(--vice-white); font-size: clamp(2.6rem, 4.4vw, 5.2rem); font-weight: 900; line-height: 1.08; text-align: left; text-wrap: balance; text-shadow: 4px 4px 0 rgba(0, 0, 0, .8); }
+.intro-screen h1 { font-size: clamp(6rem, 13vw, 15rem); }
+.intro-of-game.intro-title h1 { color: var(--vice-paper); }
+.intro-screen p { margin: 0; max-width: 72vw; color: var(--vice-paper); font-size: clamp(2.6rem, 4.4vw, 5.2rem); font-weight: 900; line-height: 1.08; text-align: left; text-wrap: balance; }
 .intro-rule-head { display: flex; align-items: center; gap: 3vw; }
 .intro-number { font-size: clamp(8rem, 16vw, 18rem); }
-.intro-icon { width: clamp(6rem, 9vw, 10rem); height: auto; color: var(--vice-white); filter: drop-shadow(5px 5px 0 rgba(0, 0, 0, .85)); }
+.intro-icon { width: clamp(6rem, 9vw, 10rem); height: auto; color: var(--vice-paper); }
 .intro-host-actions { align-items: stretch; }
 .intro-host-actions button { margin: 0; min-height: 56px; }
 
