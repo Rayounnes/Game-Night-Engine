@@ -15,6 +15,7 @@ type ManualView = {
   canNext: boolean
   nextWhy: string | null
   players: { id: string; nickname: string; team: string | null }[]
+  roster: number
 }
 
 type PhoneLink = { playerId: string; resumeToken: string }
@@ -40,7 +41,7 @@ export function ManualPanel({ socket, state }: { socket: Socket; state: RoomStat
     socket.emit('host:manual-phone', pickedId, (result: { ok: boolean } & Partial<PhoneLink>) => {
       setPhone(result.ok && result.playerId && result.resumeToken ? { playerId: result.playerId, resumeToken: result.resumeToken } : null)
     })
-  }, [socket, pickedId])
+  }, [socket, pickedId, view?.roster])
 
   function start(on: boolean) {
     setError('')
@@ -103,7 +104,7 @@ export function ManualPanel({ socket, state }: { socket: Socket; state: RoomStat
           {showPhone && phone && (
             <div className="manual-phone">
               <iframe
-                key={phone.playerId}
+                key={`${phone.playerId}:${phone.resumeToken}:${view?.screen?.id.startsWith('quiz:') ? view.screen.id : ''}`}
                 src={`/play?as=${encodeURIComponent(phone.playerId)}&t=${encodeURIComponent(phone.resumeToken)}`}
                 title="Aperçu du téléphone"
               />

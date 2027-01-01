@@ -15,6 +15,7 @@ export type ManualCtx = {
 export type ManualOutcome = {
   id: string
   label: string // French, no wording that agrees with a player's gender
+  short?: string // French, what the screen label says once this outcome is applied
   apply: (ctx: ManualCtx) => void
 }
 

@@ -6250,6 +6250,37 @@ const MANUAL_API = {
   openFocusRound, openVicePriceRound, prepareAlibiTurn, vicePriceCents: () => vicePriceRounds[state.vicePrice.roundIndex]?.priceCents ?? null,
   prepareSafeRound, prepareTheHeistTurn, addCrewPoints, settleBuyIn, updateState,
   prepareDyeRound, prepareTheSwitchRound, openViceFmRound,
+  // On-demand between-games moment, whatever the show data or chance gives. Crews and moles are dealt if missing.
+  forceStep: (kind: 'raid' | 'vote' | 'accusation') => {
+    if (state.players.some((player) => !player.team)) state.players.forEach((player, index) => { player.team = index % 2 === 0 ? 'pink' : 'cyan' })
+    if (state.quiz.status === 'idle') state.quiz.status = 'teams'
+    if (state.showView === 'lobby') state.showView = 'teams'
+    stopRaid()
+    if (stepTimer) clearTimeout(stepTimer)
+    stepTimer = undefined
+    stepBallots.clear()
+    if (kind === 'raid') { state.step = raidStep('due'); updateState(); return true }
+    if (!state.moles.inPlay) dealMoles()
+    if (!state.moles.inPlay) return false
+    if (kind === 'accusation') accusationOutcomes = null
+    for (const record of moleRegistry.values()) {
+      const job = record.jobs[0]
+      if (job && !job.done) { job.progress = job.goal; job.done = true; job.doneAt = Date.now(); job.evidence = job.evidenceText }
+    }
+    state.step = dossierStepFor(kind)
+    updateState()
+    emitDossiers()
+    return true
+  },
+  // Manual mode only: a jump to the finale has no night stats, so "La nuit en chiffres" would be left out. Two sample tiles.
+  seedNight: () => {
+    const [first, second] = state.players
+    if (!first) return
+    nightStats.fastestBuzz ??= { playerId: first.id, ms: 412 }
+    nightStats.quizTop ??= { playerId: (second ?? first).id, score: 1200 }
+    state.finale = createFinaleState('ready')
+    updateState()
+  },
   finishRaid: () => { if (raidTimer) clearTimeout(raidTimer); finishRaid() },
   startRaid: () => { if (raidTimer) clearTimeout(raidTimer); startRaid() },
   resolveRaid,

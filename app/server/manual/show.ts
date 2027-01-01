@@ -31,15 +31,16 @@ const tie = (members: string[]) =>
 function ballotOutcomes(): ManualOutcome[] {
   const both = (plan: (m: string[], mole: string | null) => Map<string, string>) => (ctx: ManualCtx) => TEAMS.forEach((team) => castCrew(ctx, team, plan))
   return [
-    { id: 'mole-caught', label: 'La taupe est démasquée par les deux crews', apply: both(caught) },
-    { id: 'mole-escapes', label: 'La taupe s’en sort : les deux crews accusent un innocent', apply: both(escapes) },
-    { id: 'mole-tie', label: 'Égalité des voix dans les deux crews', apply: both(tie) },
+    { id: 'mole-caught', short: 'les deux crews démasquent la taupe', label: 'La taupe est démasquée par les deux crews', apply: both(caught) },
+    { id: 'mole-escapes', short: 'la taupe s’en sort', label: 'La taupe s’en sort : les deux crews accusent un innocent', apply: both(escapes) },
+    { id: 'mole-tie', short: 'égalité des voix', label: 'Égalité des voix dans les deux crews', apply: both(tie) },
     {
       id: 'mole-mixed',
+      short: 'Vice démasque, City se trompe',
       label: 'Le crew Vice démasque la taupe, le crew City se trompe',
       apply: (ctx) => { castCrew(ctx, 'pink', caught); castCrew(ctx, 'cyan', escapes) },
     },
-    { id: 'mole-nobody', label: 'Personne ne vote : le temps s’écoule', apply: (ctx) => ctx.fire('host:step-close') },
+    { id: 'mole-nobody', short: 'personne n’a voté', label: 'Personne ne vote : le temps s’écoule', apply: (ctx) => ctx.fire('host:step-close') },
   ]
 }
 
@@ -56,12 +57,13 @@ function raidOutcomes(phase: string): ManualOutcome[] {
   ]
 }
 
-export function stepScreen(state: RoomState, next: () => void): ManualScreen {
+export function stepScreen(state: RoomState, next: () => void, applied: string | null = null): ManualScreen {
   const step = state.step!
   const raid = step.kind === 'raid'
+  const moleWord = { due: 'à venir', evidence: 'preuves affichées', vote: 'ouvert', sealed: `scellé${applied ? ` · ${applied}` : ''}` } as Record<string, string>
   const label = raid
     ? ({ due: 'Descente de police annoncée', on: 'Descente de police en cours', result: 'Descente de police : résultat' } as Record<string, string>)[step.phase] ?? `Descente de police (${step.phase})`
-    : ({ due: 'Vote des taupes à venir', evidence: 'Preuves des taupes affichées', vote: 'Vote des taupes ouvert', sealed: 'Vote des taupes scellé' } as Record<string, string>)[step.phase] ?? `Vote des taupes (${step.phase})`
+    : `${step.kind === 'accusation' ? 'Accusation finale' : 'Vote des taupes'} ${moleWord[step.phase] ?? `(${step.phase})`}`
   const outcomes = raid ? raidOutcomes(step.phase) : step.phase === 'vote' ? ballotOutcomes() : []
   return { id: `step:${step.kind}:${step.phase}`, label, when: () => true, next, outcomes }
 }
