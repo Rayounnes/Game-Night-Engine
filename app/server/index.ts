@@ -372,6 +372,7 @@ guestApp.get('/health', (_request, response) => {
 hostApp.use('/most-wanted', express.static(getUploadedMediaDirectory('most-wanted')))
 hostApp.use('/vice-price', express.static(getUploadedMediaDirectory('vice-price')))
 hostApp.use('/vice-fm', express.static(getUploadedMediaDirectory('vice-fm')))
+hostApp.use('/intros', express.static(getUploadedMediaDirectory('intros')))
 hostApp.use(express.static(distDirectory, { index: false }))
 // The host port has no player socket: a join from it never got an answer and the form stayed on
 // « CRÉATION… ». The player page on this Mac lives on the simulator port, also loopback only.
@@ -389,6 +390,7 @@ guestApp.get('/favicon.svg', (_request, response) => response.sendFile(join(dist
 guestApp.use('/most-wanted', express.static(getUploadedMediaDirectory('most-wanted')))
 guestApp.use('/vice-price', express.static(getUploadedMediaDirectory('vice-price')))
 guestApp.use('/vice-fm', express.static(getUploadedMediaDirectory('vice-fm')))
+guestApp.use('/intros', express.static(getUploadedMediaDirectory('intros')))
 guestApp.use('/most-wanted', express.static(join(distDirectory, 'most-wanted')))
 guestApp.use('/vice-price', express.static(join(distDirectory, 'vice-price')))
 guestApp.use('/vice-fm', express.static(join(distDirectory, 'vice-fm')))
@@ -426,7 +428,7 @@ function setUpHostedPages() {
   hostApp.use('/assets', express.static(join(distDirectory, 'assets')))
   hostApp.use('/world', express.static(join(distDirectory, 'world')))
   hostApp.get('/favicon.svg', (_request, response) => response.sendFile(join(distDirectory, 'favicon.svg')))
-  for (const folder of ['most-wanted', 'vice-price', 'vice-fm'] as const) {
+  for (const folder of ['most-wanted', 'vice-price', 'vice-fm', 'intros'] as const) {
     hostApp.use(`/${folder}`, express.static(getUploadedMediaDirectory(folder)))
     hostApp.use(`/${folder}`, express.static(join(distDirectory, folder)))
   }

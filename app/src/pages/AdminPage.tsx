@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, Copy, History, Image as ImageIcon, Music, Pause, Play, Plus, RotateCcw, Save, Settings2, Trash2, Upload, X } from 'lucide-react'
+import { ArrowDown, ArrowLeftRight, ArrowUp, BellRing, Bomb, BriefcaseBusiness, Check, Coins, Copy, Droplets, Eye, Fingerprint, Flame, History, Image as ImageIcon, KeyRound, LockKeyhole, Music, Pause, Play, Plus, Radio, RotateCcw, Save, ScanSearch, Settings2, Smartphone, Trash2, Trophy, Upload, Vault, X, type LucideIcon } from 'lucide-react'
 import { io, type Socket } from 'socket.io-client'
 import { isHostedOnline, returnToSignInWhenSignedOut, socketPathFor } from '../hostSocket'
 import { formatMoney } from '../money'
@@ -112,6 +112,7 @@ const adminSections = [
   { id: 'alibi', label: 'The Alibi' },
   { id: 'switch', label: 'The Switch' },
   { id: 'fm', label: 'Vice FM' },
+  { id: 'intros', label: 'Intros' },
   { id: 'media', label: 'Médias' },
   { id: 'history', label: 'Versions' },
   { id: 'advanced', label: 'Avancé' },
@@ -122,6 +123,7 @@ type AdminSectionId = (typeof adminSections)[number]['id']
 const adminSectionGroups: { label: string; ids: AdminSectionId[] }[] = [
   { label: 'La soirée', ids: ['event', 'order', 'rules'] },
   { label: 'Les jeux', ids: ['quiz', 'emoji', 'street', 'price', 'bar', 'wanted', 'focus', 'buyin', 'heist', 'safe', 'dye', 'alibi', 'switch', 'fm'] },
+  { label: 'Les intros', ids: ['intros'] },
   { label: 'Fichiers et versions', ids: ['media', 'history', 'advanced'] },
 ]
 const adminSectionLabel = (id: AdminSectionId) => adminSections.find((section) => section.id === id)?.label ?? id
@@ -137,6 +139,7 @@ function describeAdminError(error: string): { section: AdminSectionId | null; te
     section = parts[1] as AdminSectionId
     parts.splice(0, 2)
   } else if (parts[0] === 'sequence') section = 'order'
+  else if (parts[0] === 'intros') section = 'intros'
   else if (eventKeys.has(parts[0].replace(/\[\d+\]$/, ''))) section = 'event'
   else if (parts[0] === 'schemaVersion' || parts[0] === 'revision') section = 'advanced'
   else section = 'rules'
@@ -148,10 +151,42 @@ function describeAdminError(error: string): { section: AdminSectionId | null; te
 }
 
 type AdminConfig = Record<string, any>
+type AdminIntroCard = { kind: 'title' | 'story' | 'rule'; title: string; line: string; icon?: string; image?: string }
+
+// Same names as INTRO_ICONS in ScreenPage.tsx (the TV). Kept here so the admin does not load the TV page.
+const introIcons: Record<string, LucideIcon> = {
+  'arrow-left-right': ArrowLeftRight, 'bell-ring': BellRing, bomb: Bomb, briefcase: BriefcaseBusiness, check: Check,
+  coins: Coins, droplets: Droplets, eye: Eye, fingerprint: Fingerprint, flame: Flame, 'key-round': KeyRound,
+  'lock-keyhole': LockKeyhole, radio: Radio, 'scan-search': ScanSearch, smartphone: Smartphone, trophy: Trophy, vault: Vault, x: X,
+}
+const introGameKeys = ['quiz', 'emoji', 'street', 'price', 'bar', 'wanted', 'focus', 'heist', 'safe', 'dye', 'alibi', 'buyin', 'switch', 'fm'] as const
+const INTRO_TITLE_MAX = 24
+const introLineMax = (kind: AdminIntroCard['kind']) => (kind === 'story' ? 90 : 60)
+
+// The contract limits, checked before a save so the server never refuses it in silence.
+function introProblems(config: AdminConfig): string[] {
+  const intros = config.intros
+  if (!intros) return []
+  const problems: string[] = []
+  for (const chapter of intros.chapters as { id: string; name: string }[]) {
+    if (!chapter.name.trim()) problems.push(`Intros › chapitre ${chapter.id} : le nom est vide.`)
+  }
+  for (const [key, cards] of Object.entries(intros.gameIntros as Record<string, AdminIntroCard[]>)) {
+    const name = adminSectionLabel(key as AdminSectionId)
+    cards.forEach((card, index) => {
+      if (!card.title.trim()) problems.push(`Intros › ${name} › carte ${index + 1} : le titre est vide.`)
+      if (card.title.length > INTRO_TITLE_MAX) problems.push(`Intros › ${name} › carte ${index + 1} : titre trop long (${card.title.length}/${INTRO_TITLE_MAX}).`)
+      if (card.kind !== 'title' && !card.line.trim()) problems.push(`Intros › ${name} › carte ${index + 1} : le texte est vide.`)
+      if (card.kind !== 'title' && card.line.length > introLineMax(card.kind)) problems.push(`Intros › ${name} › carte ${index + 1} : texte trop long (${card.line.length}/${introLineMax(card.kind)}).`)
+    })
+  }
+  return problems
+}
 type AdminResult =
   | { ok: true; config: AdminConfig }
   | { ok: false; errors: string[] }
 type AdminMedia = {
+  intros: string[]
   mostWanted: string[]
   vicePrice: string[]
   viceFm: string[]
@@ -181,6 +216,7 @@ export function AdminPage() {
   const dirtyRef = useRef(false)
   const [saving, setSaving] = useState(false)
   const [media, setMedia] = useState<AdminMedia>({
+    intros: [],
     mostWanted: [],
     vicePrice: [],
     viceFm: [],
@@ -192,6 +228,7 @@ export function AdminPage() {
   const [clipNames, setClipNames] = useState<Record<string, string>>({})
   const [pictureErrors, setPictureErrors] = useState<Record<string, string>>({})
   const [activeSection, setActiveSection] = useState<AdminSectionId>('event')
+  const [openIntro, setOpenIntro] = useState<string | null>(null)
 
   useEffect(() => {
     const onConnect = () => {
@@ -837,7 +874,7 @@ export function AdminPage() {
   // Uploads one picture through the shared admin path and sets the round field at once.
   async function uploadRoundPicture(
     slot: string,
-    kind: 'most-wanted' | 'vice-price',
+    kind: 'most-wanted' | 'vice-price' | 'intros',
     picked: File | undefined,
     apply: (draft: AdminConfig, path: string) => void,
   ) {
@@ -873,11 +910,74 @@ export function AdminPage() {
     }
   }
 
+  function updateIntroCards(key: string, change: (cards: AdminIntroCard[]) => void) {
+    updateConfig((draft) => change(draft.intros.gameIntros[key]))
+  }
+
+  function renameChapter(index: number, name: string) {
+    updateConfig((draft) => {
+      const chapter = draft.intros.chapters[index]
+      chapter.name = name
+      const card = draft.intros.chapterIntros[chapter.id]?.[0]
+      if (card) card.title = name
+    })
+  }
+
+  // Cards of one kind stay together: story cards after the title card, rule cards after the stories.
+  function addIntroCard(key: string, kind: 'story' | 'rule') {
+    updateIntroCards(key, (cards) => {
+      const card: AdminIntroCard = kind === 'story'
+        ? { kind, title: 'Histoire', line: 'Nouvelle ligne.' }
+        : { kind, title: 'Règle', line: 'Nouvelle règle.', icon: 'check' }
+      const at = kind === 'story' ? cards.filter((item) => item.kind !== 'rule').length : cards.length
+      cards.splice(at, 0, card)
+    })
+  }
+
+  function moveIntroCard(key: string, index: number, delta: number) {
+    updateIntroCards(key, (cards) => {
+      const other = cards[index + delta]
+      if (!other || other.kind !== cards[index].kind) return
+      cards[index + delta] = cards[index]
+      cards[index] = other
+    })
+  }
+
+  function renderIntroCard(key: string, cards: AdminIntroCard[], card: AdminIntroCard, index: number) {
+    const max = introLineMax(card.kind)
+    const sameKind = cards.filter((item) => item.kind === card.kind)
+    const place = sameKind.indexOf(card)
+    const full = card.line.length >= max
+    return (
+      <div className="admin-intro-card" key={`${card.kind}-${index}`}>
+        <div className="admin-question-toolbar">
+          <strong>{card.kind === 'story' ? 'Histoire' : 'Règle'} {place + 1}</strong>
+          <div>
+            <button aria-label="Monter" disabled={place === 0} onClick={() => moveIntroCard(key, index, -1)} type="button"><ArrowUp /></button>
+            <button aria-label="Descendre" disabled={place === sameKind.length - 1} onClick={() => moveIntroCard(key, index, 1)} type="button"><ArrowDown /></button>
+            <button aria-label="Supprimer" onClick={() => updateIntroCards(key, (list) => { list.splice(index, 1) })} type="button"><Trash2 /></button>
+          </div>
+        </div>
+        <label className="admin-intro-line">
+          <textarea maxLength={max} rows={2} value={card.line} onChange={(event) => updateIntroCards(key, (list) => { list[index].line = event.target.value })} />
+          <span className={full ? 'is-full' : ''}>{card.line.length}/{max}{full ? ' · maximum atteint' : ''}{!card.line.trim() ? ' · texte vide' : ''}</span>
+        </label>
+        {card.kind === 'rule' && (
+          <div className="admin-intro-icons" role="radiogroup" aria-label="Icône">
+            {Object.entries(introIcons).map(([name, Icon]) => (
+              <button aria-checked={card.icon === name} aria-label={name} className={card.icon === name ? 'is-active' : ''} key={name} onClick={() => updateIntroCards(key, (list) => { list[index].icon = name })} role="radio" title={name} type="button"><Icon size={18} /></button>
+            ))}
+          </div>
+        )}
+      </div>
+    )
+  }
+
   function renderPicture(options: {
     slot: string
     label: string
     src: string | null | undefined
-    kind: 'most-wanted' | 'vice-price'
+    kind: 'most-wanted' | 'vice-price' | 'intros'
     library: string[]
     apply: (draft: AdminConfig, path: string) => void
     onPick: (path: string) => void
@@ -1047,6 +1147,12 @@ export function AdminPage() {
 
   function save() {
     if (!config || !savedConfig || saving) return
+    const problems = introProblems(config)
+    if (problems.length > 0) {
+      setErrors(problems)
+      setActiveSection('intros')
+      return
+    }
     setSaving(true)
     setErrors([])
     socket.timeout(10_000).emit(
@@ -1963,9 +2069,71 @@ export function AdminPage() {
         </div>
       </section>
 
+      <section className="admin-section" hidden={activeSection !== 'intros'}>
+        <div className="admin-section-heading">
+          <div><span>18</span><h2>Intros</h2></div>
+          <p>La TV montre la nouvelle version à la prochaine intro.</p>
+        </div>
+        {config.intros && (
+          <div className="admin-intros">
+            <h3>Chapitres</h3>
+            {(config.intros.chapters as { id: string; name: string; games: string[] }[]).map((chapter, chapterIndex) => (
+              <div className="admin-intro-chapter" key={chapter.id}>
+                <label>
+                  <span>Chapitre {chapterIndex + 1}</span>
+                  <input maxLength={INTRO_TITLE_MAX} value={chapter.name} onChange={(event) => renameChapter(chapterIndex, event.target.value)} />
+                  <em className={chapter.name.length >= INTRO_TITLE_MAX || !chapter.name.trim() ? 'is-full' : ''}>{chapter.name.length}/{INTRO_TITLE_MAX}{!chapter.name.trim() ? ' · nom vide' : ''}</em>
+                </label>
+                <p>{chapter.games.map((game) => adminSectionLabel(game as AdminSectionId)).join(' · ')}</p>
+              </div>
+            ))}
+            <h3>Jeux</h3>
+            {introGameKeys.map((key) => {
+              const cards = (config.intros.gameIntros[key] ?? []) as AdminIntroCard[]
+              const title = cards[0]
+              const stories = cards.filter((card) => card.kind === 'story').length
+              const rules = cards.filter((card) => card.kind === 'rule').length
+              const open = openIntro === key
+              return (
+                <details className="admin-topic-editor admin-intro-game" key={key} open={open}>
+                  <summary onClick={(event) => { event.preventDefault(); setOpenIntro(open ? null : key) }}>
+                    {adminSectionLabel(key)}<span>{stories} histoire{stories === 1 ? '' : 's'} · {rules} règle{rules === 1 ? '' : 's'}{config.games[key]?.mini ? ' · mini : titre + 1re règle' : ''}</span>
+                  </summary>
+                  {open && title && (
+                    <div className="admin-intro-body">
+                      <div className="admin-intro-title">
+                        {renderPicture({
+                          slot: `intro-${key}`,
+                          label: 'Image du titre',
+                          src: title.image,
+                          kind: 'intros',
+                          library: [...media.intros, ...media.mostWanted, ...media.vicePrice],
+                          apply: (draft, path) => { draft.intros.gameIntros[key][0].image = path },
+                          onPick: (path) => updateIntroCards(key, (list) => { if (path) list[0].image = path; else delete list[0].image }),
+                          onRemove: () => updateIntroCards(key, (list) => { delete list[0].image }),
+                        })}
+                        <label>
+                          <span>Nom sur la carte titre</span>
+                          <input maxLength={INTRO_TITLE_MAX} value={title.title} onChange={(event) => updateIntroCards(key, (list) => { list[0].title = event.target.value })} />
+                          <em className={title.title.length >= INTRO_TITLE_MAX || !title.title.trim() ? 'is-full' : ''}>{title.title.length}/{INTRO_TITLE_MAX}{!title.title.trim() ? ' · nom vide' : ''}</em>
+                        </label>
+                      </div>
+                      {cards.map((card, index) => card.kind === 'story' ? renderIntroCard(key, cards, card, index) : null)}
+                      <button className="secondary-button" disabled={stories >= 2 || cards.length >= 6} onClick={() => addIntroCard(key, 'story')} type="button"><Plus size={16} /> Histoire{stories >= 2 ? ' (2 au plus)' : ''}</button>
+                      {cards.map((card, index) => card.kind === 'rule' ? renderIntroCard(key, cards, card, index) : null)}
+                      <button className="secondary-button" disabled={rules >= 3 || cards.length >= 6} onClick={() => addIntroCard(key, 'rule')} type="button"><Plus size={16} /> Règle{rules >= 3 ? ' (3 au plus)' : ''}</button>
+                    </div>
+                  )}
+                </details>
+              )
+            })}
+          </div>
+        )}
+      </section>
+
       <section className="admin-section" hidden={activeSection !== 'media'}>
         <div className="admin-section-heading">
-          <div><span>18</span><h2>Bibliothèque locale</h2></div>
+          <div><span>19</span><h2>Bibliothèque locale</h2></div>
           <p>Les fichiers restent sur ce Mac.</p>
         </div>
         <div className="admin-media-uploaders">
@@ -2034,7 +2202,7 @@ export function AdminPage() {
 
       <section className="admin-section" hidden={activeSection !== 'history'}>
         <div className="admin-section-heading">
-          <div><span>19</span><h2>Versions sauvegardées</h2></div>
+          <div><span>20</span><h2>Versions sauvegardées</h2></div>
           <button className="secondary-button admin-history-refresh" onClick={refreshHistory} type="button"><History size={17} /> Actualiser</button>
         </div>
         {backups.length === 0 ? (
@@ -2053,7 +2221,7 @@ export function AdminPage() {
 
       <section className="admin-section admin-advanced-section" hidden={activeSection !== 'advanced'}>
         <div className="admin-section-heading">
-          <div><span>20</span><h2>Contenu avancé</h2></div>
+          <div><span>21</span><h2>Contenu avancé</h2></div>
           <p>Questions, réponses, manches, mots, images et pistes audio.</p>
         </div>
         <details>
@@ -2188,6 +2356,8 @@ function configUsesMedia(config: AdminConfig, path: string): boolean {
     (round: AdminConfig) => round.image === path,
   ) || config.games.fm.rounds.some(
     (round: AdminConfig) => round.audioUrl === path || round.revealAudioUrl === path || round.coverUrl === path,
+  ) || Object.values((config.intros?.gameIntros ?? {}) as Record<string, AdminIntroCard[]>).some(
+    (cards) => cards.some((card) => card.image === path),
   )
 }
 

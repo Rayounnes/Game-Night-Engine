@@ -700,6 +700,7 @@ export type LocalMediaLibrary = {
   vicePrice: string[]
   viceFm: string[]
   viceFmCovers: string[]
+  intros: string[]
   uploaded: string[]
 }
 
@@ -745,16 +746,22 @@ export function listLocalMedia(): LocalMediaLibrary {
     'vice-fm',
     /\.(?:jpe?g|png|webp|gif)$/i,
   )
+  const uploadedIntros = listMediaDirectory(
+    uploadedMediaDirectory,
+    'intros',
+    /\.(?:jpe?g|png|webp|gif)$/i,
+  )
   return {
+    intros: uploadedIntros,
     mostWanted: [...bundledImages, ...uploadedImages],
     vicePrice: [...bundledProductImages, ...uploadedProductImages],
     viceFm: [...bundledAudio, ...uploadedAudio],
     viceFmCovers: uploadedCovers,
-    uploaded: [...uploadedImages, ...uploadedProductImages, ...uploadedAudio, ...uploadedCovers],
+    uploaded: [...uploadedImages, ...uploadedProductImages, ...uploadedAudio, ...uploadedCovers, ...uploadedIntros],
   }
 }
 
-export function getUploadedMediaDirectory(kind: 'most-wanted' | 'vice-price' | 'vice-fm'): string {
+export function getUploadedMediaDirectory(kind: 'most-wanted' | 'vice-price' | 'vice-fm' | 'intros'): string {
   return join(uploadedMediaDirectory, kind)
 }
 
@@ -765,7 +772,7 @@ export function uploadLocalMedia(request: unknown):
   const kind = request.kind
   const filename = request.filename
   const base64 = request.base64
-  if (kind !== 'most-wanted' && kind !== 'vice-price' && kind !== 'vice-fm') {
+  if (kind !== 'most-wanted' && kind !== 'vice-price' && kind !== 'vice-fm' && kind !== 'intros') {
     return { ok: false, errors: ['Type de média invalide.'] }
   }
   if (typeof filename !== 'string' || filename.length < 1 || filename.length > 180) {
@@ -777,7 +784,7 @@ export function uploadLocalMedia(request: unknown):
 
   // A Vice FM cover is a picture in the vice-fm folder.
   const coverKind = kind === 'vice-fm' && request.cover === true
-  const imageKind = kind === 'most-wanted' || kind === 'vice-price' || coverKind
+  const imageKind = kind === 'most-wanted' || kind === 'vice-price' || kind === 'intros' || coverKind
   const maxBytes = imageKind ? 10 * 1024 * 1024 : 25 * 1024 * 1024
   if (base64.length > Math.ceil(maxBytes * 4 / 3) + 4) {
     return { ok: false, errors: [`Le fichier dépasse ${imageKind ? '10' : '25'} Mo.`] }
@@ -822,7 +829,7 @@ export function uploadLocalMedia(request: unknown):
 export function deleteLocalMedia(path: unknown):
   | { ok: true; media: LocalMediaLibrary }
   | { ok: false; errors: string[] } {
-  if (typeof path !== 'string' || !/^\/(most-wanted|vice-price|vice-fm)\/[\w.-]+$/.test(path)) {
+  if (typeof path !== 'string' || !/^\/(most-wanted|vice-price|vice-fm|intros)\/[\w.-]+$/.test(path)) {
     return { ok: false, errors: ['Chemin média invalide.'] }
   }
   if (!listLocalMedia().uploaded.includes(path)) {
@@ -833,7 +840,7 @@ export function deleteLocalMedia(path: unknown):
   }
   const [, kind, filename] = path.split('/')
   const filePath = join(
-    getUploadedMediaDirectory(kind as 'most-wanted' | 'vice-price' | 'vice-fm'),
+    getUploadedMediaDirectory(kind as 'most-wanted' | 'vice-price' | 'vice-fm' | 'intros'),
     filename,
   )
   if (!existsSync(filePath)) return { ok: false, errors: ['Fichier introuvable.'] }
@@ -1890,6 +1897,7 @@ function isMediaReferenced(path: string): boolean {
   ) || currentConfig.games.fm.rounds.some(
     (round) => round.audioUrl === path || round.revealAudioUrl === path || round.coverUrl === path,
   ) || currentConfig.sound.ambienceUrl === path
+    || Object.values(currentConfig.intros.gameIntros).some((cards) => cards.some((card) => card.image === path))
 }
 
 function ensureDirectories() {
@@ -1897,6 +1905,7 @@ function ensureDirectories() {
   mkdirSync(getUploadedMediaDirectory('most-wanted'), { recursive: true, mode: 0o700 })
   mkdirSync(getUploadedMediaDirectory('vice-price'), { recursive: true, mode: 0o700 })
   mkdirSync(getUploadedMediaDirectory('vice-fm'), { recursive: true, mode: 0o700 })
+  mkdirSync(getUploadedMediaDirectory('intros'), { recursive: true, mode: 0o700 })
 }
 
 function validateTimedGame(
