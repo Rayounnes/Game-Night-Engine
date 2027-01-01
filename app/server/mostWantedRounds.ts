@@ -4,7 +4,8 @@ export type MostWantedRoundDefinition = {
   alteredImage: string
   originalImage: string
   answer: string
-  acceptedAnswers: string[]
+  // Optional: players buzz and the host rules by hand. Kept so older shows load unchanged.
+  acceptedAnswers?: string[]
 }
 
 export const mostWantedRounds: MostWantedRoundDefinition[] = [

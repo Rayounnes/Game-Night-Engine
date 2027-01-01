@@ -885,6 +885,16 @@ function fillViceFmDefaults(rounds: unknown[]) {
   }
 }
 
+// A Most Wanted suspect needs only pictures and the shown answer. Old typed-answer lists stay as saved.
+function fillMostWantedDefaults(rounds: unknown[]) {
+  for (const round of rounds) {
+    if (!isRecord(round)) continue
+    if (!Array.isArray(round.acceptedAnswers)) {
+      round.acceptedAnswers = typeof round.answer === 'string' ? [round.answer] : []
+    }
+  }
+}
+
 export function saveShowConfig(
   candidate: unknown,
   expectedRevision: number,
@@ -898,6 +908,7 @@ export function saveShowConfig(
 
   const nextConfig = structuredClone(candidate as ShowConfig)
   fillViceFmDefaults(nextConfig.games.fm.rounds)
+  fillMostWantedDefaults(nextConfig.games.wanted.rounds)
   nextConfig.revision = currentConfig.revision + 1
   ensureDirectories()
   backupCurrentConfig()
@@ -1182,8 +1193,19 @@ export function validateShowConfig(value: unknown): string[] {
 
   validateTimedGame(games.wanted, 'games.wanted', errors, true)
   validateRoundList(games.wanted, 'rounds', 'games.wanted.rounds', errors, (round, path, list) => {
-    validateAnswerItem(round, path, list)
-    if (!isRecord(round)) return
+    // Accepted answers are optional: players buzz and the host rules by hand.
+    if (!isRecord(round)) {
+      list.push(`${path} doit être un objet.`)
+      return
+    }
+    validateText(round.id, `${path}.id`, 1, 80, list)
+    if ('publicId' in round) validateText(round.publicId, `${path}.publicId`, 1, 100, list)
+    validateText(round.answer, `${path}.answer`, 1, 200, list)
+    if (Array.isArray(round.acceptedAnswers)) {
+      round.acceptedAnswers.forEach((answer, index) => {
+        validateText(answer, `${path}.acceptedAnswers[${index}]`, 1, 200, list)
+      })
+    }
     validateMediaPath(round.alteredImage, `${path}.alteredImage`, 'most-wanted', list)
     validateMediaPath(round.originalImage, `${path}.originalImage`, 'most-wanted', list)
   })
@@ -1608,6 +1630,9 @@ function migrateShowConfig(value: unknown): unknown {
       if (!('palette' in round)) round.palette = null
     }
     fillViceFmDefaults(migrated.games.fm.rounds)
+  }
+  if (isRecord(migrated.games.wanted) && Array.isArray(migrated.games.wanted.rounds)) {
+    fillMostWantedDefaults(migrated.games.wanted.rounds)
   }
   if (isRecord(migrated.games.price) && Array.isArray(migrated.games.price.rounds)) {
     for (const round of migrated.games.price.rounds) {

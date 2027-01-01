@@ -521,7 +521,6 @@ export function AdminPage() {
         alteredImage,
         originalImage,
         answer: 'Nouvelle personne',
-        acceptedAnswers: ['nouvelle personne'],
       })
     })
   }
@@ -1698,7 +1697,6 @@ export function AdminPage() {
               </div>
               <div className="admin-wanted-fields">
                 <label><span>Réponse affichée</span><input maxLength={200} value={round.answer} onChange={(event) => updateWantedRound(roundIndex, 'answer', event.target.value)} /></label>
-                <label><span>Réponses acceptées</span><textarea defaultValue={round.acceptedAnswers.join('\n')} onBlur={(event) => updateWantedRound(roundIndex, 'acceptedAnswers', parseAnswerLines(event.target.value))} /></label>
               </div>
             </article>
           ))}
