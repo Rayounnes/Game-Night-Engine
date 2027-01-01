@@ -6241,6 +6241,7 @@ const MANUAL_API = {
   recordBuzzer, recordQuizAnswer, recordEmojiGangAnswer, recordStreetBuzz, recordVicePriceGuess, recordBarVote,
   recordMostWantedBuzz, recordFocusBuzz, placeBuyInBet, recordAlibiAnswer, recordSafeCode, resolveTheSwitchChoice,
   recordLeaderVote, recordFmBuzz, placeCrowdBet, recordRaidTouch, castBallot, openQuizQuestion,
+  prepareDyeRound, prepareTheSwitchRound, openViceFmRound,
 }
 const manual = createManual({
   state,
@@ -6252,6 +6253,7 @@ const manual = createManual({
     answers: new Map(currentAnswers),
     stats: new Map([...playerQuizStats].map(([id, value]) => [id, { ...value }])),
     votes: new Map(leaderVotes),
+    dyeCursors: { ...dyeCursors }, switchPairs: switchPairs.map((pair) => ({ ...pair })), fmRemainingMs, crowdPicks: new Map(crowdPicks),
   }),
   restoreExtras: (extras) => {
     const saved = extras as { answers: typeof currentAnswers; stats: typeof playerQuizStats; votes: typeof leaderVotes }
@@ -6261,6 +6263,9 @@ const manual = createManual({
     for (const [id, value] of saved.stats) playerQuizStats.set(id, { ...value })
     leaderVotes.clear()
     for (const [id, value] of saved.votes) leaderVotes.set(id, value)
+    const games = extras as { dyeCursors: typeof dyeCursors; switchPairs: typeof switchPairs; fmRemainingMs: number; crowdPicks: typeof crowdPicks }
+    dyeCursors = { ...games.dyeCursors }; switchPairs = games.switchPairs.map((pair) => ({ ...pair })); fmRemainingMs = games.fmRemainingMs
+    crowdPicks.clear(); for (const [id, value] of games.crowdPicks) crowdPicks.set(id, value)
   },
   clearTimers: () => {
     clearQuizTimer(); clearEmojiGangTimer(); clearStreetScrambleTimer(); clearVicePriceTimer(); clearBarOuPasBarTimer()
