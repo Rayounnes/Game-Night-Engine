@@ -6243,6 +6243,7 @@ const MANUAL_API = {
   recordLeaderVote, recordFmBuzz, placeCrowdBet, recordRaidTouch, castBallot, openQuizQuestion,
   openEmojiGangClue, openStreetScrambleRound, openBarOuPasBarRound, openMostWantedRound,
   openFocusRound, openVicePriceRound, prepareAlibiTurn, vicePriceCents: () => vicePriceRounds[state.vicePrice.roundIndex]?.priceCents ?? null,
+  prepareSafeRound, prepareTheHeistTurn, addCrewPoints, settleBuyIn, updateState,
 }
 const manual = createManual({
   state,
@@ -6257,6 +6258,8 @@ const manual = createManual({
     barVotes: new Map(currentBarVotes),
     priceGuesses: new Map([...currentVicePriceGuesses].map(([id, value]) => [id, { ...value }])),
     alibi: { teams: [...alibiTeams], minCrew: alibiMinCrew, questions: [...alibiQuestions], used: new Set(alibiUsedSuspects), answers: new Map(alibiAnswers) },
+    safe: { deals: new Map([...safeDeals].map(([id, clues]) => [id, [...clues]])), secret: safeSecret },
+    buyIn: { bets: { ...buyInBets }, baseline: buyInBaseline ? { ...buyInBaseline } : null, target: buyInTarget },
   }),
   restoreExtras: (extras) => {
     const saved = extras as { answers: typeof currentAnswers; stats: typeof playerQuizStats; votes: typeof leaderVotes; priceGuesses: typeof currentVicePriceGuesses; alibi: { teams: CrewId[]; minCrew: number; questions: string[]; used: Set<string>; answers: Map<string, string> } }
@@ -6274,6 +6277,14 @@ const manual = createManual({
     alibiUsedSuspects = new Set(saved.alibi.used)
     alibiAnswers.clear()
     for (const [id, value] of saved.alibi.answers) alibiAnswers.set(id, value)
+    const extra = extras as { safe: { deals: typeof safeDeals; secret: typeof safeSecret }; buyIn: { bets: typeof buyInBets; baseline: typeof buyInBaseline; target: typeof buyInTarget } }
+    safeDeals.clear()
+    for (const [id, clues] of extra.safe.deals) safeDeals.set(id, [...clues])
+    safeSecret = extra.safe.secret
+    buyInBets = { ...extra.buyIn.bets }
+    buyInBaseline = extra.buyIn.baseline ? { ...extra.buyIn.baseline } : null
+    buyInTarget = extra.buyIn.target
+    emitSafeClues(); emitTheHeistSecret(); emitBuyInBets()
   },
   clearTimers: () => {
     clearQuizTimer(); clearEmojiGangTimer(); clearStreetScrambleTimer(); clearVicePriceTimer(); clearBarOuPasBarTimer()
