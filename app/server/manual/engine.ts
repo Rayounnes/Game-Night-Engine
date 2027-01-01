@@ -19,6 +19,19 @@ export type ManualHost = {
   refresh: () => void
 }
 
+const FINALE_LABELS: Record<string, string> = {
+  ready: 'Finale prête',
+  numbers: 'La nuit en chiffres',
+  accusePink: 'Accusation du crew Vice',
+  molePink: 'La taupe du crew Vice',
+  accuseCyan: 'Accusation du crew City',
+  moleCyan: 'La taupe du crew City',
+  bill: 'La note des taupes',
+  sideJobs: 'Les petits boulots',
+  take: 'Le butin des deux crews',
+  winner: 'Scores finaux et crew gagnant',
+}
+
 export type ManualView = {
   on: boolean
   // Show order: each chapter intro sits before its first game. A chapter item is 'chapter:<id>'.
@@ -29,6 +42,9 @@ export type ManualView = {
   screen: { id: string; label: string; canNext: boolean; outcomes: { id: string; label: string }[] } | null
   introLabel: string | null
   canBack: boolean
+  // Suivant does something now. When false, nextWhy says why (French).
+  canNext: boolean
+  nextWhy: string | null
   players: { id: string; nickname: string; team: Player['team'] }[]
 }
 
@@ -40,13 +56,15 @@ export function createManual(host: ManualHost) {
   let on = false
   const ids: string[] = []
   // Simplest correct Retour: a full copy of the room state plus the extras before each step.
-  const stack: { state: RoomState; extras: unknown }[] = []
+  const stack: { state: RoomState; extras: unknown; introPending: boolean }[] = []
+  // True right after a game ended: the next game (or its chapter) intro has not been shown yet.
+  let introPending = false
 
   const isManualId = (id: string) => ids.includes(id)
   const ctx = (): ManualCtx => ({ state: host.state, fire: host.fire, api: host.api, playerIds: [...ids] })
 
   function snapshot() {
-    stack.push({ state: structuredClone(host.state), extras: host.captureExtras() })
+    stack.push({ state: structuredClone(host.state), extras: host.captureExtras(), introPending })
     if (stack.length > MAX_SNAPSHOTS) stack.shift()
   }
 
@@ -60,6 +78,7 @@ export function createManual(host: ManualHost) {
       if (chapter) { placed.add(chapter.id); list.push({ segment: `chapter:${chapter.id}`, label: chapter.name }) }
       list.push({ segment, label: null })
     }
+    list.push({ segment: 'finale', label: 'Finale et nuit en chiffres' })
     return list
   }
 
@@ -71,9 +90,63 @@ export function createManual(host: ManualHost) {
 
   function currentScreen(): ManualScreen | null {
     const state = host.state
-    if (state.intro || state.showFlow.finished) return null
+    if (state.intro) return null
+    if (state.showFlow.finished) {
+      const status = state.finale.status
+      const last = state.finale.steps.indexOf(status as never) === state.finale.steps.length - 1
+      return { id: `finale:${status}`, label: FINALE_LABELS[status] ?? 'Finale', when: () => true, next: last ? undefined : () => host.fire('host:finale-next') }
+    }
+    if (state.step) return stepScreen()
+    if (introPending) return { id: 'gap:intro', label: 'Entre deux jeux : la prochaine intro va commencer', when: () => true, next: () => startNextIntro() }
     const game = MANUAL_GAMES[gameKeyForSegment(state.showFlow.currentSegment)]
     return game?.screens.find((screen) => screen.when(state)) ?? null
+  }
+
+  // The gap between two games: a raid or a mole vote may be due. One Suivant moves it one phase on.
+  function stepScreen(): ManualScreen {
+    const step = host.state.step!
+    const label = step.kind === 'raid' ? `Descente de police (${step.phase})` : `Étape des taupes (${step.phase})`
+    return { id: `step:${step.kind}:${step.phase}`, label, when: () => true, next: () => stepNext() }
+  }
+
+  function stepNext() {
+    const step = host.state.step
+    if (!step) return
+    if (step.kind === 'raid') {
+      if (step.phase === 'result') host.api.finishRaid?.()
+      else host.fire('host:step-skip')
+      return
+    }
+    if (step.phase === 'due') host.fire('host:step-start')
+    else if (step.phase === 'evidence') host.fire('host:step-open-vote')
+    else if (step.phase === 'vote') host.fire('host:step-close')
+    else host.fire('host:step-continue')
+    // A step that refuses to move on is dropped, so Suivant never does nothing.
+    if (host.state.step?.phase === step.phase) host.fire('host:step-skip')
+  }
+
+  // Chapter intro first when this game opens a chapter, else the game intro.
+  function startNextIntro() {
+    introPending = false
+    const segment = host.state.showFlow.currentSegment
+    const list = items()
+    const at = list.findIndex((item) => item.segment === segment)
+    const before = at > 0 ? list[at - 1] : undefined
+    if (before?.segment.startsWith('chapter:')) host.fire('host:intro-start', { kind: 'chapter', key: before.segment.slice('chapter:'.length) })
+    if (!host.state.intro) host.fire('host:intro-start', { kind: 'game', key: gameKeyForSegment(segment) })
+  }
+
+  function nextState(): { canNext: boolean; nextWhy: string | null } {
+    const state = host.state
+    if (state.intro || state.buyIn.status === 'payout' || state.step || introPending) return { canNext: true, nextWhy: null }
+    if (state.showFlow.finished) {
+      const last = state.finale.steps.indexOf(state.finale.status as never) >= state.finale.steps.length - 1
+      return last ? { canNext: false, nextWhy: 'Fin de la soirée : rien après les scores finaux' } : { canNext: true, nextWhy: null }
+    }
+    const screen = currentScreen()
+    if (!screen) return { canNext: false, nextWhy: 'Écran sans étape suivante : choisis un jeu dans la liste' }
+    if (!screen.next) return { canNext: false, nextWhy: (screen.outcomes?.length ?? 0) > 0 ? 'Choisis une issue ci-dessous' : 'Rien à faire ici : attends la fin du temps ou utilise Retour' }
+    return { canNext: true, nextWhy: null }
   }
 
   function view(): ManualView {
@@ -90,6 +163,7 @@ export function createManual(host: ManualHost) {
         : null,
       introLabel: intro ? `${intro.kind === 'chapter' ? 'Intro du chapitre' : 'Intro du jeu'} · carte ${intro.cardIndex + 1} sur ${intro.totalCards}` : null,
       canBack: stack.length > 0,
+      ...nextState(),
       players: on ? state.players.filter((p) => isManualId(p.id)).map((p) => ({ id: p.id, nickname: p.nickname, team: p.team })) : [],
     }
   }
@@ -101,16 +175,35 @@ export function createManual(host: ManualHost) {
     }
     on = true
     host.resetRoom()
+    createPlayers()
+    stack.length = 0
+    introPending = false
+    return { ok: true }
+  }
+
+  function createPlayers() {
     NAMES.forEach((nickname, index) => {
       const id = `manual-${index + 1}`
       ids.push(id)
       host.state.players.push({ id, nickname, avatar: AVATAR, connected: true, team: null, quizScore: 0, teamScore: 0 })
       host.makeResumeToken(id)
     })
-    stack.length = 0
-    return { ok: true }
   }
 
+  // Réinitialiser: wipe scores and start again with fresh pretend players, still in manual mode.
+  function restart() {
+    if (!on) return
+    host.clearTimers()
+    host.removePlayers(new Set(ids))
+    ids.length = 0
+    stack.length = 0
+    introPending = false
+    host.resetRoom()
+    createPlayers()
+    host.refresh()
+  }
+
+  // The "Mode manuel" switch off: the pretend players and the scores go.
   function reset() {
     if (!on) return
     on = false
@@ -118,6 +211,7 @@ export function createManual(host: ManualHost) {
     host.removePlayers(new Set(ids))
     ids.length = 0
     stack.length = 0
+    introPending = false
     host.resetRoom()
   }
 
@@ -129,13 +223,22 @@ export function createManual(host: ManualHost) {
       if (!first) return
       snapshot()
       host.clearTimers()
+      introPending = false
       host.fire('host:test-select-segment', first)
       host.fire('host:intro-start', { kind: 'chapter', key: chapterId })
+      return
+    }
+    if (segment === 'finale') {
+      snapshot()
+      host.clearTimers()
+      introPending = false
+      host.fire('host:test-select-segment', 'finale')
       return
     }
     if (!host.state.settings.sequence.includes(segment as never)) return
     snapshot()
     host.clearTimers()
+    introPending = false
     host.fire('host:test-select-segment', segment)
     // Pretend players are crewed alternately by the reset, except on the quiz where crews form at its end.
     host.fire('host:intro-start', { kind: 'game', key: gameKeyForSegment(segment) })
@@ -145,6 +248,8 @@ export function createManual(host: ManualHost) {
     if (!on) return
     const state = host.state
     snapshot()
+    const segmentBefore = state.showFlow.currentSegment
+    const finishedBefore = state.showFlow.finished
     if (state.intro) {
       const chapterEnds = state.intro.kind === 'chapter' && state.intro.cardIndex + 1 >= state.intro.totalCards
       host.fire('host:intro-next')
@@ -153,13 +258,18 @@ export function createManual(host: ManualHost) {
     }
     else if (state.buyIn.status === 'payout') host.fire('host:buyin-dismiss')
     else if (state.showFlow.finished) host.fire('host:finale-next')
+    else if (state.step) stepNext()
+    else if (introPending) { startNextIntro(); if (!state.intro) currentScreen()?.next?.(ctx()) }
     else currentScreen()?.next?.(ctx())
+    // A game ended: the next item of the list is its step, then the next game intro.
+    if (!finishedBefore && !state.showFlow.finished && state.showFlow.currentSegment !== segmentBefore) { introPending = true; host.refresh() }
   }
 
   function back() {
     const previous = stack.pop()
     if (!on || !previous) return
     host.clearTimers()
+    introPending = previous.introPending
     Object.assign(host.state, previous.state)
     host.restoreExtras(previous.extras)
     host.refresh()
@@ -173,5 +283,5 @@ export function createManual(host: ManualHost) {
     found.apply(ctx())
   }
 
-  return { view, start, reset, jump, next, back, outcome, isManualId, isOn: () => on, ids: () => [...ids] }
+  return { view, start, reset, restart, jump, next, back, outcome, isManualId, isOn: () => on, ids: () => [...ids] }
 }

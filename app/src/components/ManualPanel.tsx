@@ -12,6 +12,8 @@ type ManualView = {
   screen: { id: string; label: string; canNext: boolean; outcomes: { id: string; label: string }[] } | null
   introLabel: string | null
   canBack: boolean
+  canNext: boolean
+  nextWhy: string | null
   players: { id: string; nickname: string; team: string | null }[]
 }
 
@@ -64,10 +66,11 @@ export function ManualPanel({ socket, state }: { socket: Socket; state: RoomStat
           <div className="manual-controls">
           <div className="manual-steps">
             <button disabled={!view.canBack} onClick={() => socket.emit('host:manual-back')} type="button">Retour</button>
-            <button onClick={() => socket.emit('host:manual-next')} type="button">Suivant</button>
-            <button onClick={() => start(false)} type="button">Réinitialiser</button>
+            <button disabled={!view.canNext} onClick={() => socket.emit('host:manual-next')} title={view.nextWhy ?? undefined} type="button">Suivant</button>
+            <button onClick={() => socket.emit('host:manual-restart')} type="button">Réinitialiser</button>
           </div>
           <p aria-live="polite" className="manual-screen">{view.introLabel ?? view.screen?.label ?? 'Transition en cours'}</p>
+          {view.nextWhy && <p className="manual-why">{view.nextWhy}</p>}
           {!view.introLabel && view.screen && view.screen.outcomes.length > 0 && (
             <div className="manual-outcomes">
               {view.screen.outcomes.map((outcome) => (

@@ -781,6 +781,11 @@ hostIo.on('connection', (socket) => {
     if (typeof acknowledge === 'function') acknowledge(result)
     updateState()
   })
+  socket.on('host:manual-restart', () => {
+    if (!isTrustedTestSocket(socket)) return
+    manualSocket = socket
+    manual.restart()
+  })
   socket.on('host:manual-reset', () => {
     if (!isTrustedTestSocket(socket)) return
     manualSocket = socket
@@ -6245,6 +6250,7 @@ const MANUAL_API = {
   openFocusRound, openVicePriceRound, prepareAlibiTurn, vicePriceCents: () => vicePriceRounds[state.vicePrice.roundIndex]?.priceCents ?? null,
   prepareSafeRound, prepareTheHeistTurn, addCrewPoints, settleBuyIn, updateState,
   prepareDyeRound, prepareTheSwitchRound, openViceFmRound,
+  finishRaid: () => { if (raidTimer) clearTimeout(raidTimer); finishRaid() },
 }
 const manual = createManual({
   state,
