@@ -6613,3 +6613,26 @@ body {
 .intro-progress i.is-on { background: linear-gradient(90deg, var(--vice-orange), var(--vice-pink)); }
 .intro-host-actions { align-items: stretch; }
 .intro-host-actions button { margin: 0; min-height: 56px; }
+
+/* Admin: intros editor */
+.admin-intros { display: grid; gap: 10px; }
+.admin-intros h3 { margin: 10px 0 0; font-size: .85rem; letter-spacing: .08em; text-transform: uppercase; color: #99a9c5; }
+.admin-intro-chapter { display: grid; grid-template-columns: minmax(260px, 420px) 1fr; gap: 16px; align-items: end; }
+.admin-intro-chapter label, .admin-intro-title label { display: grid; gap: 6px; }
+.admin-intro-chapter label > span, .admin-intro-title label > span { font-size: .78rem; font-weight: 800; color: #99a9c5; }
+.admin-intro-chapter p { margin: 0 0 10px; color: #99a9c5; font-size: .85rem; }
+.admin-intros em, .admin-intro-line > span { font-style: normal; font-size: .72rem; color: #7f8ca6; justify-self: end; }
+.admin-intros .is-full { color: #ffadbf; }
+.admin-intro-body { display: grid; gap: 12px; padding: 16px 18px; }
+.admin-intro-title { display: grid; grid-template-columns: 260px 1fr; gap: 18px; align-items: start; }
+.admin-intro-card { border-top: 1px solid rgba(255,255,255,.09); padding-top: 12px; }
+.admin-intro-card .admin-question-toolbar { margin-bottom: 8px; }
+.admin-intro-line { display: grid; gap: 4px; }
+.admin-intro-line textarea { width: 100%; resize: vertical; }
+.admin-intro-icons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.admin-intro-icons button { width: 34px; aspect-ratio: 1; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.12); border-radius: 9px; color: #dbe4f2; background: rgba(255,255,255,.05); cursor: pointer; }
+.admin-intro-icons button.is-active { color: var(--cyan); border-color: var(--cyan); background: rgba(0,229,255,.12); }
+.admin-intro-body > .secondary-button { justify-self: start; }
+.admin-intros input, .admin-intros textarea { width: 100%; min-height: 40px; border: 1px solid rgba(255,255,255,.13); border-radius: 10px; padding: 8px 11px; color: #fff; background: rgba(8,20,43,.5); font: inherit; }
+.admin-intros textarea { min-height: 62px; }
+.admin-intros .admin-media-pick select { color-scheme: dark; }
