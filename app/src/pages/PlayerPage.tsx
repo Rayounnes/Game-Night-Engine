@@ -215,6 +215,11 @@ export function PlayerPage() {
     )
   }, [connected, player, resumeAttempt, resumeToken, sessionSocketId, socket, state.roomCode])
 
+  // Preview only: the pretend player answers from the server, not from this page. Resume again on each quiz state to read that answer.
+  useEffect(() => {
+    if (PREVIEW) setSessionSocketId('')
+  }, [state.quiz.status, state.quiz.question?.id])
+
   function saveSession(result: Extract<JoinResult, { ok: true }>) {
     if (PREVIEW) return
     localStorage.setItem(PLAYER_ID_KEY, result.playerId)
