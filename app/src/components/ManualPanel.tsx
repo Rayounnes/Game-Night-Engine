@@ -6,6 +6,8 @@ import { segmentLabel } from './TestControlDock'
 // Same shape as ManualView in server/manual/engine.ts.
 type ManualView = {
   on: boolean
+  games: { segment: string; label: string | null }[]
+  currentItem: string | null
   currentSegment: string | null
   screen: { id: string; label: string; canNext: boolean; outcomes: { id: string; label: string }[] } | null
   introLabel: string | null
@@ -50,22 +52,22 @@ export function ManualPanel({ socket, state }: { socket: Socket; state: RoomStat
   }
 
   const on = view?.on ?? false
-  const sequence = state.settings.sequence
   return (
-    <section className="manual-panel" aria-label="Mode manuel">
+    <section className={on ? 'manual-panel manual-on' : 'manual-panel'} aria-label="Mode manuel">
       <label className="manual-switch">
         <input checked={on} onChange={(event) => start(event.target.checked)} type="checkbox" />
         Mode manuel
       </label>
       {error && <p className="manual-error" role="alert">{error}</p>}
       {on && view && (
-        <>
+        <div className="manual-body">
+          <div className="manual-controls">
           <div className="manual-steps">
             <button disabled={!view.canBack} onClick={() => socket.emit('host:manual-back')} type="button">Retour</button>
             <button onClick={() => socket.emit('host:manual-next')} type="button">Suivant</button>
             <button onClick={() => start(false)} type="button">Réinitialiser</button>
           </div>
-          <p className="manual-screen">{view.introLabel ?? view.screen?.label ?? 'Transition en cours'}</p>
+          <p aria-live="polite" className="manual-screen">{view.introLabel ?? view.screen?.label ?? 'Transition en cours'}</p>
           {!view.introLabel && view.screen && view.screen.outcomes.length > 0 && (
             <div className="manual-outcomes">
               {view.screen.outcomes.map((outcome) => (
@@ -74,14 +76,21 @@ export function ManualPanel({ socket, state }: { socket: Socket; state: RoomStat
             </div>
           )}
           <ol className="manual-games">
-            {sequence.map((segment) => (
+            {view.games.map(({ segment, label }) => (
               <li key={segment}>
-                <button aria-current={view.currentSegment === segment} onClick={() => socket.emit('host:manual-jump', segment)} type="button">
-                  {segmentLabel(state, segment)}
+                <button
+                  aria-current={view.currentItem === segment}
+                  className={label ? 'manual-chapter' : undefined}
+                  onClick={() => socket.emit('host:manual-jump', segment)}
+                  type="button"
+                >
+                  {label ?? segmentLabel(state, segment as Parameters<typeof segmentLabel>[1])}
                 </button>
               </li>
             ))}
           </ol>
+          </div>
+          <div className="manual-phone-side">
           <div className="manual-phone-bar">
             <select aria-label="Joueur affiché sur le téléphone" onChange={(event) => setPhoneId(event.target.value)} value={pickedId}>
               {players.map((player) => <option key={player.id} value={player.id}>{player.nickname}</option>)}
@@ -97,7 +106,8 @@ export function ManualPanel({ socket, state }: { socket: Socket; state: RoomStat
               />
             </div>
           )}
-        </>
+          </div>
+        </div>
       )}
     </section>
   )
