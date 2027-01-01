@@ -1,4 +1,5 @@
 import { ExternalLink } from 'lucide-react'
+import { ManualPanel } from '../components/ManualPanel'
 import { TestControlDock } from '../components/TestControlDock'
 import { isHostedOnline } from '../hostSocket'
 import { useRoom } from '../useRoom'
@@ -22,9 +23,12 @@ export function TestPage() {
         </div>
       </header>
 
-      <section className="test-tv-frame" aria-label="Aperçu du grand écran">
-        <iframe src="/screen" title="Aperçu du grand écran" />
-      </section>
+      <div className="test-mode-main">
+        <section className="test-tv-frame" aria-label="Aperçu du grand écran">
+          <iframe src="/screen" title="Aperçu du grand écran" />
+        </section>
+        <ManualPanel socket={socket} state={state} />
+      </div>
 
       <TestControlDock socket={socket} state={state} />
     </main>

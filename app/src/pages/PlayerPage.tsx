@@ -49,14 +49,22 @@ const RESUME_TOKEN_KEY = 'vice-city-baby-resume-token'
 const PRICE_DRAFTS_KEY = 'vice-city-baby-price-drafts'
 const optionLetters = ['A', 'B', 'C', 'D']
 
+// Test mode phone preview: /play?as=<pretend player>&t=<token> shows that player and never touches the stored session.
+const PREVIEW = (() => {
+  const params = new URLSearchParams(window.location.search)
+  const playerId = params.get('as')
+  const resumeToken = params.get('t')
+  return playerId && resumeToken ? { playerId, resumeToken } : null
+})()
+
 export function PlayerPage() {
   const { socket, state, connected } = useRoom('player')
   const [nickname, setNickname] = useState('')
   const [roomCode, setRoomCode] = useState('')
   const [avatar, setAvatar] = useState<AvatarId>('sunset')
-  const [playerId, setPlayerId] = useState(() => localStorage.getItem(PLAYER_ID_KEY) ?? '')
+  const [playerId, setPlayerId] = useState(() => PREVIEW?.playerId ?? localStorage.getItem(PLAYER_ID_KEY) ?? '')
   const [resumeToken, setResumeToken] = useState(
-    () => localStorage.getItem(RESUME_TOKEN_KEY) ?? '',
+    () => PREVIEW?.resumeToken ?? localStorage.getItem(RESUME_TOKEN_KEY) ?? '',
   )
   const [sessionSocketId, setSessionSocketId] = useState('')
   const [resumeAttempt, setResumeAttempt] = useState(0)
@@ -208,6 +216,7 @@ export function PlayerPage() {
   }, [connected, player, resumeAttempt, resumeToken, sessionSocketId, socket, state.roomCode])
 
   function saveSession(result: Extract<JoinResult, { ok: true }>) {
+    if (PREVIEW) return
     localStorage.setItem(PLAYER_ID_KEY, result.playerId)
     localStorage.setItem(RESUME_TOKEN_KEY, result.resumeToken)
     setPlayerId(result.playerId)
@@ -3236,6 +3245,7 @@ function storeDraft(
 }
 
 function clearStoredSession() {
+  if (PREVIEW) return
   localStorage.removeItem(PLAYER_ID_KEY)
   localStorage.removeItem(RESUME_TOKEN_KEY)
 }

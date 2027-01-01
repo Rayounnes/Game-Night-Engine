@@ -1,0 +1,104 @@
+import { useEffect, useState } from 'react'
+import type { Socket } from 'socket.io-client'
+import type { RoomState } from '../types'
+import { segmentLabel } from './TestControlDock'
+
+// Same shape as ManualView in server/manual/engine.ts.
+type ManualView = {
+  on: boolean
+  currentSegment: string | null
+  screen: { id: string; label: string; canNext: boolean; outcomes: { id: string; label: string }[] } | null
+  introLabel: string | null
+  canBack: boolean
+  players: { id: string; nickname: string; team: string | null }[]
+}
+
+type PhoneLink = { playerId: string; resumeToken: string }
+
+export function ManualPanel({ socket, state }: { socket: Socket; state: RoomState }) {
+  const [view, setView] = useState<ManualView | null>(null)
+  const [error, setError] = useState('')
+  const [phoneId, setPhoneId] = useState('')
+  const [showPhone, setShowPhone] = useState(true)
+  const [phone, setPhone] = useState<PhoneLink | null>(null)
+
+  useEffect(() => {
+    const onView = (next: ManualView) => setView(next)
+    socket.on('manual:view', onView)
+    return () => { socket.off('manual:view', onView) }
+  }, [socket])
+
+  const players = view?.players ?? []
+  const pickedId = players.some((player) => player.id === phoneId) ? phoneId : players[0]?.id ?? ''
+
+  useEffect(() => {
+    if (!pickedId) return
+    socket.emit('host:manual-phone', pickedId, (result: { ok: boolean } & Partial<PhoneLink>) => {
+      setPhone(result.ok && result.playerId && result.resumeToken ? { playerId: result.playerId, resumeToken: result.resumeToken } : null)
+    })
+  }, [socket, pickedId])
+
+  function start(on: boolean) {
+    setError('')
+    if (!on) {
+      socket.emit('host:manual-reset')
+      return
+    }
+    socket.emit('host:manual-start', (result: { ok: boolean; error?: string }) => {
+      if (!result.ok) setError(result.error ?? 'Impossible de lancer le mode manuel.')
+    })
+  }
+
+  const on = view?.on ?? false
+  const sequence = state.settings.sequence
+  return (
+    <section className="manual-panel" aria-label="Mode manuel">
+      <label className="manual-switch">
+        <input checked={on} onChange={(event) => start(event.target.checked)} type="checkbox" />
+        Mode manuel
+      </label>
+      {error && <p className="manual-error" role="alert">{error}</p>}
+      {on && view && (
+        <>
+          <div className="manual-steps">
+            <button disabled={!view.canBack} onClick={() => socket.emit('host:manual-back')} type="button">Retour</button>
+            <button onClick={() => socket.emit('host:manual-next')} type="button">Suivant</button>
+            <button onClick={() => start(false)} type="button">Réinitialiser</button>
+          </div>
+          <p className="manual-screen">{view.introLabel ?? view.screen?.label ?? 'Transition en cours'}</p>
+          {!view.introLabel && view.screen && view.screen.outcomes.length > 0 && (
+            <div className="manual-outcomes">
+              {view.screen.outcomes.map((outcome) => (
+                <button key={outcome.id} onClick={() => socket.emit('host:manual-outcome', outcome.id)} type="button">{outcome.label}</button>
+              ))}
+            </div>
+          )}
+          <ol className="manual-games">
+            {sequence.map((segment) => (
+              <li key={segment}>
+                <button aria-current={view.currentSegment === segment} onClick={() => socket.emit('host:manual-jump', segment)} type="button">
+                  {segmentLabel(state, segment)}
+                </button>
+              </li>
+            ))}
+          </ol>
+          <div className="manual-phone-bar">
+            <select aria-label="Joueur affiché sur le téléphone" onChange={(event) => setPhoneId(event.target.value)} value={pickedId}>
+              {players.map((player) => <option key={player.id} value={player.id}>{player.nickname}</option>)}
+            </select>
+            <label><input checked={showPhone} onChange={(event) => setShowPhone(event.target.checked)} type="checkbox" /> Téléphone</label>
+          </div>
+          {showPhone && phone && (
+            <div className="manual-phone">
+              <iframe
+                key={phone.playerId}
+                src={`/play?as=${encodeURIComponent(phone.playerId)}&t=${encodeURIComponent(phone.resumeToken)}`}
+                title="Aperçu du téléphone"
+              />
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  )
+}

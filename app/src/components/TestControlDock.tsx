@@ -400,7 +400,7 @@ function currentStageLabel(state: RoomState): string {
   return segmentLabel(state, state.showFlow.currentSegment)
 }
 
-function segmentLabel(state: RoomState, segment: SegmentId): string {
+export function segmentLabel(state: RoomState, segment: SegmentId): string {
   switch (segment) {
     case 'quiz': return state.settings.gameNames.quiz
     case 'emoji-films': return `${state.settings.gameNames.emoji} · ${state.settings.emojiTopicNames.films}`

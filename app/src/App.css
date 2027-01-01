@@ -6635,3 +6635,17 @@ body {
 .admin-intros input, .admin-intros textarea { width: 100%; min-height: 40px; border: 1px solid rgba(255,255,255,.13); border-radius: 10px; padding: 8px 11px; color: #fff; background: rgba(8,20,43,.5); font: inherit; }
 .admin-intros textarea { min-height: 62px; }
 .admin-intros .admin-media-pick select { color-scheme: dark; }
+
+/* Manual mode (test view) */
+.test-mode-main { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.manual-panel { display: grid; gap: 10px; }
+.manual-switch { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.manual-steps, .manual-outcomes, .manual-phone-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.manual-panel button, .manual-panel select { padding: 6px 12px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .22); background: rgba(255, 255, 255, .06); color: inherit; font: inherit; }
+.manual-panel button:disabled { opacity: .4; }
+.manual-games { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.manual-games button[aria-current='true'] { border-color: var(--vice-paper); background: rgba(255, 255, 255, .2); }
+.manual-screen { margin: 0; opacity: .8; }
+.manual-error { margin: 0; color: #ff8a9b; }
+.manual-phone { width: 292px; height: 585px; overflow: hidden; border-radius: 16px; border: 1px solid rgba(255, 255, 255, .18); }
+.manual-phone iframe { width: 390px; height: 780px; border: 0; transform: scale(.75); transform-origin: top left; }

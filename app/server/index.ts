@@ -90,6 +90,7 @@ import {
   type SideJobNames,
 } from './moles.ts'
 import { pickFastestOpposing, recordBuzz } from './buzzOrder.ts'
+import { createManual } from './manual/engine.ts'
 import { pickLoadingTip } from './loadingTips.ts'
 import { drawRaidGaps, pickCaught, pickFastest, qualifyingGaps, raidsPlanned } from './raids.ts'
 import { formatMoney } from '../src/money.ts'
@@ -376,8 +377,8 @@ hostApp.use('/intros', express.static(getUploadedMediaDirectory('intros')))
 hostApp.use(express.static(distDirectory, { index: false }))
 // The host port has no player socket: a join from it never got an answer and the form stayed on
 // « CRÉATION… ». The player page on this Mac lives on the simulator port, also loopback only.
-hostApp.get('/play', (_request, response) => {
-  response.redirect(`http://${hostAddress}:${simulatorPort}/play`)
+hostApp.get('/play', (request, response) => {
+  response.redirect(`http://${hostAddress}:${simulatorPort}/play${request.url.includes('?') ? request.url.slice(request.url.indexOf('?')) : ''}`)
 })
 hostApp.get('/{*path}', (_request, response) => {
   response.sendFile(join(distDirectory, 'index.html'))
@@ -773,6 +774,45 @@ hostIo.on('connection', (socket) => {
   socket.on('host:intro-start', startIntro)
   socket.on('host:intro-next', nextIntroCard)
   socket.on('host:intro-skip', skipIntro)
+  socket.on('host:manual-start', (acknowledge: unknown) => {
+    if (!isTrustedTestSocket(socket)) return
+    manualSocket = socket
+    const result = manual.start()
+    if (typeof acknowledge === 'function') acknowledge(result)
+    updateState()
+  })
+  socket.on('host:manual-reset', () => {
+    if (!isTrustedTestSocket(socket)) return
+    manualSocket = socket
+    manual.reset()
+  })
+  socket.on('host:manual-jump', (segment: unknown) => {
+    if (!isTrustedTestSocket(socket)) return
+    manualSocket = socket
+    manual.jump(segment)
+  })
+  socket.on('host:manual-next', () => {
+    if (!isTrustedTestSocket(socket)) return
+    manualSocket = socket
+    manual.next()
+  })
+  socket.on('host:manual-back', () => {
+    if (!isTrustedTestSocket(socket)) return
+    manualSocket = socket
+    manual.back()
+  })
+  socket.on('host:manual-outcome', (id: unknown) => {
+    if (!isTrustedTestSocket(socket)) return
+    manualSocket = socket
+    manual.outcome(id)
+  })
+  // Link for the phone preview: the page opens as one pretend player.
+  socket.on('host:manual-phone', (playerId: unknown, acknowledge: unknown) => {
+    if (!isTrustedTestSocket(socket) || typeof acknowledge !== 'function') return
+    const token = typeof playerId === 'string' && manual.isManualId(playerId) ? resumeTokens.get(playerId) : undefined
+    acknowledge(token ? { ok: true, playerId, resumeToken: token } : { ok: false })
+  })
+  socket.emit('manual:view', manual.view())
   socket.on('host:test-loading', () => {
     if (!isTrustedTestSocket(socket) || state.quiz.status !== 'teams' || state.showFlow.finished) return
     beginLoading()
@@ -5966,7 +6006,7 @@ function detachPlayerSocket(playerId: string, socketId: string) {
     if (sockets.size === 0) playerSocketIds.delete(playerId)
   }
   const player = state.players.find((candidate) => candidate.id === playerId)
-  if (player) player.connected = Boolean(playerSocketIds.get(playerId)?.size)
+  if (player) player.connected = manual.isManualId(playerId) || Boolean(playerSocketIds.get(playerId)?.size)
 }
 
 function getCurrentAnswer(playerId: string) {
@@ -6195,6 +6235,56 @@ function applyShowConfig(nextConfig: ShowConfig) {
 
 let stateSends = 0
 
+// Manual mode (/test, host password only). Off by default: nothing below runs until the host turns it on.
+let manualSocket: Socket | undefined
+const MANUAL_API = {
+  recordBuzzer, recordQuizAnswer, recordEmojiGangAnswer, recordStreetBuzz, recordVicePriceGuess, recordBarVote,
+  recordMostWantedBuzz, recordFocusBuzz, placeBuyInBet, recordAlibiAnswer, recordSafeCode, resolveTheSwitchChoice,
+  recordLeaderVote, recordFmBuzz, placeCrowdBet, recordRaidTouch, castBallot, openQuizQuestion,
+}
+const manual = createManual({
+  state,
+  fire: (event, payload) => {
+    for (const listener of manualSocket?.listeners(event) ?? []) (listener as (payload?: unknown) => void)(payload)
+  },
+  api: MANUAL_API as unknown as Record<string, (...args: never[]) => unknown>,
+  captureExtras: () => ({
+    answers: new Map(currentAnswers),
+    stats: new Map([...playerQuizStats].map(([id, value]) => [id, { ...value }])),
+    votes: new Map(leaderVotes),
+  }),
+  restoreExtras: (extras) => {
+    const saved = extras as { answers: typeof currentAnswers; stats: typeof playerQuizStats; votes: typeof leaderVotes }
+    currentAnswers.clear()
+    for (const [id, value] of saved.answers) currentAnswers.set(id, value)
+    playerQuizStats.clear()
+    for (const [id, value] of saved.stats) playerQuizStats.set(id, { ...value })
+    leaderVotes.clear()
+    for (const [id, value] of saved.votes) leaderVotes.set(id, value)
+  },
+  clearTimers: () => {
+    clearQuizTimer(); clearEmojiGangTimer(); clearStreetScrambleTimer(); clearVicePriceTimer(); clearBarOuPasBarTimer()
+    clearMostWantedTimer(); clearFocusTimer(); clearTheHeistTimer(); clearTheSwitchTimer(); clearSafeTimer()
+    clearDyeTimer(); clearAlibiTimer(); clearBuyInTimer(); clearViceFmTimer()
+  },
+  removePlayers: (ids) => {
+    state.players = state.players.filter((player) => !ids.has(player.id))
+    for (const id of ids) {
+      resumeTokens.delete(id)
+      playerSocketIds.delete(id)
+      currentAnswers.delete(id)
+      playerQuizStats.delete(id)
+    }
+  },
+  makeResumeToken: (playerId) => {
+    const token = randomUUID()
+    resumeTokens.set(playerId, token)
+    return token
+  },
+  resetRoom: () => resetShowState('quiz'),
+  refresh: () => updateState(),
+})
+
 function updateState(patch: Partial<RoomState> = {}) {
   stateSends += 1
   const now = Date.now()
@@ -6207,6 +6297,7 @@ function updateState(patch: Partial<RoomState> = {}) {
     socket.emit('room:state', hostState(includeHeistSecret))
   }
   for (const io of playerIos) io.emit('room:state', publicState())
+  for (const socket of hostIo.sockets.sockets.values()) socket.emit('manual:view', manual.view())
 }
 
 function hostState(includeHostSecrets: boolean): RoomState {
