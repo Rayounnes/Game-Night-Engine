@@ -1,5 +1,6 @@
 import type { Player, RoomState } from '../../src/types.ts'
 import { gameKeyForSegment, MANUAL_GAMES } from './registry.ts'
+import { finaleOutcomes, stepScreen } from './show.ts'
 import type { ManualCtx, ManualScreen } from './types.ts'
 
 // Everything the engine needs from server/index.ts. The live room state is mutated in place.
@@ -94,35 +95,32 @@ export function createManual(host: ManualHost) {
     if (state.showFlow.finished) {
       const status = state.finale.status
       const last = state.finale.steps.indexOf(status as never) === state.finale.steps.length - 1
-      return { id: `finale:${status}`, label: FINALE_LABELS[status] ?? 'Finale', when: () => true, next: last ? undefined : () => host.fire('host:finale-next') }
+      return { id: `finale:${status}`, label: FINALE_LABELS[status] ?? 'Finale', when: () => true, next: last ? undefined : () => host.fire('host:finale-next'), outcomes: finaleOutcomes(state) }
     }
-    if (state.step) return stepScreen()
+    if (state.step) return stepScreen(state, stepNext)
     if (introPending) return { id: 'gap:intro', label: 'Entre deux jeux : la prochaine intro va commencer', when: () => true, next: () => startNextIntro() }
     const game = MANUAL_GAMES[gameKeyForSegment(state.showFlow.currentSegment)]
     return game?.screens.find((screen) => screen.when(state)) ?? null
   }
 
-  // The gap between two games: a raid or a mole vote may be due. One Suivant moves it one phase on.
-  function stepScreen(): ManualScreen {
-    const step = host.state.step!
-    const label = step.kind === 'raid' ? `Descente de police (${step.phase})` : `Étape des taupes (${step.phase})`
-    return { id: `step:${step.kind}:${step.phase}`, label, when: () => true, next: () => stepNext() }
-  }
-
+  // One Suivant moves the gap one phase on.
   function stepNext() {
     const step = host.state.step
     if (!step) return
     if (step.kind === 'raid') {
-      if (step.phase === 'result') host.api.finishRaid?.()
+      if (step.phase === 'due') host.api.startRaid?.()
+      else if (step.phase === 'on') host.api.resolveRaid?.()
+      else if (step.phase === 'result') host.api.finishRaid?.()
       else host.fire('host:step-skip')
       return
     }
+    const phaseBefore = step.phase
     if (step.phase === 'due') host.fire('host:step-start')
     else if (step.phase === 'evidence') host.fire('host:step-open-vote')
     else if (step.phase === 'vote') host.fire('host:step-close')
     else host.fire('host:step-continue')
     // A step that refuses to move on is dropped, so Suivant never does nothing.
-    if (host.state.step?.phase === step.phase) host.fire('host:step-skip')
+    if (host.state.step === step && step.phase === phaseBefore) host.fire('host:step-skip')
   }
 
   // Chapter intro first when this game opens a chapter, else the game intro.

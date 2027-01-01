@@ -6656,5 +6656,7 @@ body {
 /* The TV lays out at 1344 px wide, as in the full preview, then shrinks by half, so no card is cut. */
 .test-mode-main:has(.manual-on) .test-tv-frame iframe { width: 1344px; height: 756px; transform: scale(.5); }
 .manual-error { margin: 0; color: #ff8a9b; }
+.manual-why { margin: 0; font-size: 0.85rem; color: #ffd166; }
+.manual-steps button:disabled { opacity: 0.45; cursor: not-allowed; }
 .manual-phone { width: 195px; height: 390px; overflow: hidden; border-radius: 16px; border: 1px solid rgba(255, 255, 255, .18); }
 .manual-phone iframe { width: 390px; height: 780px; border: 0; transform: scale(.5); transform-origin: top left; }

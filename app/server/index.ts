@@ -6251,6 +6251,18 @@ const MANUAL_API = {
   prepareSafeRound, prepareTheHeistTurn, addCrewPoints, settleBuyIn, updateState,
   prepareDyeRound, prepareTheSwitchRound, openViceFmRound,
   finishRaid: () => { if (raidTimer) clearTimeout(raidTimer); finishRaid() },
+  startRaid: () => { if (raidTimer) clearTimeout(raidTimer); startRaid() },
+  resolveRaid,
+  moleOf: (team: CrewId) => [...moleRegistry.values()].find((record) => record.hidIn === team)?.playerId ?? null,
+  // mode 'done' / 'failed' set every side job of the crew (or of both when team is null); 'none' removes them.
+  setSideJobs: (team: CrewId | null, mode: 'done' | 'failed' | 'none') => {
+    for (const [id, job] of [...sideJobRegistry]) {
+      const owner = state.players.find((player) => player.id === job.ownerId)
+      if (team && owner?.team !== team) continue
+      if (mode === 'none') sideJobRegistry.delete(id)
+      else { job.done = mode === 'done'; job.doneAt = mode === 'done' ? Date.now() : null }
+    }
+  },
 }
 const manual = createManual({
   state,
@@ -6267,6 +6279,12 @@ const manual = createManual({
     alibi: { teams: [...alibiTeams], minCrew: alibiMinCrew, questions: [...alibiQuestions], used: new Set(alibiUsedSuspects), answers: new Map(alibiAnswers) },
     safe: { deals: new Map([...safeDeals].map(([id, clues]) => [id, [...clues]])), secret: safeSecret },
     buyIn: { bets: { ...buyInBets }, baseline: buyInBaseline ? { ...buyInBaseline } : null, target: buyInTarget },
+    show: {
+      ballots: new Map(stepBallots), rounds: structuredClone(stepRounds), accusation: structuredClone(accusationOutcomes),
+      covers: new Map(coverOf), missions: structuredClone(missionJobs), raidTouches: new Map(raidTouches),
+      moles: structuredClone([...moleRegistry]), sideJobs: structuredClone([...sideJobRegistry]),
+      tiles: structuredClone(finaleTiles),
+    },
     dyeCursors: { ...dyeCursors }, switchPairs: switchPairs.map((pair) => ({ ...pair })), fmRemainingMs, crowdPicks: new Map(crowdPicks),
   }),
   restoreExtras: (extras) => {
@@ -6293,6 +6311,18 @@ const manual = createManual({
     buyInBaseline = extra.buyIn.baseline ? { ...extra.buyIn.baseline } : null
     buyInTarget = extra.buyIn.target
     emitSafeClues(); emitTheHeistSecret(); emitBuyInBets()
+    const show = (extras as { show?: { ballots: typeof stepBallots; rounds: typeof stepRounds; accusation: typeof accusationOutcomes; covers: typeof coverOf; missions: typeof missionJobs; raidTouches: typeof raidTouches; moles: [string, MoleRecord][]; sideJobs: [string, SecretJob][]; tiles: typeof finaleTiles } }).show
+    if (show) {
+      stepBallots.clear(); for (const [k, v] of show.ballots) stepBallots.set(k, v)
+      stepRounds = structuredClone(show.rounds); accusationOutcomes = structuredClone(show.accusation)
+      coverOf.clear(); for (const [k, v] of show.covers) coverOf.set(k, v)
+      missionJobs = structuredClone(show.missions)
+      raidTouches.clear(); for (const [k, v] of show.raidTouches) raidTouches.set(k, v)
+      moleRegistry.clear(); for (const [k, v] of structuredClone(show.moles)) moleRegistry.set(k, v)
+      sideJobRegistry.clear(); for (const [k, v] of structuredClone(show.sideJobs)) sideJobRegistry.set(k, v)
+      finaleTiles = structuredClone(show.tiles)
+      emitDossiers(); emitBallots()
+    }
     const games = extras as { dyeCursors: typeof dyeCursors; switchPairs: typeof switchPairs; fmRemainingMs: number; crowdPicks: typeof crowdPicks }
     dyeCursors = { ...games.dyeCursors }; switchPairs = games.switchPairs.map((pair) => ({ ...pair })); fmRemainingMs = games.fmRemainingMs
     crowdPicks.clear(); for (const [id, value] of games.crowdPicks) crowdPicks.set(id, value)
@@ -6301,6 +6331,11 @@ const manual = createManual({
     clearQuizTimer(); clearEmojiGangTimer(); clearStreetScrambleTimer(); clearVicePriceTimer(); clearBarOuPasBarTimer()
     clearMostWantedTimer(); clearFocusTimer(); clearTheHeistTimer(); clearTheSwitchTimer(); clearSafeTimer()
     clearDyeTimer(); clearAlibiTimer(); clearBuyInTimer(); clearViceFmTimer()
+    if (stepTimer) clearTimeout(stepTimer)
+    stepTimer = undefined
+    if (raidTimer) clearTimeout(raidTimer)
+    raidTimer = undefined
+    clearFinaleTileTimer()
   },
   removePlayers: (ids) => {
     state.players = state.players.filter((player) => !ids.has(player.id))

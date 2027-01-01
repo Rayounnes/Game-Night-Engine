@@ -1,0 +1,81 @@
+// Show-level screens: the gaps between games (mole votes, police raids) and the finale side jobs.
+import type { RoomState } from '../../src/types.ts'
+import type { ManualCtx, ManualOutcome, ManualScreen } from './types.ts'
+
+type Api = (ctx: ManualCtx, name: string, ...args: unknown[]) => unknown
+const call: Api = (ctx, name, ...args) => (ctx.api[name] as (...a: unknown[]) => unknown)(...args)
+
+type Team = 'pink' | 'cyan'
+const TEAMS: Team[] = ['pink', 'cyan']
+
+// Each member of the crew votes for someone else of the crew. `plan` returns voter -> target.
+function castCrew(ctx: ManualCtx, team: Team, plan: (members: string[], mole: string | null) => Map<string, string>) {
+  const members = ctx.state.players.filter((player) => player.team === team).map((player) => player.id)
+  if (members.length < 2) return
+  const mole = call(ctx, 'moleOf', team) as string | null
+  for (const [voter, target] of plan(members, mole)) call(ctx, 'castBallot', voter, target)
+}
+
+const allVote = (members: string[], target: string) =>
+  new Map(members.map((id) => [id, id === target ? members.find((other) => other !== id)! : target] as const))
+
+const caught = (members: string[], mole: string | null) => allVote(members, mole ?? members[0]!)
+const escapes = (members: string[], mole: string | null) => allVote(members, members.find((id) => id !== mole)!)
+// Odd members vote the first member, even members vote the second: two and two in a crew of four.
+const tie = (members: string[]) =>
+  new Map(members.map((id, index) => {
+    const target = index % 2 === 1 ? members[0]! : members[1]!
+    return [id, id === target ? members[2]! : target] as const
+  }))
+
+function ballotOutcomes(): ManualOutcome[] {
+  const both = (plan: (m: string[], mole: string | null) => Map<string, string>) => (ctx: ManualCtx) => TEAMS.forEach((team) => castCrew(ctx, team, plan))
+  return [
+    { id: 'mole-caught', label: 'La taupe est démasquée par les deux crews', apply: both(caught) },
+    { id: 'mole-escapes', label: 'La taupe s’en sort : les deux crews accusent un innocent', apply: both(escapes) },
+    { id: 'mole-tie', label: 'Égalité des voix dans les deux crews', apply: both(tie) },
+    {
+      id: 'mole-mixed',
+      label: 'Le crew Vice démasque la taupe, le crew City se trompe',
+      apply: (ctx) => { castCrew(ctx, 'pink', caught); castCrew(ctx, 'cyan', escapes) },
+    },
+    { id: 'mole-nobody', label: 'Personne ne vote : le temps s’écoule', apply: (ctx) => ctx.fire('host:step-close') },
+  ]
+}
+
+function raidOutcomes(phase: string): ManualOutcome[] {
+  const skip: ManualOutcome = { id: 'raid-skip', label: 'Passer la descente : rien ne se passe', apply: (ctx) => ctx.fire('host:step-skip') }
+  if (phase === 'due') return [skip]
+  if (phase !== 'on') return []
+  const touch = (ctx: ManualCtx, ids: string[]) => ids.forEach((id) => call(ctx, 'recordRaidTouch', id))
+  return [
+    { id: 'raid-in-time', label: 'Tout le monde réagit à temps', apply: (ctx) => { touch(ctx, ctx.playerIds); call(ctx, 'resolveRaid') } },
+    { id: 'raid-late', label: 'Deux joueurs réagissent trop tard', apply: (ctx) => { touch(ctx, ctx.playerIds.slice(0, -2)); call(ctx, 'resolveRaid') } },
+    { id: 'raid-none', label: 'Personne ne réagit : le temps s’écoule', apply: (ctx) => call(ctx, 'resolveRaid') },
+    skip,
+  ]
+}
+
+export function stepScreen(state: RoomState, next: () => void): ManualScreen {
+  const step = state.step!
+  const raid = step.kind === 'raid'
+  const label = raid
+    ? ({ due: 'Descente de police annoncée', on: 'Descente de police en cours', result: 'Descente de police : résultat' } as Record<string, string>)[step.phase] ?? `Descente de police (${step.phase})`
+    : ({ due: 'Vote des taupes à venir', evidence: 'Preuves des taupes affichées', vote: 'Vote des taupes ouvert', sealed: 'Vote des taupes scellé' } as Record<string, string>)[step.phase] ?? `Vote des taupes (${step.phase})`
+  const outcomes = raid ? raidOutcomes(step.phase) : step.phase === 'vote' ? ballotOutcomes() : []
+  return { id: `step:${step.kind}:${step.phase}`, label, when: () => true, next, outcomes }
+}
+
+// The side jobs are settled when the finale reaches its "sideJobs" step: set them on the screen before.
+export function finaleOutcomes(state: RoomState): ManualOutcome[] {
+  const steps = state.finale.steps
+  if (steps[steps.indexOf(state.finale.status as never) + 1] !== 'sideJobs') return []
+  const set = (team: Team | null, mode: 'done' | 'failed' | 'none') => (ctx: ManualCtx) => call(ctx, 'setSideJobs', team, mode)
+  return [
+    { id: 'jobs-done', label: 'Petits boulots : tous réussis', apply: set(null, 'done') },
+    { id: 'jobs-failed', label: 'Petits boulots : tous ratés', apply: set(null, 'failed') },
+    { id: 'jobs-pink', label: 'Seul le crew Vice réussit ses petits boulots', apply: (ctx) => { set('pink', 'done')(ctx); set('cyan', 'failed')(ctx) } },
+    { id: 'jobs-cyan', label: 'Seul le crew City réussit ses petits boulots', apply: (ctx) => { set('cyan', 'done')(ctx); set('pink', 'failed')(ctx) } },
+    { id: 'jobs-ignored', label: 'Petits boulots ignorés : aucun n’est joué', apply: set(null, 'none') },
+  ]
+}
