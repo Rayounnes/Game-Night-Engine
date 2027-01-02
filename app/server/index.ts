@@ -3221,10 +3221,6 @@ function startTheHeist() {
   )
 }
 
-function otherCrew(team: 'pink' | 'cyan'): 'pink' | 'cyan' {
-  return team === 'pink' ? 'cyan' : 'pink'
-}
-
 // Picks the guide and guesser of `team` for word `turnIndex`. Crews take turns; inside a crew the
 // guide rotates each word that crew opens. With one connected player the guide also guesses.
 function assignTheHeistPair(team: 'pink' | 'cyan', turnIndex: number): boolean {
@@ -3285,7 +3281,7 @@ function startTheHeistTurn() {
   emitTheHeistSecret()
 }
 
-// host:heist-clue: the guide said one clue word; the guesser answers now.
+// host:heist-clue: the guide said one clue word; the guesser answers now (one clue per try).
 function giveTheHeistClue() {
   if (state.theHeist.status !== 'turn' || state.theHeist.clueGiven) return
   state.theHeist.clueGiven = true
@@ -3315,14 +3311,9 @@ function resolveTheHeistWord(outcome: 'correct' | 'wrong' | 'foul') {
     return
   }
 
-  // Wrong answer: the same word goes to the other crew for the next, lower amount.
+  // Wrong answer: the same duo stays on the word. The guide gives another clue for a lower amount.
   const nextAttempt = heist.attemptIndex + 1
   if (nextAttempt >= heist.attemptValues.length) {
-    finishTheHeistWord('lost', null)
-    return
-  }
-  const previousGuideId = heist.clueGiverId
-  if (!assignTheHeistPair(otherCrew(team), heist.turnIndex)) {
     finishTheHeistWord('lost', null)
     return
   }
@@ -3330,8 +3321,6 @@ function resolveTheHeistWord(outcome: 'correct' | 'wrong' | 'foul') {
   heist.currentValue = heist.attemptValues[nextAttempt] ?? 0
   heist.clueGiven = false
   updateState()
-  // The new guide gets the word; the old guide's phone is cleared.
-  if (previousGuideId !== heist.clueGiverId) emitTheHeistSecret()
 }
 
 function finishTheHeistWord(result: 'found' | 'lost', winner: 'pink' | 'cyan' | null) {

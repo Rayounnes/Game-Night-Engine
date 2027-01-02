@@ -302,9 +302,11 @@ function getTestActions(state: RoomState): TestAction[] {
     if (game.status === 'setup') return [{ event: 'host:heist-start-turn', label: 'Lancer la manche' }]
     if (game.status === 'turn') {
       return [
-        { event: 'host:heist-correct', label: 'Mot trouvé' },
-        { event: 'host:heist-pass', label: 'Passer', tone: 'secondary' },
-        { event: 'host:heist-end-turn', label: 'Terminer la manche', tone: 'danger' },
+        { event: 'host:heist-clue', label: 'Indice donné', tone: 'secondary' },
+        { event: 'host:heist-correct', label: 'Juste' },
+        { event: 'host:heist-wrong', label: 'Faux (indice suivant)', tone: 'secondary' },
+        { event: 'host:heist-foul', label: 'Faute du guide', tone: 'danger' },
+        { event: 'host:heist-end-turn', label: 'Temps écoulé, mot perdu', tone: 'danger' },
       ]
     }
     if (game.status === 'summary') return [{ event: 'host:heist-next', label: 'Manche suivante' }]

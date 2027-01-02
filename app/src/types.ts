@@ -288,13 +288,13 @@ export type TheHeistState = {
   passedCount: number
   // Mot de passe. One "turn" is one secret word; totalTurns = 2 x wordsPerCrew.
   wordsPerCrew: number
-  // Crew that opened the current word. Crews alternate which one opens.
+  // Crew that owns the current word. Crews alternate words.
   startingTeam: Exclude<TeamId, null>
-  // Guide (clueGiverId) and guesser of the crew whose try it is.
+  // Guide (clueGiverId) and guesser: one duo of one crew for the whole word.
   guesserId: string | null
-  // 0 on the first try; +1 each time the word passes to the other crew.
+  // 0 on the first try; +1 for each extra clue; the word stays with the same duo.
   attemptIndex: number
-  // Points for a find on try 1, 2, 3... Past the last, the word is lost.
+  // Points for a find on clue 1, 2, 3... Past the last, the word is lost.
   attemptValues: number[]
   // What a find is worth right now (0 once the word is lost).
   currentValue: number

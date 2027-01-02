@@ -1154,7 +1154,7 @@ export function HostPage() {
                   Juste · {formatMoneyDelta(theHeist.currentValue)}
                 </button>
                 <button className="secondary-button" disabled={!theHeist.clueGiven} onClick={() => socket.emit('host:heist-wrong')} type="button">
-                  Faux · le mot passe
+                  Faux · indice suivant
                 </button>
                 <button className="danger-button" onClick={() => socket.emit('host:heist-foul')} type="button">
                   Faute · mot perdu
@@ -1166,7 +1166,7 @@ export function HostPage() {
                   : 'Juste et Faux attendent l’indice.'}
               </p>
               <button className="danger-button host-main-action" onClick={() => socket.emit('host:heist-end-turn')} type="button">
-                Abandonner le mot
+                Temps écoulé · mot perdu
               </button>
             </>
           )}

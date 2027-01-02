@@ -1901,7 +1901,7 @@ function HeistMdpBoard({ state }: { state: RoomState }) {
             <li className={`heist-mdp-try-${attempt.team} is-${attempt.outcome}`} key={index}>
               {attempt.outcome === 'correct' ? <Check aria-hidden="true" /> : <X aria-hidden="true" />}
               <span>{state.settings.teams[attempt.team].name}</span>
-              <b>{attempt.outcome === 'correct' ? 'Trouvé' : attempt.outcome === 'foul' ? 'Faute' : 'Raté'}</b>
+              <b>{attempt.outcome === 'correct' ? 'Trouvé' : attempt.outcome === 'foul' ? 'Faute' : 'Raté'} · indice {index + 1}</b>
             </li>
           ))}
         </ul>
@@ -1925,7 +1925,7 @@ function TheHeistSetupScreen({ state }: { state: RoomState }) {
       exit={{ opacity: 0 }}
     >
       <p className="eyebrow">{headerName(state, 'heist')} · MOT {heist.turnIndex + 1}/{heist.totalTurns}</p>
-      <h1>{crewWord(state, true)} {teamName} commence</h1>
+      <h1>{crewWord(state, true)} {teamName}</h1>
       <HeistMdpBoard state={state} />
       <p className="heist-mdp-status">Le mot arrive sur le téléphone du guide.</p>
     </motion.section>

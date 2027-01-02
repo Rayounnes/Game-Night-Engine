@@ -30,7 +30,7 @@ export const casse: ChapterIntros = {
       { kind: 'title', title: 'The Heist', line: '' },
       { kind: 'story', title: 'Vault Breach', line: 'Vous êtes dans le coffre. Le butin sort mot par mot.' },
       { kind: 'rule', title: 'Le guide', line: 'Un tél voit le mot. Indice d’un mot, son crew devine.', icon: 'key-round' },
-      { kind: 'rule', title: 'La passe', line: 'Trouvé : $10K. Raté : l’autre crew tente pour $8K, puis $6K…', icon: 'arrow-left-right' },
+      { kind: 'rule', title: 'Le prix', line: 'Trouvé au 1er indice : $10K. Chaque indice en plus : moins de cash.', icon: 'arrow-left-right' },
       { kind: 'rule', title: 'Le piège', line: 'Indice de deux mots, ou le mot lui-même : mot perdu.', icon: 'x' },
     ],
   },

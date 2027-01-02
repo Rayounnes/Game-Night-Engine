@@ -1,10 +1,10 @@
-// The Heist (Mot de passe): a guide gives one clue, the guesser answers, a miss passes the word over.
 import type { RoomState } from '../../../src/types.ts'
 import type { ManualCtx, ManualGame } from '../types.ts'
 
 const heist = (s: RoomState) => s.theHeist
 
-// Plays one attempt: a clue, then the answer.
+// The Heist: one duo keeps the word. Each miss means another clue, for less money.
+// Plays one clue, then the answer.
 function attempt(ctx: ManualCtx, answer: 'correct' | 'wrong') {
   if (!heist(ctx.state).clueGiven) ctx.fire('host:heist-clue')
   ctx.fire(answer === 'correct' ? 'host:heist-correct' : 'host:heist-wrong')
@@ -19,14 +19,17 @@ function allMisses(ctx: ManualCtx) {
   for (let i = 0; i < 20 && heist(ctx.state).status === 'turn'; i += 1) attempt(ctx, 'wrong')
 }
 
-const turnOutcomes = [
-  { id: 'found-first', label: 'Trouvé au premier essai', apply: missesThen(0, 'correct') },
-  { id: 'found-other', label: 'Raté, l’autre crew trouve', apply: missesThen(1, 'correct') },
-  { id: 'found-third', label: 'Deux ratés, trouvé au 3e essai', apply: missesThen(2, 'correct') },
-  { id: 'miss', label: 'Un essai raté, le mot passe', apply: missesThen(1, null) },
-  { id: 'lost', label: 'Tous les essais ratés, mot perdu', apply: allMisses },
+const endOutcomes = [
+  { id: 'lost', label: 'Tous les indices ratés, mot perdu', apply: allMisses },
   { id: 'foul', label: 'Faute du guide, mot perdu', apply: (ctx: ManualCtx) => ctx.fire('host:heist-foul') },
-  { id: 'drop', label: 'L’animateur abandonne le mot', apply: (ctx: ManualCtx) => ctx.fire('host:heist-end-turn') },
+  { id: 'drop', label: 'Temps écoulé, mot perdu', apply: (ctx: ManualCtx) => ctx.fire('host:heist-end-turn') },
+]
+const turnOutcomes = [
+  { id: 'found-first', label: 'Trouvé au 1er indice', apply: missesThen(0, 'correct') },
+  { id: 'found-second', label: 'Trouvé au 2e indice', apply: missesThen(1, 'correct') },
+  { id: 'found-third', label: 'Trouvé au 3e indice', apply: missesThen(2, 'correct') },
+  { id: 'miss', label: 'Indice raté, un autre indice', apply: missesThen(1, null) },
+  ...endOutcomes,
 ]
 
 const game: ManualGame = {
@@ -53,8 +56,8 @@ const game: ManualGame = {
       next: (ctx) => ctx.fire('host:heist-correct'),
       outcomes: [
         { id: 'correct', label: 'Bonne réponse', apply: (ctx) => ctx.fire('host:heist-correct') },
-        { id: 'wrong', label: 'Mauvaise réponse, le mot passe', apply: (ctx) => ctx.fire('host:heist-wrong') },
-        ...turnOutcomes.slice(4),
+        { id: 'wrong', label: 'Mauvaise réponse, indice suivant', apply: (ctx) => ctx.fire('host:heist-wrong') },
+        ...endOutcomes,
       ],
     },
     { id: 'heist:summary', label: 'Mot révélé', when: (s) => heist(s).status === 'summary', next: (ctx) => ctx.fire('host:heist-next') },
