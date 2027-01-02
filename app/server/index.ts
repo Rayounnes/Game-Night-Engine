@@ -20,6 +20,7 @@ import {
 } from './hosted.ts'
 import {
   AVATARS,
+  MAX_ROOM_PLAYERS,
   type AnswerResult,
   type BarChoice,
   type BarVoteResult,
@@ -774,17 +775,18 @@ hostIo.on('connection', (socket) => {
   socket.on('host:intro-start', startIntro)
   socket.on('host:intro-next', nextIntroCard)
   socket.on('host:intro-skip', skipIntro)
-  socket.on('host:manual-start', (acknowledge: unknown) => {
+  socket.on('host:manual-start', (count: unknown, acknowledge?: unknown) => {
+    if (typeof count === 'function') { acknowledge = count; count = undefined }
     if (!isTrustedTestSocket(socket)) return
     manualSocket = socket
-    const result = manual.start()
+    const result = manual.start(count)
     if (typeof acknowledge === 'function') acknowledge(result)
     updateState()
   })
-  socket.on('host:manual-restart', () => {
+  socket.on('host:manual-restart', (count: unknown) => {
     if (!isTrustedTestSocket(socket)) return
     manualSocket = socket
-    manual.restart()
+    manual.restart(count)
   })
   socket.on('host:manual-reset', () => {
     if (!isTrustedTestSocket(socket)) return
@@ -6076,7 +6078,7 @@ function validateJoin(request: JoinRequest): string | null {
     return 'Choisis un avatar valide.'
   }
 
-  if (!reconnecting && state.players.length >= 8) {
+  if (!reconnecting && state.players.length >= MAX_ROOM_PLAYERS) {
     return 'La salle est pleine.'
   }
 

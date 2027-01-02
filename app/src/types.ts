@@ -9,6 +9,9 @@ export const AVATARS = [
   { id: 'diamond', label: 'Diamond' },
 ] as const
 
+// Players the room accepts. It was 8; the night has 10.
+export const MAX_ROOM_PLAYERS = 10
+
 export type AvatarId = (typeof AVATARS)[number]['id']
 export type TeamId = 'pink' | 'cyan' | null
 export type ShowView = 'lobby' | 'teams' | 'game'

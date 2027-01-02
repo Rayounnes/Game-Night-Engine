@@ -16,20 +16,22 @@ function castCrew(ctx: ManualCtx, team: Team, plan: (members: string[], mole: st
   for (const [voter, target] of plan(members, mole)) call(ctx, 'castBallot', voter, target)
 }
 
+// In a crew of two the target stays silent: if they accused back it would always be 1 to 1.
 const allVote = (members: string[], target: string) =>
-  new Map(members.map((id) => [id, id === target ? members.find((other) => other !== id)! : target] as const))
+  new Map(members.filter((id) => members.length > 2 || id !== target).map((id) => [id, id === target ? members.find((other) => other !== id)! : target] as const))
 
 const caught = (members: string[], mole: string | null) => allVote(members, mole ?? members[0]!)
 const escapes = (members: string[], mole: string | null) => allVote(members, members.find((id) => id !== mole)!)
-// Odd members vote the first member, even members vote the second: two and two in a crew of four.
+// Odd members vote the first member, even members vote the second: an even split in any crew size.
+// With an odd crew the last voter stays out, so the two top counts stay equal.
 const tie = (members: string[]) =>
-  new Map(members.map((id, index) => {
-    const target = index % 2 === 1 ? members[0]! : members[1]!
-    return [id, id === target ? members[2]! : target] as const
-  }))
+  new Map(members.slice(0, members.length - (members.length % 2)).map((id, index) => [id, index % 2 === 1 ? members[0]! : members[1]!] as const))
+
+// A voter left out (odd crew, or the target of a crew of two) keeps the vote open: the time runs out.
+const closeVote = (ctx: ManualCtx) => { if (ctx.state.step?.phase === 'vote') ctx.fire('host:step-close') }
 
 function ballotOutcomes(): ManualOutcome[] {
-  const both = (plan: (m: string[], mole: string | null) => Map<string, string>) => (ctx: ManualCtx) => TEAMS.forEach((team) => castCrew(ctx, team, plan))
+  const both = (plan: (m: string[], mole: string | null) => Map<string, string>) => (ctx: ManualCtx) => { TEAMS.forEach((team) => castCrew(ctx, team, plan)); closeVote(ctx) }
   return [
     { id: 'mole-caught', short: 'les deux crews démasquent la taupe', label: 'La taupe est démasquée par les deux crews', apply: both(caught) },
     { id: 'mole-escapes', short: 'la taupe s’en sort', label: 'La taupe s’en sort : les deux crews accusent un innocent', apply: both(escapes) },
@@ -38,7 +40,7 @@ function ballotOutcomes(): ManualOutcome[] {
       id: 'mole-mixed',
       short: 'Vice démasque, City se trompe',
       label: 'Le crew Vice démasque la taupe, le crew City se trompe',
-      apply: (ctx) => { castCrew(ctx, 'pink', caught); castCrew(ctx, 'cyan', escapes) },
+      apply: (ctx) => { castCrew(ctx, 'pink', caught); castCrew(ctx, 'cyan', escapes); closeVote(ctx) },
     },
     { id: 'mole-nobody', short: 'personne n’a voté', label: 'Personne ne vote : le temps s’écoule', apply: (ctx) => ctx.fire('host:step-close') },
   ]

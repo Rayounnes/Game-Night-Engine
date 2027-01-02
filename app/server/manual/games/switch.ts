@@ -1,6 +1,8 @@
 // The Switch: an insider bluffs about a bag, the decider keeps or swaps. Whoever ends with the money wins.
+import type { RoomState } from '../../../src/types.ts'
 import type { ManualCtx, ManualGame } from '../types.ts'
 
+const evenCrews = (s: RoomState) => s.players.filter((p) => p.team === 'pink').length === s.players.filter((p) => p.team === 'cyan').length
 const call = (ctx: ManualCtx, name: string, ...args: unknown[]) => (ctx.api[name] as (...a: unknown[]) => unknown)(...args)
 const decide = (ctx: ManualCtx, choice: 'keep' | 'switch') => ctx.fire('host:switch-decide', choice)
 // The insider keeps the money when the choice matches the bag: money + keep, or empty + swap.
@@ -15,7 +17,9 @@ function crowdBets(ctx: ManualCtx, pick: (position: number) => 'insider' | 'deci
 
 const game: ManualGame = {
   screens: [
-    { id: 'switch:idle', label: 'The Switch prêt', when: (s) => s.theSwitch.status === 'idle', next: (ctx) => ctx.fire('host:switch-start') },
+    // The real game starts only with two crews of the same size (odd player counts refuse). Manual mode says so instead of doing nothing.
+    { id: 'switch:idle', label: 'The Switch prêt', when: (s) => s.theSwitch.status === 'idle' && evenCrews(s), next: (ctx) => ctx.fire('host:switch-start') },
+    { id: 'switch:idle-uneven', label: 'The Switch ne démarre pas : les deux crews n’ont pas la même taille (nombre pair de joueurs requis)', when: (s) => s.theSwitch.status === 'idle' },
     {
       id: 'switch:transition',
       label: 'Écran d’attente avant le premier duel',

@@ -11,7 +11,7 @@ import { VicePriceIcon } from '../components/VicePriceIcon'
 import { formatPrice } from '../formatPrice'
 import { formatEventDate } from '../formatEventDate'
 import { blackoutIsLive } from '../blackout'
-import { TAKE_COUNT_MS } from '../types'
+import { MAX_ROOM_PLAYERS, TAKE_COUNT_MS } from '../types'
 import { crewTotal, crewTotalLabel, crewTotalText, crewWord, finalCrewOf, formatMoney, formatMoneyClimbing, formatMoneyDelta, ledgerTitle } from '../money'
 import type { CrowdBetChoice, IntroState, NightTile, Player, RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
@@ -341,7 +341,7 @@ function LobbyScreen({ state }: { state: RoomState }) {
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.12, duration: 0.45 }}
         >
-          <div className="join-card-head"><span>REJOINS LA PARTIE</span><b>{state.players.length}/8</b></div>
+          <div className="join-card-head"><span>REJOINS LA PARTIE</span><b>{state.players.length}/{MAX_ROOM_PLAYERS}</b></div>
           <div className="qr-frame">
             {state.guestUrl ? (
               <QRCodeSVG value={state.guestUrl} size={196} level="M" />
@@ -2948,7 +2948,7 @@ function PlayerDock({ crewWordText, date, players, teamNames }: { crewWordText: 
           <span>VICE COUNTY REGISTRY</span>
           <small>Les cartes apparaissent dès validation.</small>
         </div>
-        <strong>{players.length}/8</strong>
+        <strong>{players.length}/{MAX_ROOM_PLAYERS}</strong>
       </div>
       <div className="player-id-grid">
         <AnimatePresence mode="popLayout">

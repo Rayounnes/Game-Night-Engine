@@ -26,6 +26,7 @@ export function ManualPanel({ socket, state }: { socket: Socket; state: RoomStat
   const [phoneId, setPhoneId] = useState('')
   const [showPhone, setShowPhone] = useState(true)
   const [phone, setPhone] = useState<PhoneLink | null>(null)
+  const [count, setCount] = useState(10)
 
   useEffect(() => {
     const onView = (next: ManualView) => setView(next)
@@ -49,7 +50,7 @@ export function ManualPanel({ socket, state }: { socket: Socket; state: RoomStat
       socket.emit('host:manual-reset')
       return
     }
-    socket.emit('host:manual-start', (result: { ok: boolean; error?: string }) => {
+    socket.emit('host:manual-start', Math.min(12, Math.max(4, Math.round(count) || 10)), (result: { ok: boolean; error?: string }) => {
       if (!result.ok) setError(result.error ?? 'Impossible de lancer le mode manuel.')
     })
   }
@@ -61,6 +62,11 @@ export function ManualPanel({ socket, state }: { socket: Socket; state: RoomStat
         <input checked={on} onChange={(event) => start(event.target.checked)} type="checkbox" />
         Mode manuel
       </label>
+      <label className="manual-count">
+        Joueurs
+        <input max={12} min={4} onBlur={() => setCount((value) => Math.min(12, Math.max(4, Math.round(value) || 10)))} onChange={(event) => setCount(Number(event.target.value))} type="number" value={count} />
+      </label>
+      {on && <p className="manual-why">Le nombre change à la prochaine réinitialisation.</p>}
       {error && <p className="manual-error" role="alert">{error}</p>}
       {on && view && (
         <div className="manual-body">
@@ -68,7 +74,7 @@ export function ManualPanel({ socket, state }: { socket: Socket; state: RoomStat
           <div className="manual-steps">
             <button disabled={!view.canBack} onClick={() => socket.emit('host:manual-back')} type="button">Retour</button>
             <button disabled={!view.canNext} onClick={() => socket.emit('host:manual-next')} title={view.nextWhy ?? undefined} type="button">Suivant</button>
-            <button onClick={() => socket.emit('host:manual-restart')} type="button">Réinitialiser</button>
+            <button onClick={() => socket.emit('host:manual-restart', Math.min(12, Math.max(4, Math.round(count) || 10)))} type="button">Réinitialiser</button>
           </div>
           <p aria-live="polite" className="manual-screen">{view.introLabel ?? view.screen?.label ?? 'Transition en cours'}</p>
           {view.nextWhy && <p className="manual-why">{view.nextWhy}</p>}

@@ -6,6 +6,7 @@ import { HoldToReveal } from '../components/HoldToReveal'
 import { SoundControl } from '../components/SoundControl'
 import { deName } from '../french'
 import { crewWord, formatMoney, formatMoneyDelta } from '../money'
+import { MAX_ROOM_PLAYERS } from '../types'
 import type { FinaleStep, NightTile, Player, RoomState } from '../types'
 import { useCountdown } from '../useCountdown'
 import { useRoom } from '../useRoom'
@@ -346,7 +347,7 @@ export function HostPage() {
                   {state.guestUrl && <CopyButton text={state.guestUrl} />}
                 </dd>
               </div>
-              <div><dt>Joueurs</dt><dd>{state.players.length}/8</dd></div>
+              <div><dt>Joueurs</dt><dd>{state.players.length}/{MAX_ROOM_PLAYERS}</dd></div>
               <div><dt>Étape</dt><dd>{showLabel(state)}</dd></div>
               {state.players.some((player) => player.team) && (
                 <div>

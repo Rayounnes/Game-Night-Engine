@@ -58,7 +58,12 @@ export type ManualView = {
   roster: number
 }
 
-const NAMES = ['Alex', 'Camille', 'Dominique', 'Charlie', 'Sacha', 'Robin', 'Morgan', 'Louison']
+const NAMES = ['Alex', 'Camille', 'Dominique', 'Charlie', 'Sacha', 'Robin', 'Morgan', 'Louison', 'Andrea', 'Noa', 'Eden', 'Lou']
+export const MIN_PLAYERS = 4
+export const MAX_PLAYERS = NAMES.length
+export const DEFAULT_PLAYERS = 10
+// Anything that is not a whole number from 4 to 12 gives the default.
+export const clampCount = (value: unknown) => (typeof value === 'number' && Number.isInteger(value) ? Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, value)) : DEFAULT_PLAYERS)
 const AVATAR = 'sunset' as Player['avatar']
 const MAX_SNAPSHOTS = 300
 
@@ -184,14 +189,14 @@ export function createManual(host: ManualHost) {
     }
   }
 
-  function start(): { ok: true } | { ok: false; error: string } {
+  function start(count?: unknown): { ok: true } | { ok: false; error: string } {
     if (on) return { ok: true }
     if (host.state.players.length > 0) {
       return { ok: false, error: 'Des joueurs sont déjà connectés. Retire-les avant de lancer le mode manuel.' }
     }
     on = true
     host.resetRoom()
-    createPlayers()
+    createPlayers(clampCount(count))
     stack.length = 0
     introPending = false
     moment = null
@@ -199,9 +204,9 @@ export function createManual(host: ManualHost) {
     return { ok: true }
   }
 
-  function createPlayers() {
+  function createPlayers(count: number) {
     roster += 1
-    NAMES.forEach((nickname, index) => {
+    NAMES.slice(0, count).forEach((nickname, index) => {
       const id = `manual-${index + 1}`
       ids.push(id)
       host.state.players.push({ id, nickname, avatar: AVATAR, connected: true, team: null, quizScore: 0, teamScore: 0 })
@@ -210,7 +215,7 @@ export function createManual(host: ManualHost) {
   }
 
   // Réinitialiser: wipe scores and start again with fresh pretend players, still in manual mode.
-  function restart() {
+  function restart(count?: unknown) {
     if (!on) return
     host.clearTimers()
     host.removePlayers(new Set(ids))
@@ -220,7 +225,7 @@ export function createManual(host: ManualHost) {
     moment = null
     appliedVote = null
     host.resetRoom()
-    createPlayers()
+    createPlayers(clampCount(count))
     host.refresh()
   }
 
